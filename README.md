@@ -58,7 +58,7 @@ pnpm dev
 
 anchor build                    # needed once before the program tests
 pnpm test                       # 20 program tests, 16 API tests
-pnpm e2e:devnet                 # the full rescue story with real transactions
+scripts/deploy-devnet.sh          # deploy, create the market, run the rescue story on devnet
 ```
 
 Program tests run the compiled program in LiteSVM with Pyth-format price accounts, so they use the same oracle code as devnet.
