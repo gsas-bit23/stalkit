@@ -1,0 +1,16 @@
+[toolchain]
+anchor_version = "0.32.1"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+solperp = "6cFXZQPsovqiTkEpMmjmYS4zBVWZd5H2zAG2eF1koZH2"
+
+[provider]
+cluster = "devnet"
+wallet = "../solperp-notes/secrets/devnet-deployer.json"
+
+[scripts]
+test = "pnpm test:program"
