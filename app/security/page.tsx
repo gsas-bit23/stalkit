@@ -1,0 +1,108 @@
+"use client";
+import { useState } from "react";
+import { PublicKey } from "@solana/web3.js";
+import { useApp, type Protected } from "@/components/app-state";
+import { label, parseKey, PositionTable } from "@/components/positions";
+import { underThreat } from "@/components/shell";
+import { Button, Card, Countdown, Field, Gate, money, short, useNow, Wallet } from "@/components/ui";
+import type { Position } from "@/lib/perp";
+
+export default function Security() {
+  return (
+    <div className="mx-auto max-w-4xl space-y-5">
+      <div><h1 className="text-2xl font-semibold">Security</h1>
+        <p className="mt-1 max-w-2xl text-dim">If your wallet is ever stolen, your backup wallet can stop the thief and pull everything to safety.</p></div>
+      <Gate why="Connect the wallet you want to protect, or the backup wallet that protects it."><Content /></Gate>
+      <HowItWorks />
+    </div>
+  );
+}
+
+function Content() {
+  const { me, trader, positions, guarded } = useApp();
+  const self: Protected | null = trader && { ...trader, positions };
+  return (
+    <>
+      {[...guarded].sort((a, b) => Number(underThreat(b)) - Number(underThreat(a))).map((t) => <Guarded key={t.wallet} t={t} />)}
+      {self?.backup && <Guarded t={self} mine />}
+      <Backup key={me} />
+    </>
+  );
+}
+
+/** One protected wallet: what is leaving it, how long is left, and the two ways to stop it. */
+function Guarded({ t, mine }: { t: Protected; mine?: boolean }) {
+  const { publicKey, trader, transferDelay, backupDelay, ix, send } = useApp();
+  const me = publicKey!, wallet = new PublicKey(t.wallet), backup = new PublicKey(t.backup!);
+  const leaving = t.positions.filter((p) => p.pendingOwner), threat = underThreat(t);
+  const rescue = () => send(mine ? "Move everything to backup" : "Rescue everything", [
+    // Create the backup's trader account on the fly if it never used the app.
+    ...(!mine && !trader ? [ix.initTrader(me, backup)] : []),
+    ix.rescue(me, wallet, backup, t.positions.map((p: Position) => new PublicKey(p.address)), true),
+  ]);
+  return (
+    <section className={`rounded-xl border bg-panel p-6 ${threat && !mine ? "border-warn" : "border-line"}`}>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold">{mine ? "This wallet" : <>{short(t.wallet)}{threat ? ": funds are leaving" : " is safe"}</>}</h2>
+          <p className="mt-1 text-sm text-dim">{mine ? <>Protected by {short(t.backup!)}</> : "You are the backup for this wallet"}. {t.positions.length} open position{t.positions.length === 1 ? "" : "s"}, {money(t.collateral)} mUSDC free.</p>
+        </div>
+        <Button tone={threat && !mine ? "primary" : "plain"} className={threat && !mine ? "!px-6 !py-3 !text-base" : ""} disabled={!t.positions.length && !t.collateral} onClick={rescue}>{mine ? "Move everything to backup" : "Rescue everything to me"}</Button>
+      </div>
+      <div className="mt-5 grid gap-3 empty:hidden sm:grid-cols-2">
+        {leaving.map((p) => (
+          <Leaving key={p.address} title={label(p)} until={p.transferReadyAt} total={transferDelay} to={p.pendingOwner!} cancel={() => send("Cancel transfer", [ix.cancelTransfer(me, new PublicKey(p.address), wallet)])} />
+        ))}
+        {t.withdrawReadyAt > 0 && <Leaving title={`Withdrawal of ${money(t.withdrawAmount)} mUSDC`} until={t.withdrawReadyAt} total={transferDelay} cancel={() => send("Cancel withdrawal", [ix.cancelWithdraw(me, wallet)])} />}
+        {t.backupReadyAt > 0 && (
+          <Leaving title={t.pendingBackup ? "Backup wallet change" : "Backup wallet removal"} until={t.backupReadyAt} total={backupDelay} to={t.pendingBackup ?? undefined} cancel={() => send("Cancel backup change", [ix.cancelBackupChange(me, wallet)])}
+            finish={mine ? () => send("Confirm backup change", [ix.finalizeBackup(me)]) : undefined} />
+        )}
+      </div>
+      {!mine && t.positions.length > 0 && <div className="mt-5"><PositionTable positions={t.positions} /></div>}
+    </section>
+  );
+}
+
+function Leaving({ title, until, total, to, cancel, finish }: { title: string; until: number; total: number; to?: string; cancel: () => unknown; finish?: () => unknown }) {
+  const locked = until > useNow();
+  return (
+    <div className="rounded-lg border border-line bg-bg p-4">
+      <p className="mb-3 text-sm">{title}{to && <span className="text-dim"> to <Wallet a={to} /></span>}</p>
+      <Countdown big until={until} total={total} />
+      <div className="mt-4 flex gap-2"><Button className="flex-1" onClick={cancel}>Cancel it</Button>{finish && <Button disabled={locked} onClick={finish}>Confirm</Button>}</div>
+    </div>
+  );
+}
+
+function Backup() {
+  const { publicKey, trader, backupDelay, ix, send } = useApp();
+  const [value, setValue] = useState("");
+  const me = publicKey!, key = parseKey(value), has = !!trader?.backup;
+  return (
+    <Card title={has ? "Change backup wallet" : "Choose a backup wallet"}>
+      <p className="mb-4 text-sm text-dim">{has
+        ? `Your backup is ${trader!.backup}. Changes take ${Math.round(backupDelay / 60) || 1} minutes, so a thief cannot swap it before your backup reacts.`
+        : "Use a wallet whose key is stored somewhere else, such as a hardware wallet. It will be able to take everything in this account, so it must be yours."}</p>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-60 flex-1"><Field label="Backup wallet address" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Solana address" /></div>
+        <Button tone="primary" className="!py-3" disabled={!key || key.equals(me)} onClick={() => send("Set backup wallet", [...(trader ? [] : [ix.initTrader(me, me)]), ix.setBackup(me, key)])}>{has ? "Request change" : "Set backup"}</Button>
+        {has && <Button tone="ghost" className="!py-3" onClick={() => send("Request backup removal", [ix.setBackup(me, null)])}>Remove</Button>}
+      </div>
+    </Card>
+  );
+}
+
+function HowItWorks() {
+  const { transferDelay } = useApp();
+  const mins = Math.round(transferDelay / 60) || 1;
+  return (
+    <Card title="What happens if your key is stolen">
+      <ol className="space-y-3 text-sm text-dim [&_b]:font-medium [&_b]:text-ink">
+        <li><b>The thief tries to move funds.</b> Sending a position or withdrawing starts a {mins} minute timelock.</li>
+        <li><b>Your backup wallet sees it.</b> A warning appears in the app with a countdown.</li>
+        <li><b>You cancel or rescue.</b> One transaction moves every position and all free collateral to the backup, instantly.</li>
+      </ol>
+    </Card>
+  );
+}
