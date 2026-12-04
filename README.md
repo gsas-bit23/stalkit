@@ -1,4 +1,4 @@
-# Solperp
+# Stalkit
 
 SOL perpetuals on Solana **devnet**, with two things other perp exchanges don't have:
 
@@ -67,7 +67,7 @@ For demos, open the site with `?burner=alice` to get a throwaway wallet stored i
 
 | Path | What |
 |---|---|
-| `programs/solperp` | The Anchor program |
+| `programs/solperp` | The Anchor program (on-chain name is still `solperp`; program id unchanged) |
 | `lib/perp.ts` | Typed client, shared by app, API, tests and scripts |
 | `lib/server`, `app/api` | Signature checks, visibility rules, social data |
 | `lib/config.ts` | `APP_NAME`, the only place the display name is set |

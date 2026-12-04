@@ -2,10 +2,18 @@
 import { BN } from "@coral-xyz/anchor";
 import { Keypair } from "@solana/web3.js";
 import assert from "node:assert/strict";
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fetchPositions, fetchPrice, fetchTrader, positionPda, sol, usd } from "../lib/perp";
 import { connection, deployer, fund, ix, program, RPC, send } from "./lib";
 
 const [owner, thief, backup] = [Keypair.generate(), Keypair.generate(), Keypair.generate()];
+const secretsDir = "/workspace/solperp-notes/secrets";
+for (const [name, key] of [["e2e-owner.json", owner], ["e2e-thief.json", thief], ["e2e-backup.json", backup]] as const) {
+  const path = join(secretsDir, name);
+  writeFileSync(path, JSON.stringify(Array.from(key.secretKey)), { mode: 0o600 });
+  chmodSync(path, 0o600);
+}
 const id = new BN(Date.now()), position = positionPda(owner.publicKey, id);
 const O = owner.publicKey, T = thief.publicKey, B = backup.publicKey;
 const price = await fetchPrice(connection);
