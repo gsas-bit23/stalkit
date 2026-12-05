@@ -413,3 +413,154 @@ describe("rescue", () => {
     expect(protocol().transferDelay.toNumber()).toBe(600);
   });
 });
+
+describe("agent wallet / session key", () => {
+  let agent: Keypair;
+  beforeEach(() => {
+    agent = Keypair.generate();
+    svm.airdrop(address(agent.publicKey.toBase58()), lamports(1_000_000_000n));
+  });
+
+  async function agentOpen(delegate: Keypair, owner: Keypair, long: boolean, size: number, margin: number, m = SOL): Promise<PositionRef> {
+    const id = new BN(nextId++);
+    await send([ix.agentOpen(delegate.publicKey, owner.publicKey, m, { id, long, size: qty(size), margin: usd(margin) })], delegate);
+    return { address: perp.positionPda(owner.publicKey, id).toBase58(), market: m.address };
+  }
+
+  it("delegate can open, add/remove margin, and close with no owner signature after single approval", async () => {
+    await send([ix.approveAgent(alice.publicKey, agent.publicKey, time() + 3600)], alice);
+    const p = await agentOpen(agent, alice, true, 10, 200);
+    expect(positionOf(p).owner.equals(alice.publicKey)).toBe(true);
+    expect(free(alice)).toBe(799);
+
+    await send([ix.agentAddMargin(agent.publicKey, alice.publicKey, p, usd(50))], agent);
+    expect(positionOf(p).margin.toNumber()).toBe(250e6);
+
+    await send([ix.agentRemoveMargin(agent.publicKey, alice.publicKey, p, usd(100))], agent);
+    expect(positionOf(p).margin.toNumber()).toBe(150e6);
+
+    setPrice(110);
+    await send([ix.agentClose(agent.publicKey, alice.publicKey, p)], agent);
+    expect(data(new PublicKey(p.address))).toBeNull();
+    expect(free(alice)).toBeCloseTo(1000 - 1 + 100 - 1.1, 5);
+    checkSolvent([alice, bob]);
+  });
+
+  it("enforces per-trade max_margin limit when set", async () => {
+    await send([ix.approveAgent(alice.publicKey, agent.publicKey, time() + 3600, usd(150))], alice);
+    await fails(agentOpen(agent, alice, true, 10, 151), "OverSessionLimit");
+    const p = await agentOpen(agent, alice, true, 5, 100);
+    await fails(send([ix.agentAddMargin(agent.publicKey, alice.publicKey, p, usd(151))], agent), "OverSessionLimit");
+    await send([ix.agentAddMargin(agent.publicKey, alice.publicKey, p, usd(150))], agent);
+    expect(positionOf(p).margin.toNumber()).toBe(250e6);
+    checkSolvent([alice, bob], [p]);
+  });
+
+  it("rejects forbidden delegate actions on-chain: withdraw, transfer, accept, backup change, rescue", async () => {
+    await send([ix.setBackup(alice.publicKey, backup.publicKey), ix.approveAgent(alice.publicKey, agent.publicKey, time() + 3600)], alice);
+    const p = await agentOpen(agent, alice, true, 5, 100);
+
+    // Withdraw / requestWithdraw: delegate cannot touch owner's collateral
+    await fails(send([ix.requestWithdraw(agent.publicKey, usd(100))], agent), "AccountNotInitialized");
+    await fails(
+      send([
+        program.methods.withdraw(usd(100)).accountsPartial({
+          owner: agent.publicKey, protocol: perp.PROTOCOL, authority: perp.AUTHORITY,
+          trader: perp.traderPda(alice.publicKey), vault: perp.VAULT, userToken: perp.tokenAccount(alice.publicKey),
+        }).instruction(),
+      ], agent),
+      "ConstraintSeeds",
+    );
+
+    // Propose transfer of alice's position as delegate
+    await fails(
+      send([
+        program.methods.proposeTransfer(bob.publicKey).accountsPartial({
+          owner: agent.publicKey, protocol: perp.PROTOCOL, market: new PublicKey(p.market),
+          trader: perp.traderPda(alice.publicKey), position: new PublicKey(p.address),
+          oracle: perp.ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY,
+        }).instruction(),
+      ], agent),
+      "ConstraintSeeds",
+    );
+
+    // Accept a transfer offered to alice as delegate
+    const bobPos = await open(bob, true, 5, 100);
+    await send([ix.proposeTransfer(bob.publicKey, bobPos, alice.publicKey)], bob);
+    warp(DELAY); setPrice(100);
+    await fails(
+      send([
+        program.methods.acceptTransfer().accountsPartial({
+          receiver: agent.publicKey, market: new PublicKey(bobPos.market),
+          trader: perp.traderPda(alice.publicKey), position: new PublicKey(bobPos.address),
+          oracle: perp.ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY,
+        }).instruction(),
+      ], agent),
+      "ConstraintSeeds",
+    );
+    // Even if agent has its own trader account, pending_owner is alice, not agent
+    await send([ix.initTrader(agent.publicKey, agent.publicKey)], agent);
+    await fails(send([ix.acceptTransfer(agent.publicKey, bobPos)], agent), "Unauthorized");
+    // Alice herself can still accept
+    await send([ix.acceptTransfer(alice.publicKey, bobPos)], alice);
+    expect(positionOf(bobPos).owner.equals(alice.publicKey)).toBe(true);
+
+    // Set backup / rescue as delegate
+    await fails(
+      send([
+        program.methods.setBackup(bob.publicKey).accountsPartial({
+          owner: agent.publicKey, protocol: perp.PROTOCOL, trader: perp.traderPda(alice.publicKey),
+        }).instruction(),
+      ], agent),
+      "ConstraintSeeds",
+    );
+    await send([ix.initTrader(backup.publicKey, backup.publicKey)], backup);
+    await fails(send([ix.rescue(agent.publicKey, alice.publicKey, backup.publicKey, [p], true)], agent), "Unauthorized");
+
+    // Stranger cannot use alice's session
+    await fails(agentOpen(bob, alice, true, 1, 50), "Unauthorized");
+
+    // Backup can still rescue a position opened by the delegate
+    await send([ix.rescue(backup.publicKey, alice.publicKey, backup.publicKey, [p, bobPos], true)], backup);
+    expect(positionOf(p).owner.equals(backup.publicKey)).toBe(true);
+    expect(free(alice)).toBe(0);
+    checkSolvent([alice, bob, backup], [p, bobPos]);
+  });
+
+  it("enforces expiry on-chain and allows owner to re-approve", async () => {
+    await fails(send([ix.approveAgent(alice.publicKey, agent.publicKey, time() - 1)], alice), "BadExpiry");
+    await fails(send([ix.approveAgent(alice.publicKey, agent.publicKey, time() + 8 * 86_400)], alice), "BadExpiry");
+    await fails(send([ix.approveAgent(alice.publicKey, alice.publicKey, time() + 60)], alice), "BadWallet");
+
+    await send([ix.approveAgent(alice.publicKey, agent.publicKey, time() + 120)], alice);
+    const p = await agentOpen(agent, alice, true, 5, 100);
+
+    warp(120); setPrice(100);
+    await fails(agentOpen(agent, alice, true, 1, 50), "SessionExpired");
+    await fails(send([ix.agentAddMargin(agent.publicKey, alice.publicKey, p, usd(10))], agent), "SessionExpired");
+    await fails(send([ix.agentRemoveMargin(agent.publicKey, alice.publicKey, p, usd(10))], agent), "SessionExpired");
+    await fails(send([ix.agentClose(agent.publicKey, alice.publicKey, p)], agent), "SessionExpired");
+
+    // Re-approve restores trading
+    await send([ix.approveAgent(alice.publicKey, agent.publicKey, time() + 300)], alice);
+    await send([ix.agentClose(agent.publicKey, alice.publicKey, p)], agent);
+    expect(data(new PublicKey(p.address))).toBeNull();
+  });
+
+  it("revokes immediately on-chain", async () => {
+    await send([ix.approveAgent(alice.publicKey, agent.publicKey, time() + 3600)], alice);
+    const p = await agentOpen(agent, alice, true, 5, 100);
+
+    await send([ix.revokeAgent(alice.publicKey)], alice);
+    expect(data(perp.agentSessionPda(alice.publicKey))).toBeNull();
+
+    await fails(agentOpen(agent, alice, true, 1, 50), "AccountNotInitialized");
+    await fails(send([ix.agentAddMargin(agent.publicKey, alice.publicKey, p, usd(10))], agent), "AccountNotInitialized");
+    await fails(send([ix.agentRemoveMargin(agent.publicKey, alice.publicKey, p, usd(10))], agent), "AccountNotInitialized");
+    await fails(send([ix.agentClose(agent.publicKey, alice.publicKey, p)], agent), "AccountNotInitialized");
+
+    // Owner can still close the position directly
+    await send([ix.close(alice.publicKey, p)], alice);
+    expect(data(new PublicKey(p.address))).toBeNull();
+  });
+});

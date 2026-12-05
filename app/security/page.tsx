@@ -3,6 +3,7 @@ import { useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import { useApp, type Protected } from "@/components/app-state";
 import { label, parseKey, PositionTable } from "@/components/positions";
+import { SessionKeyCard } from "@/components/session-key";
 import { underThreat } from "@/components/shell";
 import { Button, Card, Countdown, Field, Gate, money, short, useNow, Wallet } from "@/components/ui";
 
@@ -24,6 +25,7 @@ function Content() {
     <>
       {[...guarded].sort((a, b) => Number(underThreat(b)) - Number(underThreat(a))).map((t) => <Guarded key={t.wallet} t={t} />)}
       {self?.backup && <Guarded t={self} mine />}
+      <SessionKeyCard />
       <Backup key={me} />
     </>
   );

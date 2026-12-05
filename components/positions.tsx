@@ -28,13 +28,18 @@ export function PositionTable({ positions, actions }: { positions: DisplayPositi
 }
 
 export function Positions() {
-  const { me, publicKey, market, positions, pendingPositions, closingIds, ix, send } = useApp();
+  const { me, publicKey, market, positions, pendingPositions, closingIds, agentSession, agentKey, agentReady, ix, send, sendAsAgent } = useApp();
+  const now = useNow();
   const [all, setAll] = useState(false);
   const onChain = new Set(positions.map((p) => p.address));
   const merged: DisplayPosition[] = [...pendingPositions.filter((p) => !onChain.has(p.address)), ...positions];
   const here = merged.filter((p) => p.market === market.address), shown = all ? merged : here;
   const [sending, setSending] = useState<Position | null>(null);
   const [editing, setEditing] = useState<Position | null>(null);
+  const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
+  const closePos = (p: Position) => sessionLive
+    ? sendAsAgent("Close position", [ix.agentClose(agentKey!.publicKey, publicKey!, p)], [p.market], { closing: p.address })
+    : send("Close position", [ix.close(publicKey!, p)], [p.market], { closing: p.address });
   return (
     <Card title="Your positions" aside={merged.length > 0 && (
       <div className="flex gap-4 text-sm">{[false, true].map((a) => <button key={String(a)} aria-pressed={all === a} onClick={() => setAll(a)} className={all === a ? "font-medium text-ink" : "text-dim hover:text-ink"}>{a ? `All pairs (${merged.length})` : `${market.symbol} (${here.length})`}</button>)}</div>
@@ -51,7 +56,7 @@ export function Positions() {
                   ? <><span className="text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => send("Cancel transfer", [ix.cancelTransfer(publicKey!, p, publicKey!)])}>Cancel</Button></>
                   : <Button onClick={() => setSending(p)}>Send</Button>}
                 <Button onClick={() => setEditing(p)}>Margin</Button>
-                <Button onClick={() => send("Close position", [ix.close(publicKey!, p)], [p.market], { closing: p.address })}>Close</Button>
+                <Button onClick={() => closePos(p)}>Close</Button>
               </div>
             )
         )} />
@@ -84,17 +89,31 @@ function SendModal({ p, onClose }: { p: Position; onClose: () => void }) {
 }
 
 function MarginModal({ p, onClose }: { p: Position; onClose: () => void }) {
-  const { publicKey, trader, ix, send } = useApp();
+  const { publicKey, trader, agentSession, agentKey, agentReady, ix, send, sendAsAgent } = useApp();
+  const now = useNow();
   const [value, setValue] = useState("");
   const n = Number(value) || 0;
-  const go = async (text: string, i: ReturnType<typeof ix.addMargin>, priced: string[] = []) => { if (await send(text, [i], priced)) onClose(); };
+  const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
+  const canAddWithSession = sessionLive && (agentSession!.maxMargin === 0 || n <= agentSession!.maxMargin);
+  const add = async () => {
+    const ok = canAddWithSession
+      ? await sendAsAgent("Add margin", [ix.agentAddMargin(agentKey!.publicKey, publicKey!, p, usd(n))])
+      : await send("Add margin", [ix.addMargin(publicKey!, p, usd(n))]);
+    if (ok) onClose();
+  };
+  const remove = async () => {
+    const ok = sessionLive
+      ? await sendAsAgent("Remove margin", [ix.agentRemoveMargin(agentKey!.publicKey, publicKey!, p, usd(n))], [p.market])
+      : await send("Remove margin", [ix.removeMargin(publicKey!, p, usd(n))], [p.market]);
+    if (ok) onClose();
+  };
   return (
     <Modal title={`Margin for ${label(p)}`} onClose={onClose}>
       <p className="mb-4 text-sm text-dim">Margin {money(p.margin)} mUSDC. Free collateral {money(trader?.collateral ?? 0)} mUSDC.</p>
       <Field label="Amount" unit="mUSDC" autoFocus inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
       <div className="mt-4 flex justify-end gap-2">
-        <Button disabled={!n || !!p.pendingOwner} onClick={() => go("Remove margin", ix.removeMargin(publicKey!, p, usd(n)), [p.market])}>Remove</Button>
-        <Button tone="primary" disabled={!n || n > (trader?.collateral ?? 0)} onClick={() => go("Add margin", ix.addMargin(publicKey!, p, usd(n)))}>Add</Button>
+        <Button disabled={!n || !!p.pendingOwner} onClick={remove}>Remove</Button>
+        <Button tone="primary" disabled={!n || n > (trader?.collateral ?? 0)} onClick={add}>Add</Button>
       </div>
     </Modal>
   );

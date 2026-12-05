@@ -1,19 +1,21 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { PublicKey, Transaction, type TransactionInstruction } from "@solana/web3.js";
+import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import bs58 from "bs58";
+import { clearAgentKey, createAgentKey, loadAgentKey } from "@/lib/agent";
 import { buildMessage, type Action } from "@/lib/auth-message";
 import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
 import { ageOf, DEFAULT_MAX_AGE, fetchSigned, freshPrice, localTime, pickFreshCached, priceInstruction, type SignedPrice } from "@/lib/oracle";
-import type { Market, Position, Prices, Trader } from "@/lib/perp";
+import type { AgentSession, Market, Position, Prices, Trader } from "@/lib/perp";
 
 export type Protected = Trader & { positions: Position[] };
 export type PendingPosition = Position & { status: "pending" | "confirmed" | "failed"; error?: string };
 export type SendOpts = { optimistic?: Position; closing?: string };
 type Chain = {
-  trader: Trader | null; balance: number; positions: Position[]; incoming: Position[]; guarded: Protected[];
+  trader: Trader | null; agentSession: AgentSession | null; agentSol: number;
+  balance: number; positions: Position[]; incoming: Position[]; guarded: Protected[];
   transferDelay: number; backupDelay: number; maxPriceAge: number; deployed: boolean;
 };
 export type Notification = { id: number; kind: string; actor: string; payload: { sig?: string; symbol?: string | null } | null; read: boolean; created_at: string };
@@ -22,7 +24,9 @@ export type Profile = { wallet: string; display_name: string | null; bio: string
 type Inbox = { notifications: Notification[]; threads: Thread[]; me: Profile | null };
 type Toast = { text: string; kind: "ok" | "error" | "busy"; sig?: string };
 
-const empty: Chain = { trader: null, balance: 0, positions: [], incoming: [], guarded: [], transferDelay: 600, backupDelay: 600, maxPriceAge: DEFAULT_MAX_AGE, deployed: true };
+const empty: Chain = { trader: null, agentSession: null, agentSol: 0, balance: 0, positions: [], incoming: [], guarded: [], transferDelay: 600, backupDelay: 600, maxPriceAge: DEFAULT_MAX_AGE, deployed: true };
+const AGENT_FUND_SOL = 0.02;
+const AGENT_MIN_SOL = 0.01;
 
 function useAppState() {
   const { connection } = useConnection();
@@ -36,6 +40,7 @@ function useAppState() {
   const [pendingPositions, setPendingPositions] = useState<PendingPosition[]>([]);
   const [closingIds, setClosingIds] = useState<Set<string>>(() => new Set());
   const [chain, setChain] = useState<Chain>(empty);
+  const [agentKey, setAgentKey] = useState<Keypair | null>(null);
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [session, setSession] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -87,13 +92,17 @@ function useAppState() {
       const delays = { transferDelay: protocol?.transferDelay.toNumber() ?? 600, backupDelay: protocol?.backupDelay.toNumber() ?? 600, maxPriceAge: oracle?.maxPriceAge.toNumber() ?? DEFAULT_MAX_AGE, deployed: !!protocol };
       if (!me || !protocol) return setChain({ ...empty, ...delays });
       const key = new PublicKey(me);
-      const [trader, positions, incoming, traders, balance] = await Promise.all([
-        perp.fetchTrader(program, key), perp.fetchPositions(program, { owner: key }), perp.fetchPositions(program, { incomingTo: key }),
+      const [trader, agentSession, positions, incoming, traders, balance] = await Promise.all([
+        perp.fetchTrader(program, key), perp.fetchAgentSession(program, key),
+        perp.fetchPositions(program, { owner: key }), perp.fetchPositions(program, { incomingTo: key }),
         perp.fetchProtected(program, key), connection.getTokenAccountBalance(perp.tokenAccount(key)).then((b) => b.value.uiAmount ?? 0, () => 0),
       ]);
-      const guarded = await Promise.all(traders.map(async (t) => ({ ...t, positions: await perp.fetchPositions(program, { owner: new PublicKey(t.wallet) }) })));
+      const [guarded, agentSol] = await Promise.all([
+        Promise.all(traders.map(async (t) => ({ ...t, positions: await perp.fetchPositions(program, { owner: new PublicKey(t.wallet) }) }))),
+        agentSession ? connection.getBalance(new PublicKey(agentSession.delegate)).then((l) => l / LAMPORTS_PER_SOL, () => 0) : Promise.resolve(0),
+      ]);
       if (current.current === me) {
-        setChain({ trader, balance, positions, incoming, guarded, ...delays });
+        setChain({ trader, agentSession, agentSol, balance, positions, incoming, guarded, ...delays });
         const onChain = new Set(positions.map((p) => p.address));
         setPendingPositions((prev) => prev.filter((p) => !(p.status === "confirmed" && onChain.has(p.address))));
       }
@@ -103,10 +112,11 @@ function useAppState() {
   useEffect(() => {
     setChain(empty);
     setPendingPositions([]);
+    setAgentKey(me ? loadAgentKey(me) : null);
     refresh();
     const t = setInterval(refresh, 15_000);
     return () => clearInterval(t);
-  }, [refresh]);
+  }, [refresh, me]);
 
   /** Confirm at "confirmed" via our server-side Helius devnet WS/poll endpoint, with client-side 250ms polling fallback. */
   const confirmFast = useCallback(async (sig: string, lastValidBlockHeight: number, raw: Buffer) => {
@@ -135,10 +145,15 @@ function useAppState() {
     }
   }, [connection]);
 
-  /** `priced` lists the markets whose price the program needs; uses prefetched signed prices immediately when fresh.
-   *  Signs with the wallet, sends fast (cached blockhash + cached fee + skipPreflight), confirms at "confirmed". */
-  const send = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = [], opts?: SendOpts) => {
-    if (!publicKey || !signTransaction) return false;
+  /** Shared fast-send pipeline: uses prefetched prices, fee, and blockhash, skips preflight, confirms via /api/tx/confirm. */
+  const sendWith = useCallback(async (
+    label: string,
+    feePayer: PublicKey,
+    signTx: (tx: Transaction) => Promise<Transaction>,
+    ixs: (Promise<TransactionInstruction> | TransactionInstruction)[],
+    priced: string[] = [],
+    opts?: SendOpts,
+  ) => {
     setToast({ text: `${label}…`, kind: "busy" });
     const opt = opts?.optimistic;
     if (opt) setPendingPositions((prev) => [{ ...opt, status: "pending" }, ...prev.filter((p) => p.address !== opt.address)]);
@@ -158,7 +173,7 @@ function useAppState() {
         const [signed, latest] = await Promise.all([Promise.all(priced.map(resolvePrice)), fetchBlockhash(tries > 1)]);
         lastValidBlockHeight = latest.lastValidBlockHeight;
         if (tries === 1) setToast({ text: `${label}…`, kind: "busy" });
-        raw = (await signTransaction(new Transaction({ feePayer: publicKey, blockhash: latest.blockhash, lastValidBlockHeight }).add(fee, ...signed.map(priceInstruction), ...all))).serialize();
+        raw = (await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight }).add(fee, ...signed.map(priceInstruction), ...all))).serialize();
         // The wallet window may have been open for a while. The program would refuse the old price, so ask again with a new one.
         if (!signed.some((p) => ageOf(p) > chain.maxPriceAge - 3)) break;
         if (tries === 3) throw new Error("The price expired before the wallet signed. Please try again.");
@@ -187,7 +202,61 @@ function useAppState() {
       if (opts?.closing) setClosingIds((prev) => { const next = new Set(prev); next.delete(opts.closing!); return next; });
       return false;
     }
-  }, [publicKey, signTransaction, connection, refresh, chain.maxPriceAge, fetchBlockhash, confirmFast]);
+  }, [connection, refresh, chain.maxPriceAge, fetchBlockhash, confirmFast]);
+
+  /** Signs with the main wallet (wallet popup). */
+  const send = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = [], opts?: SendOpts) => {
+    if (!publicKey || !signTransaction) return false;
+    return sendWith(label, publicKey, signTransaction, ixs, priced, opts);
+  }, [publicKey, signTransaction, sendWith]);
+
+  /** Signs locally with the browser's approved session key (zero main-wallet popups). */
+  const sendAsAgent = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = [], opts?: SendOpts) => {
+    if (!agentKey) return false;
+    return sendWith(label, agentKey.publicKey, async (tx) => { tx.sign(agentKey); return tx; }, ixs, priced, opts);
+  }, [agentKey, sendWith]);
+
+  /** One main-wallet approval: registers the browser's delegate key on-chain and tops up a tiny gas balance if needed. */
+  const approveSession = useCallback(async (durationSecs: number, maxMarginUsd = 0) => {
+    if (!publicKey || !me) return false;
+    const kp = agentKey ?? loadAgentKey(me) ?? createAgentKey(me);
+    const expiresAt = Math.floor(Date.now() / 1000) + durationSecs;
+    const sol = await connection.getBalance(kp.publicKey).then((l) => l / LAMPORTS_PER_SOL, () => 0);
+    const ixs: (Promise<TransactionInstruction> | TransactionInstruction)[] = [
+      ...(chain.trader ? [] : [ix.initTrader(publicKey, publicKey)]),
+      ix.approveAgent(publicKey, kp.publicKey, expiresAt, perp.usd(maxMarginUsd)),
+      ...(sol < AGENT_MIN_SOL ? [SystemProgram.transfer({ fromPubkey: publicKey, toPubkey: kp.publicKey, lamports: Math.round(AGENT_FUND_SOL * LAMPORTS_PER_SOL) })] : []),
+    ];
+    const ok = await send("Approve session key", ixs);
+    if (ok) setAgentKey(kp);
+    return ok;
+  }, [publicKey, me, agentKey, connection, chain.trader, ix, send]);
+
+  /** Immediately revokes the on-chain session key, sweeps leftover delegate gas back, and clears browser storage. */
+  const revokeSession = useCallback(async () => {
+    if (!publicKey || !me) return false;
+    const ok = await send("Revoke session key", [ix.revokeAgent(publicKey)]);
+    if (!ok) return false;
+    const kp = agentKey;
+    if (kp) {
+      try {
+        const lamports = await connection.getBalance(kp.publicKey);
+        const fee = 5_000; // exact base fee so the delegate account sweeps cleanly to 0 lamports
+        if (lamports > fee) {
+          const latest = await fetchBlockhash(true);
+          const tx = new Transaction({ feePayer: kp.publicKey, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight })
+            .add(SystemProgram.transfer({ fromPubkey: kp.publicKey, toPubkey: publicKey, lamports: lamports - fee }));
+          tx.sign(kp);
+          await connection.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 2 }).catch(() => {});
+        }
+      } catch { /* best-effort gas sweep */ }
+      clearAgentKey(me);
+      setAgentKey(null);
+    }
+    return true;
+  }, [publicKey, me, agentKey, connection, ix, send, fetchBlockhash]);
+
+  const agentReady = !!(chain.agentSession && agentKey && chain.agentSession.delegate === agentKey.publicKey.toBase58());
 
   // ---- social API
   const act = useCallback(async <T,>(action: Action, target = "", data: object = {}): Promise<T | null> => {
@@ -234,7 +303,11 @@ function useAppState() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  return { me, publicKey, market, setMarket, prices, pendingPositions, closingIds, ...chain, ix, send, refresh, act, get, session, signIn, inbox, refreshInbox, toast, setToast };
+  return {
+    me, publicKey, market, setMarket, prices, pendingPositions, closingIds, ...chain,
+    agentKey, agentReady, approveSession, revokeSession, sendAsAgent,
+    ix, send, refresh, act, get, session, signIn, inbox, refreshInbox, toast, setToast,
+  };
 }
 
 function explain(e: unknown): string {

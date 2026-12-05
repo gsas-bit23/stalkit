@@ -8,7 +8,7 @@ crate-type = ["cdylib"]
 name = "solperp"
 
 [features]
-default = []
+default = ["no-log-ix-name"]
 no-entrypoint = []
 no-idl = []
 no-log-ix-name = []

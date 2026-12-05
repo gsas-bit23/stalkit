@@ -51,6 +51,26 @@ Design choices worth knowing:
 - **The backup wallet is fully trusted.** It can take everything, instantly. If *that* key is stolen, nothing here helps.
 - **A thief can still trade badly** with your account until you rescue it. They cannot profit from it by trading against you, because the counterparty is a pool priced by Pyth, not an order book or a curve that trades can push around.
 
+## Agent wallet / session key (1-click trading)
+
+You can approve a browser-local delegate keypair once (one main-wallet signature) with an expiry and optional per-trade margin cap. After approval, trading does not ask your main wallet for popups.
+
+| Action | Allowed with session key? | Enforced where? |
+|---|---|---|
+| Open position (`agent_open_position`) | **Yes** (within expiry & optional `max_margin`) | On-chain (`AgentSession` PDA) |
+| Close position (`agent_close_position`) | **Yes** (within expiry) | On-chain (`AgentSession` PDA) |
+| Add / remove margin (`agent_add_margin`, `agent_remove_margin`) | **Yes** (within expiry & optional `max_margin` on add) | On-chain (`AgentSession` PDA) |
+| Withdraw or request withdrawal | **Never** | On-chain (requires main wallet `owner` signer) |
+| Transfer a position (`propose_transfer`) | **Never** | On-chain (requires main wallet `owner` signer) |
+| Accept a transferred position (`accept_transfer`) | **Never** | On-chain (requires `receiver` signer) |
+| Change / finalize backup wallet or rescue | **Never** | On-chain (requires `owner` or `backup` signer) |
+| Approve or revoke another session key | **Never** | On-chain (requires `owner` signer) |
+
+Honest security boundaries:
+- **Where the key lives:** the delegate keypair is generated in your browser and stored in `localStorage` (`stalkit:agent:<wallet>`). It is never sent to the server, logged, or committed.
+- **Expiry & revoke:** expiry is checked on-chain against Solana's clock (`now < expires_at`, max 7 days). Clicking **Revoke** closes the `AgentSession` PDA immediately on-chain (returning its rent to you) and sweeps leftover delegate gas back to your main wallet.
+- **What a compromised browser can still do until expiry/revoke:** trade badly (open/close/adjust margin within the cap) and spend the tiny SOL gas balance (~0.02 SOL) loaded on the session key. It cannot withdraw your mUSDC, transfer your positions, or weaken your backup wallet, and your backup wallet can still rescue positions opened by the session key at any time.
+
 ## Trading
 
 - Isolated margin, up to 10x on SOL and 3x to 5x elsewhere, 5% maintenance margin, 0.1% fee on open and close.
@@ -128,8 +148,9 @@ cp .env.example .env.local      # fill in the database values
 pnpm dev
 
 anchor build                    # needed once before the program tests
-pnpm test                       # 34 program tests, 34 API tests
-scripts/deploy-devnet.sh          # deploy, list the markets, run the rescue story on devnet
+pnpm test                       # 39 program tests, 41 API tests
+scripts/deploy-devnet.sh        # deploy, list the markets, run the rescue story on devnet
+pnpm tsx scripts/e2e-agent-wallet.ts  # live devnet verification for agent wallet / session key
 ```
 
 Program tests run the compiled program in LiteSVM with signed prices, so they use the same oracle code as devnet.

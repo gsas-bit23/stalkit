@@ -50,6 +50,7 @@ async function toRows(e: ProgramEvent, program: PerpProgram): Promise<Row[]> {
   const a = e.accounts;
   switch (e.name) {
     case "openPosition":
+    case "agentOpenPosition":
       return [row(a.owner, "position_opened", a.owner)];
     case "liquidate":
       return [row(a.owner, "liquidated", a.liquidator)];
@@ -91,8 +92,10 @@ export function describe(e: ProgramEvent, wallet: string): Activity | null {
   const item = (text: string, other?: string): Activity => ({ key: e.key, sig: e.sig, time: e.time, text, wallet: other });
   const usd = () => `${(Number(e.args.amount) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 })} mUSDC`;
   switch (e.name) {
-    case "openPosition": return item(`Opened a ${e.args.isLong ? "long" : "short"} of ${Number(e.args.size) / 1e9} ${s}`);
-    case "closePosition": return item(`Closed a ${s} position`);
+    case "openPosition":
+    case "agentOpenPosition": return item(`Opened a ${e.args.isLong ? "long" : "short"} of ${Number(e.args.size) / 1e9} ${s}`);
+    case "closePosition":
+    case "agentClosePosition": return item(`Closed a ${s} position`);
     case "liquidate": return a.trader === own ? item(`${s} position was liquidated by`, a.liquidator) : item(`Liquidated a ${s} position of`, a.owner);
     case "proposeTransfer": return item(`Started a ${s} position transfer to`, String(e.args.newOwner)); // may still be declined
     case "cancelTransfer": return item("A position transfer was cancelled");

@@ -17,7 +17,7 @@
 //! | 97     | 4    | expo, i32                             |
 //! | 101    | 8    | publish_time, i64, unix seconds       |
 use crate::{Market, Oracle, PerpError, PRICE_DECIMALS};
-use anchor_lang::{prelude::*, solana_program::sysvar::instructions::load_instruction_at_checked};
+use anchor_lang::{prelude::*, solana_program::sysvar::instructions::{self, load_instruction_at_checked}};
 
 const ED25519: Pubkey = pubkey!("Ed25519SigVerify111111111111111111111111111");
 const DOMAIN: &[u8; 17] = b"stalkit-devnet-v1";
@@ -44,7 +44,10 @@ impl Price {
 }
 
 /// The price signed for `market` in this transaction. A transaction may carry prices for several markets.
-pub fn read(instructions: &AccountInfo, oracle: &Oracle, market: &Account<Market>, now: i64) -> Result<Price> {
+pub fn read(instructions: &AccountInfo, oracle: &Account<Oracle>, market: &Account<Market>, now: i64) -> Result<Price> {
+    require_keys_eq!(*instructions.key, instructions::ID, PerpError::BadOracle);
+    let expected = Pubkey::create_program_address(&[b"oracle", &[oracle.bump]], &crate::ID).map_err(|_| error!(PerpError::BadOracle))?;
+    require_keys_eq!(oracle.key(), expected, PerpError::BadOracle);
     let mut i = 0;
     let d = loop {
         // Past the last instruction: nothing here was signed for this market.

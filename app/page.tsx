@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BN } from "@coral-xyz/anchor";
 import { useApp } from "@/components/app-state";
 import { Positions, Incoming } from "@/components/positions";
+import { SessionKeyCard } from "@/components/session-key";
 import { amount, Button, Card, ConnectButton, Countdown, Field, Logo, money, price$, Row, useNow } from "@/components/ui";
 import { liquidationPrice, LIVE_MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
 
@@ -31,7 +32,7 @@ export default function Trade() {
         {incoming.length > 0 && <Incoming />}
         <Positions />
       </div>
-      <div className="space-y-5"><Ticket key={market.address} />{me && <Account />}</div>
+      <div className="space-y-5"><Ticket key={market.address} />{me && <SessionKeyCard />}{me && <Account />}</div>
     </div>
   );
 }
@@ -70,13 +71,16 @@ function useDayChange(product: string | null) {
 }
 
 function Ticket() {
-  const { me, publicKey, market, prices, trader, maxPriceAge, ix, send } = useApp();
+  const { me, publicKey, market, prices, trader, maxPriceAge, agentSession, agentKey, agentReady, ix, send, sendAsAgent } = useApp();
   const [long, setLong] = useState(true);
   const [margin, setMargin] = useState("100");
   const [lev, setLev] = useState(Math.min(5, market.maxLeverage));
   const now = useNow(), price = prices[market.address], old = price ? age(price, now) : 0, stale = old > 180;
   const m = Number(margin) || 0, p = price?.price ?? 0, notional = m * lev, fee = (notional * market.feeBps) / 10_000;
   const size = p ? notional / p : 0, free = trader?.collateral ?? 0, cost = m + fee;
+  const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
+  const overSessionCap = sessionLive && agentSession!.maxMargin > 0 && m > agentSession!.maxMargin;
+  const useSession = sessionLive && !overSessionCap;
   // Entry pays the confidence spread, so size a hair under the cap instead of failing at full leverage.
   const submit = () => {
     const id = new BN(Date.now());
@@ -86,6 +90,9 @@ function Ticket() {
       pendingOwner: null, transferReadyAt: 0, long, size: adjSize, entry: p, margin: m, openedAt: Math.floor(Date.now() / 1000),
     };
     const order = { id, long, size: qty(adjSize), margin: usd(m), limit: px(p * (long ? 1.01 : 0.99)) };
+    if (useSession) {
+      return sendAsAgent(`Open ${long ? "long" : "short"}`, [ix.agentOpen(agentKey!.publicKey, publicKey!, market, order)], [market.address], { optimistic });
+    }
     return send(`Open ${long ? "long" : "short"}`, [ix.open(publicKey!, market, order)], [market.address], { optimistic });
   };
   return (
@@ -105,9 +112,10 @@ function Ticket() {
       </div>
       {!me ? <ConnectButton className="w-full" /> : (
         <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p || stale} onClick={submit}>
-          {stale ? "Waiting for a Pyth price" : cost > free ? "Not enough collateral" : `Open ${long ? "long" : "short"}`}
+          {stale ? "Waiting for a Pyth price" : cost > free ? "Not enough collateral" : `Open ${long ? "long" : "short"}${useSession ? " (1-click)" : ""}`}
         </Button>
       )}
+      {overSessionCap && <p className="mt-2 text-xs text-dim">Over session limit ({money(agentSession!.maxMargin)} mUSDC): this order will ask your main wallet to sign.</p>}
       {market.community && <p className="mt-3 text-xs text-dim">{market.symbol} uses a community-maintained Pyth price account. The prices are Pyth's own and are checked before every trade.</p>}
       {price && old > maxPriceAge - 10 && <p className="mt-3 text-xs text-dim">Pyth refreshes this price about once a minute. Your order will wait for the next update.</p>}
     </Card>

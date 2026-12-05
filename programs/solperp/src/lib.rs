@@ -4,7 +4,7 @@
 //! Every market has its own Pyth feed, limits and pool, so one market's losses cannot drain another.
 //! All user money sits in one vault. `Trader.collateral`, `Position.margin` and `Market.pool` are
 //! ledger entries over it, so: vault balance == sum(collateral) + sum(margin) + sum(pool).
-use anchor_lang::{prelude::*, solana_program::sysvar};
+use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, Transfer};
 
 pub mod oracle;
@@ -161,68 +161,77 @@ pub mod solperp {
     /// `size` has 9 decimals. `limit_price` (10 decimals) is the worst acceptable entry; 0 = none.
     pub fn open_position(ctx: Context<OpenPosition>, id: u64, is_long: bool, size: u64, margin: u64, limit_price: u64) -> Result<()> {
         let a = ctx.accounts;
+        do_open_position(a.owner.key(), &mut a.market, &mut a.trader, &mut a.position, &a.oracle, &a.instructions, id, is_long, size, margin, limit_price)
+    }
+
+    pub fn close_position(ctx: Context<Trade>) -> Result<()> {
+        let a = ctx.accounts;
+        do_close_position(&mut a.market, &mut a.trader, &a.position, &a.oracle, &a.instructions)?;
+        a.position.close(a.owner.to_account_info())
+    }
+
+    pub fn add_margin(ctx: Context<Trade>, amount: u64) -> Result<()> {
+        let a = ctx.accounts;
+        do_add_margin(&mut a.trader, &mut a.position, amount)
+    }
+
+    pub fn remove_margin(ctx: Context<Trade>, amount: u64) -> Result<()> {
+        let a = ctx.accounts;
+        do_remove_margin(&a.market, &mut a.trader, &mut a.position, &a.oracle, &a.instructions, amount)
+    }
+
+    // ---------------------------------------------------------------- agent / session key
+
+    /// Owner approves a delegate key that may ONLY open, close, and adjust margin until `expires_at`.
+    /// `max_margin` caps margin per open/add-margin (6 decimals, 0 = unlimited). Replaces any prior session.
+    pub fn approve_agent(ctx: Context<ApproveAgent>, delegate: Pubkey, expires_at: i64, max_margin: u64) -> Result<()> {
+        require!(delegate != Pubkey::default() && delegate != ctx.accounts.owner.key(), PerpError::BadWallet);
         let t = now()?;
-        let entry = oracle::read(&a.instructions, &a.oracle, &a.market, t)?.exec(is_long);
-        require!(limit_price == 0 || (is_long && entry <= limit_price) || (!is_long && entry >= limit_price), PerpError::Slippage);
-        let notional = notional(size, entry);
-        require!(size > 0 && margin >= MIN_MARGIN, PerpError::BadAmount);
-        require!(notional <= margin as u128 * a.market.params.max_leverage as u128, PerpError::TooMuchLeverage);
-
-        let fee = bps(notional, a.market.params.fee_bps as u128) as u64;
-        let cost = margin.checked_add(fee).ok_or(PerpError::BadAmount)?;
-        a.trader.collateral = a.trader.collateral.checked_sub(cost).ok_or(PerpError::NotEnoughCollateral)?;
-
-        let m = &mut a.market;
-        m.pool += fee;
-        let oi = if is_long { &mut m.oi_long } else { &mut m.oi_short };
-        *oi += notional as u64;
-        // Each side is also capped by this market's own pool, so payouts are covered until the price doubles.
-        require!(*oi <= m.pool.min(m.params.oi_cap), PerpError::PoolFull);
-
-        a.position.set_inner(Position {
-            owner: a.owner.key(),
-            pending_owner: Pubkey::default(),
-            market: a.market.key(),
-            id,
-            size,
-            entry_price: entry,
-            margin,
-            opened_at: t,
-            transfer_ready_at: 0,
-            is_long,
+        require!(expires_at > t && expires_at <= t + MAX_DELAY, PerpError::BadExpiry);
+        ctx.accounts.agent_session.set_inner(AgentSession {
+            owner: ctx.accounts.owner.key(),
+            delegate,
+            expires_at,
+            max_margin,
+            bump: ctx.bumps.agent_session,
         });
         Ok(())
     }
 
-    pub fn close_position(ctx: Context<ClosePosition>) -> Result<()> {
-        let a = ctx.accounts;
-        let exit = oracle::read(&a.instructions, &a.oracle, &a.market, now()?)?.exec(!a.position.is_long);
-        let fee = bps(notional(a.position.size, exit), a.market.params.fee_bps as u128) as u64;
-        let payout = settle(&mut a.market, &a.position, exit, a.position.margin);
-        let fee = fee.min(payout);
-        a.market.pool += fee;
-        a.trader.collateral += payout - fee;
+    /// Immediately revokes the active session key and refunds its rent to the owner.
+    pub fn revoke_agent(_ctx: Context<RevokeAgent>) -> Result<()> {
         Ok(())
     }
 
-    pub fn add_margin(ctx: Context<AdjustMargin>, amount: u64) -> Result<()> {
+    pub fn agent_open_position(ctx: Context<AgentOpenPosition>, id: u64, is_long: bool, size: u64, margin: u64, limit_price: u64) -> Result<()> {
         let a = ctx.accounts;
-        a.trader.collateral = a.trader.collateral.checked_sub(amount).ok_or(PerpError::NotEnoughCollateral)?;
-        a.position.margin += amount;
-        Ok(())
+        a.agent_session.check(a.owner.key(), a.delegate.key(), now()?)?;
+        if a.agent_session.max_margin > 0 {
+            require!(margin <= a.agent_session.max_margin, PerpError::OverSessionLimit);
+        }
+        do_open_position(a.owner.key(), &mut a.market, &mut a.trader, &mut a.position, &a.oracle, &a.instructions, id, is_long, size, margin, limit_price)
     }
 
-    pub fn remove_margin(ctx: Context<AdjustMargin>, amount: u64) -> Result<()> {
+    pub fn agent_close_position(ctx: Context<AgentTrade>) -> Result<()> {
         let a = ctx.accounts;
-        // The receiver of a pending transfer must get what they were shown.
-        require!(!a.position.is_pending(), PerpError::TransferPending);
-        let price = oracle::read(&a.instructions, &a.oracle, &a.market, now()?)?.price;
-        let p = &mut a.position;
-        p.margin = p.margin.checked_sub(amount).ok_or(PerpError::BadAmount)?;
-        require!(p.margin >= MIN_MARGIN, PerpError::BadAmount);
-        require!(p.equity(price) * a.market.params.max_leverage as i128 >= notional(p.size, price) as i128, PerpError::TooMuchLeverage);
-        a.trader.collateral += amount;
-        Ok(())
+        a.agent_session.check(a.owner.key(), a.delegate.key(), now()?)?;
+        do_close_position(&mut a.market, &mut a.trader, &a.position, &a.oracle, &a.instructions)?;
+        a.position.close(a.delegate.to_account_info())
+    }
+
+    pub fn agent_add_margin(ctx: Context<AgentTrade>, amount: u64) -> Result<()> {
+        let a = ctx.accounts;
+        a.agent_session.check(a.owner.key(), a.delegate.key(), now()?)?;
+        if a.agent_session.max_margin > 0 {
+            require!(amount <= a.agent_session.max_margin, PerpError::OverSessionLimit);
+        }
+        do_add_margin(&mut a.trader, &mut a.position, amount)
+    }
+
+    pub fn agent_remove_margin(ctx: Context<AgentTrade>, amount: u64) -> Result<()> {
+        let a = ctx.accounts;
+        a.agent_session.check(a.owner.key(), a.delegate.key(), now()?)?;
+        do_remove_margin(&a.market, &mut a.trader, &mut a.position, &a.oracle, &a.instructions, amount)
     }
 
     /// Permissionless. Whatever is left after loss and fee goes back to the position owner.
@@ -332,6 +341,92 @@ pub mod solperp {
 }
 
 // -------------------------------------------------------------------- helpers
+
+fn do_open_position<'info>(
+    owner: Pubkey,
+    market: &mut Account<'info, Market>,
+    trader: &mut Account<'info, Trader>,
+    position: &mut Account<'info, Position>,
+    oracle: &Account<'info, Oracle>,
+    instructions: &AccountInfo<'info>,
+    id: u64,
+    is_long: bool,
+    size: u64,
+    margin: u64,
+    limit_price: u64,
+) -> Result<()> {
+    let t = now()?;
+    let entry = oracle::read(instructions, oracle, market, t)?.exec(is_long);
+    require!(limit_price == 0 || (is_long && entry <= limit_price) || (!is_long && entry >= limit_price), PerpError::Slippage);
+    let notional = notional(size, entry);
+    require!(size > 0 && margin >= MIN_MARGIN, PerpError::BadAmount);
+    require!(notional <= margin as u128 * market.params.max_leverage as u128, PerpError::TooMuchLeverage);
+
+    let fee = bps(notional, market.params.fee_bps as u128) as u64;
+    let cost = margin.checked_add(fee).ok_or(PerpError::BadAmount)?;
+    trader.collateral = trader.collateral.checked_sub(cost).ok_or(PerpError::NotEnoughCollateral)?;
+
+    market.pool += fee;
+    let oi = if is_long { &mut market.oi_long } else { &mut market.oi_short };
+    *oi += notional as u64;
+    // Each side is also capped by this market's own pool, so payouts are covered until the price doubles.
+    require!(*oi <= market.pool.min(market.params.oi_cap), PerpError::PoolFull);
+
+    position.set_inner(Position {
+        owner,
+        pending_owner: Pubkey::default(),
+        market: market.key(),
+        id,
+        size,
+        entry_price: entry,
+        margin,
+        opened_at: t,
+        transfer_ready_at: 0,
+        is_long,
+    });
+    Ok(())
+}
+
+fn do_close_position<'info>(
+    market: &mut Account<'info, Market>,
+    trader: &mut Account<'info, Trader>,
+    position: &Account<'info, Position>,
+    oracle: &Account<'info, Oracle>,
+    instructions: &AccountInfo<'info>,
+) -> Result<()> {
+    let exit = oracle::read(instructions, oracle, market, now()?)?.exec(!position.is_long);
+    let fee = bps(notional(position.size, exit), market.params.fee_bps as u128) as u64;
+    let payout = settle(market, position, exit, position.margin);
+    let fee = fee.min(payout);
+    market.pool += fee;
+    trader.collateral += payout - fee;
+    Ok(())
+}
+
+fn do_add_margin(trader: &mut Trader, position: &mut Position, amount: u64) -> Result<()> {
+    require!(amount > 0, PerpError::BadAmount);
+    trader.collateral = trader.collateral.checked_sub(amount).ok_or(PerpError::NotEnoughCollateral)?;
+    position.margin += amount;
+    Ok(())
+}
+
+fn do_remove_margin<'info>(
+    market: &Account<'info, Market>,
+    trader: &mut Account<'info, Trader>,
+    position: &mut Account<'info, Position>,
+    oracle: &Account<'info, Oracle>,
+    instructions: &AccountInfo<'info>,
+    amount: u64,
+) -> Result<()> {
+    // The receiver of a pending transfer must get what they were shown.
+    require!(!position.is_pending(), PerpError::TransferPending);
+    let price = oracle::read(instructions, oracle, market, now()?)?.price;
+    position.margin = position.margin.checked_sub(amount).ok_or(PerpError::BadAmount)?;
+    require!(position.margin >= MIN_MARGIN, PerpError::BadAmount);
+    require!(position.equity(price) * market.params.max_leverage as i128 >= notional(position.size, price) as i128, PerpError::TooMuchLeverage);
+    trader.collateral += amount;
+    Ok(())
+}
 
 fn now() -> Result<i64> {
     Ok(Clock::get()?.unix_timestamp)
@@ -500,6 +595,26 @@ impl Position {
     }
 }
 
+#[account]
+#[derive(InitSpace)]
+pub struct AgentSession {
+    pub owner: Pubkey,
+    pub delegate: Pubkey,
+    pub expires_at: i64,
+    /// Max margin (6 decimals, mUSDC) per trade (open or add_margin). 0 = unlimited.
+    pub max_margin: u64,
+    pub bump: u8,
+}
+
+impl AgentSession {
+    fn check(&self, owner: Pubkey, delegate: Pubkey, t: i64) -> Result<()> {
+        require_keys_eq!(self.owner, owner, PerpError::Unauthorized);
+        require_keys_eq!(self.delegate, delegate, PerpError::Unauthorized);
+        require!(t < self.expires_at, PerpError::SessionExpired);
+        Ok(())
+    }
+}
+
 // -------------------------------------------------------------------- accounts
 //
 // `OpenPosition` proves the market is real (PDA check) and stores it in the position. Every later
@@ -633,43 +748,24 @@ pub struct OpenPosition<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(init, payer = owner, space = 8 + Position::INIT_SPACE, seeds = [b"position", owner.key().as_ref(), &id.to_le_bytes()], bump)]
     pub position: Box<Account<'info, Position>>,
-    #[account(seeds = [b"oracle"], bump = oracle.bump)]
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
-    #[account(address = sysvar::instructions::ID)]
+    /// CHECK: verified in oracle::read
     pub instructions: AccountInfo<'info>,
     pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
-pub struct ClosePosition<'info> {
+pub struct Trade<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
     #[account(mut)]
-    pub market: Box<Account<'info, Market>>,
-    #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
-    pub trader: Box<Account<'info, Trader>>,
-    #[account(mut, has_one = owner, has_one = market, close = owner)]
-    pub position: Box<Account<'info, Position>>,
-    #[account(seeds = [b"oracle"], bump = oracle.bump)]
-    pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
-    #[account(address = sysvar::instructions::ID)]
-    pub instructions: AccountInfo<'info>,
-}
-
-#[derive(Accounts)]
-pub struct AdjustMargin<'info> {
-    pub owner: Signer<'info>,
     pub market: Box<Account<'info, Market>>,
     #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = owner, has_one = market)]
     pub position: Box<Account<'info, Position>>,
-    #[account(seeds = [b"oracle"], bump = oracle.bump)]
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
-    #[account(address = sysvar::instructions::ID)]
+    /// CHECK: verified in oracle::read
     pub instructions: AccountInfo<'info>,
 }
 
@@ -691,10 +787,8 @@ pub struct Liquidate<'info> {
         constraint = liquidator.key() != owner.key() @ PerpError::Unauthorized
     )]
     pub liquidator_trader: Box<Account<'info, Trader>>,
-    #[account(seeds = [b"oracle"], bump = oracle.bump)]
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
-    #[account(address = sysvar::instructions::ID)]
+    /// CHECK: verified in oracle::read
     pub instructions: AccountInfo<'info>,
 }
 
@@ -708,10 +802,8 @@ pub struct ProposeTransfer<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = owner, has_one = market)]
     pub position: Box<Account<'info, Position>>,
-    #[account(seeds = [b"oracle"], bump = oracle.bump)]
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
-    #[account(address = sysvar::instructions::ID)]
+    /// CHECK: verified in oracle::read
     pub instructions: AccountInfo<'info>,
 }
 
@@ -724,10 +816,8 @@ pub struct AcceptTransfer<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = market, constraint = position.pending_owner == receiver.key() @ PerpError::Unauthorized)]
     pub position: Box<Account<'info, Position>>,
-    #[account(seeds = [b"oracle"], bump = oracle.bump)]
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
-    #[account(address = sysvar::instructions::ID)]
+    /// CHECK: verified in oracle::read
     pub instructions: AccountInfo<'info>,
 }
 
@@ -751,6 +841,63 @@ pub struct Rescue<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, seeds = [b"trader", trader.backup.as_ref()], bump = backup_trader.bump)]
     pub backup_trader: Box<Account<'info, Trader>>,
+}
+
+#[derive(Accounts)]
+pub struct ApproveAgent<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(init_if_needed, payer = owner, space = 8 + AgentSession::INIT_SPACE, seeds = [b"agent", owner.key().as_ref()], bump)]
+    pub agent_session: Account<'info, AgentSession>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct RevokeAgent<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(mut, seeds = [b"agent", owner.key().as_ref()], bump = agent_session.bump, has_one = owner, close = owner)]
+    pub agent_session: Account<'info, AgentSession>,
+}
+
+#[derive(Accounts)]
+#[instruction(id: u64)]
+pub struct AgentOpenPosition<'info> {
+    #[account(mut)]
+    pub delegate: Signer<'info>,
+    /// CHECK: position owner; authorized via agent_session
+    pub owner: AccountInfo<'info>,
+    #[account(seeds = [b"agent", owner.key().as_ref()], bump = agent_session.bump)]
+    pub agent_session: Box<Account<'info, AgentSession>>,
+    #[account(mut, seeds = [AUTHORITY, &market.index.to_le_bytes()], bump = market.bump)]
+    pub market: Box<Account<'info, Market>>,
+    #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(init, payer = delegate, space = 8 + Position::INIT_SPACE, seeds = [b"position", owner.key().as_ref(), &id.to_le_bytes()], bump)]
+    pub position: Box<Account<'info, Position>>,
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: verified in oracle::read
+    pub instructions: AccountInfo<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct AgentTrade<'info> {
+    #[account(mut)]
+    pub delegate: Signer<'info>,
+    /// CHECK: position owner; authorized via agent_session
+    pub owner: AccountInfo<'info>,
+    #[account(seeds = [b"agent", owner.key().as_ref()], bump = agent_session.bump)]
+    pub agent_session: Box<Account<'info, AgentSession>>,
+    #[account(mut)]
+    pub market: Box<Account<'info, Market>>,
+    #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(mut, has_one = owner, has_one = market)]
+    pub position: Box<Account<'info, Position>>,
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: verified in oracle::read
+    pub instructions: AccountInfo<'info>,
 }
 
 #[error_code]
@@ -793,4 +940,10 @@ pub enum PerpError {
     Unauthorized,
     #[msg("Invalid market settings")]
     BadMarket,
+    #[msg("Invalid session expiry")]
+    BadExpiry,
+    #[msg("Session key has expired")]
+    SessionExpired,
+    #[msg("Over session key margin limit")]
+    OverSessionLimit,
 }

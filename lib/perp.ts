@@ -21,6 +21,7 @@ export const marketPda = (index: number) => pda("market", u16(index));
 export const MINT = pda("mint");
 export const VAULT = pda("vault");
 export const traderPda = (w: PublicKey) => pda("trader", w.toBytes());
+export const agentSessionPda = (w: PublicKey) => pda("agent", w.toBytes());
 export const positionPda = (w: PublicKey, id: BN) => pda("position", w.toBytes(), id.toArrayLike(Buffer, "le", 8));
 export const tokenAccount = (w: PublicKey) => getAssociatedTokenAddressSync(MINT, w, true);
 
@@ -106,6 +107,21 @@ export function instructions(p: PerpProgram) {
     close: (owner: PublicKey, position: PositionRef) => m.closePosition().accountsPartial(trade(owner, position)).instruction(),
     addMargin: (owner: PublicKey, position: PositionRef, amount: BN) => m.addMargin(amount).accountsPartial(trade(owner, position)).instruction(),
     removeMargin: (owner: PublicKey, position: PositionRef, amount: BN) => m.removeMargin(amount).accountsPartial(trade(owner, position)).instruction(),
+
+    approveAgent: (owner: PublicKey, delegate: PublicKey, expiresAt: number, maxMargin: BN = new BN(0)) =>
+      m.approveAgent(delegate, new BN(expiresAt), maxMargin).accountsPartial({ owner, agentSession: agentSessionPda(owner) }).instruction(),
+    revokeAgent: (owner: PublicKey) =>
+      m.revokeAgent().accountsPartial({ owner, agentSession: agentSessionPda(owner) }).instruction(),
+    agentOpen: (delegate: PublicKey, owner: PublicKey, market: Market, a: { id: BN; long: boolean; size: BN; margin: BN; limit?: BN }) =>
+      m.agentOpenPosition(a.id, a.long, a.size, a.margin, a.limit ?? new BN(0)).accountsPartial({
+        delegate, agentSession: agentSessionPda(owner), ...trade(owner, { address: positionPda(owner, a.id).toBase58(), market: market.address }),
+      }).instruction(),
+    agentClose: (delegate: PublicKey, owner: PublicKey, position: PositionRef) =>
+      m.agentClosePosition().accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position) }).instruction(),
+    agentAddMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN) =>
+      m.agentAddMargin(amount).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position) }).instruction(),
+    agentRemoveMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN) =>
+      m.agentRemoveMargin(amount).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position) }).instruction(),
     liquidate: (liquidator: PublicKey, position: PositionRef, owner: PublicKey) =>
       m.liquidate().accountsPartial({ liquidator, liquidatorTrader: traderPda(liquidator), ...trade(owner, position) }).instruction(),
 
@@ -134,6 +150,9 @@ export type Trader = {
   wallet: string; backup: string | null; pendingBackup: string | null; backupReadyAt: number;
   collateral: number; withdrawAmount: number; withdrawReadyAt: number; lastFaucet: number;
 };
+export type AgentSession = {
+  owner: string; delegate: string; expiresAt: number; maxMargin: number;
+};
 export type Position = {
   address: string; market: string; owner: string; pendingOwner: string | null; transferReadyAt: number;
   long: boolean; size: number; entry: number; margin: number; openedAt: number;
@@ -141,11 +160,15 @@ export type Position = {
 
 type RawTrader = Awaited<ReturnType<PerpProgram["account"]["trader"]["fetch"]>>;
 type RawPosition = Awaited<ReturnType<PerpProgram["account"]["position"]["fetch"]>>;
+type RawAgentSession = Awaited<ReturnType<PerpProgram["account"]["agentSession"]["fetch"]>>;
 
 const toTrader = (t: RawTrader): Trader => ({
   wallet: t.wallet.toBase58(), backup: orNull(t.backup), pendingBackup: orNull(t.pendingBackup), backupReadyAt: t.backupReadyAt.toNumber(),
   collateral: t.collateral.toNumber() / 1e6, withdrawAmount: t.withdrawAmount.toNumber() / 1e6,
   withdrawReadyAt: t.withdrawReadyAt.toNumber(), lastFaucet: t.lastFaucet.toNumber(),
+});
+const toAgentSession = (s: RawAgentSession): AgentSession => ({
+  owner: s.owner.toBase58(), delegate: s.delegate.toBase58(), expiresAt: s.expiresAt.toNumber(), maxMargin: s.maxMargin.toNumber() / 1e6,
 });
 const toPosition = (address: PublicKey, p: RawPosition): Position => ({
   address: address.toBase58(), market: p.market.toBase58(), owner: p.owner.toBase58(), pendingOwner: orNull(p.pendingOwner), transferReadyAt: p.transferReadyAt.toNumber(),
@@ -155,6 +178,10 @@ const toPosition = (address: PublicKey, p: RawPosition): Position => ({
 export async function fetchTrader(p: PerpProgram, wallet: PublicKey): Promise<Trader | null> {
   const t = await p.account.trader.fetchNullable(traderPda(wallet));
   return t && toTrader(t);
+}
+export async function fetchAgentSession(p: PerpProgram, wallet: PublicKey): Promise<AgentSession | null> {
+  const s = await p.account.agentSession.fetchNullable(agentSessionPda(wallet));
+  return s && toAgentSession(s);
 }
 /** Traders that registered `backup` as their backup wallet. */
 export async function fetchProtected(p: PerpProgram, backup: PublicKey): Promise<Trader[]> {

@@ -65,26 +65,10 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  111,
-                  114,
-                  97,
-                  99,
-                  108,
-                  101
-                ]
-              }
-            ]
-          }
+          "name": "oracle"
         },
         {
-          "name": "instructions",
-          "address": "Sysvar1nstructions1111111111111111111111111"
+          "name": "instructions"
         }
       ],
       "args": []
@@ -104,6 +88,7 @@ export type Solperp = {
       "accounts": [
         {
           "name": "owner",
+          "writable": true,
           "signer": true,
           "relations": [
             "position"
@@ -111,6 +96,7 @@ export type Solperp = {
         },
         {
           "name": "market",
+          "writable": true,
           "relations": [
             "position"
           ]
@@ -143,26 +129,10 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  111,
-                  114,
-                  97,
-                  99,
-                  108,
-                  101
-                ]
-              }
-            ]
-          }
+          "name": "oracle"
         },
         {
-          "name": "instructions",
-          "address": "Sysvar1nstructions1111111111111111111111111"
+          "name": "instructions"
         }
       ],
       "args": [
@@ -305,6 +275,496 @@ export type Solperp = {
               "name": "marketParams"
             }
           }
+        }
+      ]
+    },
+    {
+      "name": "agentAddMargin",
+      "discriminator": [
+        92,
+        215,
+        88,
+        242,
+        106,
+        0,
+        82,
+        66
+      ],
+      "accounts": [
+        {
+          "name": "delegate",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner",
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "agentSession",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  103,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "oracle"
+        },
+        {
+          "name": "instructions"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "agentClosePosition",
+      "discriminator": [
+        211,
+        17,
+        226,
+        52,
+        157,
+        44,
+        204,
+        121
+      ],
+      "accounts": [
+        {
+          "name": "delegate",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner",
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "agentSession",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  103,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "oracle"
+        },
+        {
+          "name": "instructions"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "agentOpenPosition",
+      "discriminator": [
+        24,
+        254,
+        63,
+        163,
+        17,
+        100,
+        228,
+        82
+      ],
+      "accounts": [
+        {
+          "name": "delegate",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner"
+        },
+        {
+          "name": "agentSession",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  103,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.index",
+                "account": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "arg",
+                "path": "id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "oracle"
+        },
+        {
+          "name": "instructions"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "name": "isLong",
+          "type": "bool"
+        },
+        {
+          "name": "size",
+          "type": "u64"
+        },
+        {
+          "name": "margin",
+          "type": "u64"
+        },
+        {
+          "name": "limitPrice",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "agentRemoveMargin",
+      "discriminator": [
+        225,
+        24,
+        219,
+        190,
+        34,
+        82,
+        124,
+        33
+      ],
+      "accounts": [
+        {
+          "name": "delegate",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner",
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "agentSession",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  103,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "oracle"
+        },
+        {
+          "name": "instructions"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "approveAgent",
+      "docs": [
+        "Owner approves a delegate key that may ONLY open, close, and adjust margin until `expires_at`.",
+        "`max_margin` caps margin per open/add-margin (6 decimals, 0 = unlimited). Replaces any prior session."
+      ],
+      "discriminator": [
+        140,
+        178,
+        210,
+        2,
+        130,
+        212,
+        128,
+        251
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "agentSession",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  103,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "delegate",
+          "type": "pubkey"
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
+        },
+        {
+          "name": "maxMargin",
+          "type": "u64"
         }
       ]
     },
@@ -462,26 +922,10 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  111,
-                  114,
-                  97,
-                  99,
-                  108,
-                  101
-                ]
-              }
-            ]
-          }
+          "name": "oracle"
         },
         {
-          "name": "instructions",
-          "address": "Sysvar1nstructions1111111111111111111111111"
+          "name": "instructions"
         }
       ],
       "args": []
@@ -1009,26 +1453,10 @@ export type Solperp = {
           }
         },
         {
-          "name": "oracle",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  111,
-                  114,
-                  97,
-                  99,
-                  108,
-                  101
-                ]
-              }
-            ]
-          }
+          "name": "oracle"
         },
         {
-          "name": "instructions",
-          "address": "Sysvar1nstructions1111111111111111111111111"
+          "name": "instructions"
         }
       ],
       "args": []
@@ -1131,26 +1559,10 @@ export type Solperp = {
           }
         },
         {
-          "name": "oracle",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  111,
-                  114,
-                  97,
-                  99,
-                  108,
-                  101
-                ]
-              }
-            ]
-          }
+          "name": "oracle"
         },
         {
-          "name": "instructions",
-          "address": "Sysvar1nstructions1111111111111111111111111"
+          "name": "instructions"
         },
         {
           "name": "systemProgram",
@@ -1256,26 +1668,10 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  111,
-                  114,
-                  97,
-                  99,
-                  108,
-                  101
-                ]
-              }
-            ]
-          }
+          "name": "oracle"
         },
         {
-          "name": "instructions",
-          "address": "Sysvar1nstructions1111111111111111111111111"
+          "name": "instructions"
         }
       ],
       "args": [
@@ -1300,6 +1696,7 @@ export type Solperp = {
       "accounts": [
         {
           "name": "owner",
+          "writable": true,
           "signer": true,
           "relations": [
             "position"
@@ -1307,6 +1704,7 @@ export type Solperp = {
         },
         {
           "name": "market",
+          "writable": true,
           "relations": [
             "position"
           ]
@@ -1339,26 +1737,10 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  111,
-                  114,
-                  97,
-                  99,
-                  108,
-                  101
-                ]
-              }
-            ]
-          }
+          "name": "oracle"
         },
         {
-          "name": "instructions",
-          "address": "Sysvar1nstructions1111111111111111111111111"
+          "name": "instructions"
         }
       ],
       "args": [
@@ -1497,6 +1879,55 @@ export type Solperp = {
           "type": "bool"
         }
       ]
+    },
+    {
+      "name": "revokeAgent",
+      "docs": [
+        "Immediately revokes the active session key and refunds its rent to the owner."
+      ],
+      "discriminator": [
+        227,
+        60,
+        209,
+        125,
+        240,
+        117,
+        163,
+        73
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "agentSession"
+          ]
+        },
+        {
+          "name": "agentSession",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  103,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
     },
     {
       "name": "setBackup",
@@ -1821,6 +2252,19 @@ export type Solperp = {
   ],
   "accounts": [
     {
+      "name": "agentSession",
+      "discriminator": [
+        25,
+        98,
+        70,
+        4,
+        139,
+        110,
+        56,
+        102
+      ]
+    },
+    {
       "name": "market",
       "discriminator": [
         219,
@@ -1981,9 +2425,55 @@ export type Solperp = {
       "code": 6018,
       "name": "badMarket",
       "msg": "Invalid market settings"
+    },
+    {
+      "code": 6019,
+      "name": "badExpiry",
+      "msg": "Invalid session expiry"
+    },
+    {
+      "code": 6020,
+      "name": "sessionExpired",
+      "msg": "Session key has expired"
+    },
+    {
+      "code": 6021,
+      "name": "overSessionLimit",
+      "msg": "Over session key margin limit"
     }
   ],
   "types": [
+    {
+      "name": "agentSession",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "delegate",
+            "type": "pubkey"
+          },
+          {
+            "name": "expiresAt",
+            "type": "i64"
+          },
+          {
+            "name": "maxMargin",
+            "docs": [
+              "Max margin (6 decimals, mUSDC) per trade (open or add_margin). 0 = unlimited."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
     {
       "name": "market",
       "type": {
