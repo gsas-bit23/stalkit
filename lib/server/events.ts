@@ -94,7 +94,8 @@ export function describe(e: ProgramEvent, wallet: string): Activity | null {
     case "openPosition": return item(`Opened a ${e.args.isLong ? "long" : "short"} of ${Number(e.args.size) / 1e9} ${s}`);
     case "closePosition": return item(`Closed a ${s} position`);
     case "liquidate": return a.trader === own ? item(`${s} position was liquidated by`, a.liquidator) : item(`Liquidated a ${s} position of`, a.owner);
-    case "proposeTransfer": return item(`Sent a ${s} position to`, String(e.args.newOwner));
+    case "proposeTransfer": return item(`Started a ${s} position transfer to`, String(e.args.newOwner)); // may still be declined
+    case "cancelTransfer": return item("A position transfer was cancelled");
     case "acceptTransfer": return item(`Accepted a ${s} position`);
     case "rescueToBackup": return item(a.trader === own ? "Moved funds to the backup wallet" : "Received funds as a backup wallet");
     case "deposit": return item(`Deposited ${usd()}`);

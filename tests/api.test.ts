@@ -204,6 +204,8 @@ describe("Helius webhook", () => {
     expect(await text(liq(), a)).toEqual([`${sol.symbol} position was liquidated by`, b.address]);
     expect(await text(liq(), b)).toEqual([`Liquidated a ${sol.symbol} position of`, a.address]);
     expect(await text(ix.deposit(key(a), perp.usd(1500)), a)).toEqual(["Deposited 1,500 mUSDC", undefined]);
+    expect(await text(ix.proposeTransfer(key(a), position, key(b)), a)).toEqual([`Started a ${sol.symbol} position transfer to`, b.address]);
+    expect(await text(ix.cancelTransfer(key(a), position, key(a)), a)).toEqual(["A position transfer was cancelled", undefined]);
     expect(await text(ix.setBackup(key(a), key(b)), a)).toBeNull();
   });
 });
