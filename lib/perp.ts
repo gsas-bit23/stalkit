@@ -151,12 +151,12 @@ export function instructions(p: PerpProgram) {
       m.delegateAccount(kind, id, validator).accountsPartial({ owner, pda: pdaKey }).instruction(),
     erOpen: (signer: PublicKey, owner: PublicKey, market: Market, a: { id: BN; long: boolean; size: BN; margin: BN; limit?: BN }, useAgent = false) =>
       m.erOpenPosition(a.id, a.long, a.size, a.margin, a.limit ?? new BN(0)).accountsPartial({
-        signer, owner, agentSession: useAgent ? agentSessionPda(owner) : null,
+        signer, agentSession: useAgent ? agentSessionPda(owner) : null,
         erLedger: erLedgerPda(owner), ...trade(owner, { address: positionPda(owner, a.id).toBase58(), market: market.address }),
       }).instruction(),
     erClose: (signer: PublicKey, owner: PublicKey, position: PositionRef, useAgent = false) =>
       m.erClosePosition().accountsPartial({
-        signer, owner, agentSession: useAgent ? agentSessionPda(owner) : null,
+        signer, agentSession: useAgent ? agentSessionPda(owner) : null,
         erLedger: erLedgerPda(owner), ...trade(owner, position),
       }).instruction(),
     commitEr: (caller: PublicKey, wallet: PublicKey, positions: PositionRef[], undelegate: boolean, useAgent = false) =>
