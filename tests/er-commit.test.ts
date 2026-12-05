@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { batchErCommitSlots, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS } from "@/lib/er";
+
+describe("ER commit batching", () => {
+  it("caps remaining accounts at 2 so each commit_er stays at <= 4 PDAs", () => {
+    expect(ER_COMMIT_MAX_REMAINING).toBe(2);
+    expect(ER_SLOT_IDS).toHaveLength(6);
+  });
+
+  it("returns one empty batch when there are no delegated position slots", () => {
+    expect(batchErCommitSlots([])).toEqual([[]]);
+  });
+
+  it("batches 6 delegated slots into 3 groups of 2", () => {
+    const batches = batchErCommitSlots([...ER_SLOT_IDS]);
+    expect(batches).toEqual([
+      [1_000_000, 1_000_001],
+      [1_000_002, 1_000_003],
+      [1_000_004, 1_000_005],
+    ]);
+    for (const batch of batches) {
+      expect(batch.length).toBeLessThanOrEqual(ER_COMMIT_MAX_REMAINING);
+    }
+  });
+
+  it("handles partial final batches", () => {
+    expect(batchErCommitSlots(["a"])).toEqual([["a"]]);
+    expect(batchErCommitSlots(["a", "b"])).toEqual([["a", "b"]]);
+    expect(batchErCommitSlots(["a", "b", "c"])).toEqual([["a", "b"], ["c"]]);
+    expect(batchErCommitSlots(["a", "b", "c", "d", "e"])).toEqual([["a", "b"], ["c", "d"], ["e"]]);
+  });
+});

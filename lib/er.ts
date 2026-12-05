@@ -11,6 +11,26 @@ export const MAGIC_CONTEXT_ID = new PublicKey("MagicContext111111111111111111111
 /** Reusable pre-allocated Position PDA slot IDs delegated once when starting a Fast Mode (ER) session. */
 export const ER_SLOT_IDS = [1_000_000, 1_000_001, 1_000_002, 1_000_003, 1_000_004, 1_000_005] as const;
 
+/**
+ * Max position remaining accounts per `commit_er` CPI.
+ * MagicBlock's ScheduleCommit finalize stage exceeds the 64 account-lock limit
+ * (`custom program error: 0xa0000002` / 2684354562) when committing all 8 PDAs
+ * (`trader` + `er_ledger` + 6 slots) at once (71-72 locks). Capping at 2 remaining
+ * accounts keeps each commit to at most 4 PDAs (`trader` + `er_ledger` + 2 slots).
+ */
+export const ER_COMMIT_MAX_REMAINING = 2;
+
+/** Splits delegated ER slot refs into commit batches of at most `maxPerBatch` (always at least one batch so trader + ledger still commit when empty). */
+export function batchErCommitSlots<T>(items: readonly T[], maxPerBatch = ER_COMMIT_MAX_REMAINING): T[][] {
+  const step = Math.max(1, maxPerBatch);
+  if (items.length === 0) return [[]];
+  const batches: T[][] = [];
+  for (let i = 0; i < items.length; i += step) {
+    batches.push(items.slice(i, i + step));
+  }
+  return batches;
+}
+
 export const erExplorerTx = (sig: string) =>
   `https://explorer.solana.com/tx/${sig}?cluster=custom&customUrl=${encodeURIComponent(ER_RPC_URL)}`;
 

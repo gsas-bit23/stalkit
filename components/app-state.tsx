@@ -6,7 +6,7 @@ import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, type 
 import bs58 from "bs58";
 import { clearAgentKey, createAgentKey, loadAgentKey } from "@/lib/agent";
 import { buildMessage, type Action } from "@/lib/auth-message";
-import { confirmErFast, DELEGATION_PROGRAM_ID, ER_SLOT_IDS, ER_VALIDATOR, getErConnection, waitForOwner } from "@/lib/er";
+import { batchErCommitSlots, confirmErFast, DELEGATION_PROGRAM_ID, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS, ER_VALIDATOR, getErConnection, waitForOwner } from "@/lib/er";
 import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
 import { ageOf, DEFAULT_MAX_AGE, fetchSigned, freshPrice, localTime, pickFreshCached, priceInstruction, type SignedPrice } from "@/lib/oracle";
@@ -418,12 +418,21 @@ function useAppState() {
   /** Commits ER state to L1, optionally undelegating and settling market deltas back into L1 Markets. */
   const commitErSession = useCallback(async (undelegate: boolean) => {
     if (!publicKey) return false;
+    // Do NOT collapse this into a single 8-PDA commit_er (trader + er_ledger + 6 slots):
+    // MagicBlock's ScheduleCommit finalize stage exceeds the 64 account-lock limit
+    // (custom program error 0xa0000002 / 2684354562, 71-72 locks) above ~4 PDAs per commit.
     const refs = chain.erSlotAddresses.map((address) => ({ address, market: "" }));
-    const ok = await sendEr(undelegate ? "Settle & exit Fast Mode" : "Commit ER state to L1", [
-      ix.commitEr(publicKey, publicKey, refs, undelegate, false),
-    ]);
-    if (!ok) return false;
     if (undelegate) {
+      for (let i = 0; i < refs.length; i++) {
+        const ok = await sendEr(`Undelegate Fast Mode position ${i + 1}/${refs.length}`, [
+          ix.undelegatePosition(publicKey, refs[i]),
+        ]);
+        if (!ok) return false;
+      }
+      const ok = await sendEr("Settle & exit Fast Mode", [
+        ix.commitEr(publicKey, publicKey, [], true, false),
+      ]);
+      if (!ok) return false;
       setToast({ text: "Waiting for L1 settlement…", kind: "busy" });
       await waitForOwner(connection, perp.traderPda(publicKey), perp.PROGRAM_ID, 30_000);
       const ledger = await perp.fetchErLedger(program, publicKey).catch(() => null);
@@ -433,6 +442,17 @@ function useAppState() {
         setToast({ text: "Settled to Solana L1: done", kind: "ok" });
       }
       await refresh();
+    } else {
+      const batches = batchErCommitSlots(refs, ER_COMMIT_MAX_REMAINING);
+      for (let i = 0; i < batches.length; i++) {
+        const label = batches.length > 1
+          ? `Commit ER state to L1 (${i + 1}/${batches.length})`
+          : "Commit ER state to L1";
+        const ok = await sendEr(label, [
+          ix.commitEr(publicKey, publicKey, batches[i], false, false),
+        ]);
+        if (!ok) return false;
+      }
     }
     return true;
   }, [publicKey, chain.erSlotAddresses, sendEr, ix, connection, program, send, refresh]);
