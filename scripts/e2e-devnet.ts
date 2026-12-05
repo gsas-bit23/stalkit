@@ -1,11 +1,12 @@
-/** Full rescue story with three fresh wallets: the owner, the thief (who holds the owner's key), the backup. */
+/** Full rescue story with three fresh wallets: the owner, the thief (who holds the owner's key), the backup.
+ *  The owner has positions on two markets (default SOL and BTC; pass two other symbols to change them). */
 import { BN } from "@coral-xyz/anchor";
 import { Keypair } from "@solana/web3.js";
 import assert from "node:assert/strict";
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fetchPositions, fetchPrice, fetchTrader, positionPda, sol, usd } from "../lib/perp";
-import { connection, deployer, fund, ix, program, RPC, send } from "./lib";
+import { fetchPositions, fetchPrices, fetchTrader, positionPda, qty, usd, type Market } from "../lib/perp";
+import { connection, deployer, fund, ix, market, program, RPC_NAME, send } from "./lib";
 
 const [owner, thief, backup] = [Keypair.generate(), Keypair.generate(), Keypair.generate()];
 const secretsDir = "/workspace/solperp-notes/secrets";
@@ -14,26 +15,39 @@ for (const [name, key] of [["e2e-owner.json", owner], ["e2e-thief.json", thief],
   writeFileSync(path, JSON.stringify(Array.from(key.secretKey)), { mode: 0o600 });
   chmodSync(path, 0o600);
 }
-const id = new BN(Date.now()), position = positionPda(owner.publicKey, id);
 const O = owner.publicKey, T = thief.publicKey, B = backup.publicKey;
-const price = await fetchPrice(connection);
-console.log(`RPC ${RPC}\nPyth SOL/USD $${price.price.toFixed(2)} (±${price.conf.toFixed(3)})\nowner ${O}\nthief ${T}\nbackup ${B}\n`);
+const [first, second] = (process.argv.length > 3 ? process.argv.slice(2) : ["SOL", "BTC"]).map(market);
+const prices = await fetchPrices(connection);
+console.log(`${new Date().toISOString()}  RPC ${RPC_NAME}`);
+for (const m of [first, second]) {
+  const p = prices[m.address]!;
+  console.log(`Pyth ${m.symbol}/USD $${p.price.toFixed(2)} (±${p.conf.toFixed(3)}), ${Math.round(Date.now() / 1000 - p.publishedAt)}s old`);
+}
+console.log(`owner ${O}\nthief ${T}\nbackup ${B}\n`);
+
+const order = (m: Market, long: boolean, id: BN) => ({
+  ref: { address: positionPda(O, id).toBase58(), market: m.address },
+  open: () => ix.open(O, m, { id, long, size: qty(100 / prices[m.address]!.price), margin: usd(50) }),
+});
+const a = order(first, true, new BN(Date.now())), b = order(second, false, new BN(Date.now() + 1));
 
 await send("fund test wallets with SOL for fees", [fund(O, 0.02), fund(T, 0.01), fund(B, 0.02)], deployer);
 await send("faucet 1,000 mUSDC and deposit it", [ix.initTrader(O, O), ix.createTokenAccount(O), ix.faucet(O), ix.deposit(O, usd(1000))], owner);
-await send("open long 2 SOL with 50 mUSDC margin, priced by Pyth", [ix.open(O, { id, long: true, size: sol(2), margin: usd(50) })], owner);
+await send(`open $100 ${first.symbol} long with 50 mUSDC margin, priced by Pyth`, [a.open()], owner);
+await send(`open $100 ${second.symbol} short with 50 mUSDC margin, priced by Pyth`, [b.open()], owner);
 await send("register the backup wallet", [ix.setBackup(O, B)], owner);
 
-await send("ATTACK: thief uses the stolen owner key to send the position to itself", [ix.proposeTransfer(O, position, T)], owner);
-await send("ATTACK: thief requests a withdrawal of the free collateral", [ix.requestWithdraw(O, usd(900))], owner);
+await send("ATTACK: thief uses the stolen owner key to send both positions to itself", [ix.proposeTransfer(O, a.ref, T), ix.proposeTransfer(O, b.ref, T)], owner);
+await send("ATTACK: thief requests a withdrawal of the free collateral", [ix.requestWithdraw(O, usd(800))], owner);
 await send("thief creates a trader account", [ix.initTrader(T, T)], thief);
-await assert.rejects(send("thief accepts early", [ix.acceptTransfer(T, position)], thief), /Timelocked/);
-console.log("✓ thief tried to accept immediately: rejected by the timelock");
+for (const p of [a, b]) await assert.rejects(send("thief accepts early", [ix.acceptTransfer(T, p.ref)], thief), /Timelocked/);
+console.log("✓ thief tried to accept both immediately: rejected by the timelock");
 
-await send("DEFENCE: backup cancels the transfer", [ix.cancelTransfer(B, position, O)], backup);
-await send("DEFENCE: backup rescues every position and all free collateral", [ix.initTrader(B, B), ix.rescue(B, O, B, [position], true)], backup);
-assert.equal((await fetchPositions(program, { owner: B })).length, 1);
+await send(`DEFENCE: backup cancels the ${second.symbol} transfer`, [ix.cancelTransfer(B, b.ref, O)], backup);
+await send("DEFENCE: backup rescues the positions on both markets and all free collateral in one transaction", [ix.initTrader(B, B), ix.rescue(B, O, B, [a.ref, b.ref], true)], backup);
+const rescued = await fetchPositions(program, { owner: B });
+assert.deepEqual(rescued.map((p) => p.market).sort(), [first.address, second.address].sort());
 assert.equal((await fetchTrader(program, O))!.collateral, 0);
 
-await send("backup closes the rescued position", [ix.close(B, position)], backup);
+await send("backup closes both rescued positions", [ix.close(B, a.ref), ix.close(B, b.ref)], backup);
 console.log(`\nbackup wallet now holds ${(await fetchTrader(program, B))!.collateral.toFixed(2)} mUSDC. The thief got nothing.`);

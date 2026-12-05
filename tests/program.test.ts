@@ -8,12 +8,12 @@ import { BN } from "@coral-xyz/anchor";
 import { AccountLayout } from "@solana/spl-token";
 import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
 import * as perp from "../lib/perp";
-import { usd, sol } from "../lib/perp";
+import { MARKETS, MAX_PRICE_AGE, px, qty, usd, type Market, type PositionRef } from "../lib/perp";
 
 const SO = "target/deploy/solperp.so";
 if (!existsSync(SO)) throw new Error("run `anchor build` first");
 const PYTH_PROGRAM = "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ";
-const FEED = "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d";
+const [SOL, BTC] = MARKETS;
 const DELAY = 60;
 
 const program = perp.getProgram(new Connection("http://localhost:1"));
@@ -28,16 +28,17 @@ function warp(secs: number) {
   c.unixTimestamp = c.unixTimestamp + BigInt(secs);
   svm.setClock(c);
 }
-function setPrice(price: number, o: { conf?: number; age?: number; owner?: string; feed?: string; verified?: boolean } = {}) {
+function setPrice(price: number, o: { conf?: number; age?: number; owner?: string; feed?: string; verified?: boolean; market?: Market } = {}) {
+  const m = o.market ?? SOL;
   const d = Buffer.alloc(134);
   Buffer.from("22f123639d7ef4cd", "hex").copy(d);
   d[40] = o.verified === false ? 0 : 1;
-  Buffer.from(o.feed ?? FEED, "hex").copy(d, 41);
+  Buffer.from(o.feed ?? m.feedId, "hex").copy(d, 41);
   d.writeBigInt64LE(BigInt(Math.round(price * 1e8)), 73);
   d.writeBigUInt64LE(BigInt(Math.round((o.conf ?? 0) * 1e8)), 81);
   d.writeInt32LE(-8, 89);
   d.writeBigInt64LE(BigInt(time() - (o.age ?? 0)), 93);
-  svm.setAccount({ address: address(perp.PYTH_SOL_USD.toBase58()), data: d, executable: false, lamports: lamports(10_000_000n), programAddress: address(o.owner ?? PYTH_PROGRAM), space: 134n });
+  svm.setAccount({ address: address(m.priceFeed), data: d, executable: false, lamports: lamports(10_000_000n), programAddress: address(o.owner ?? PYTH_PROGRAM), space: 134n });
 }
 async function send(ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], ...signers: Keypair[]) {
   svm.expireBlockhash();
@@ -53,23 +54,24 @@ function data(k: PublicKey) {
   return a.exists && a.data.length ? Buffer.from(a.data) : null;
 }
 const traderOf = (w: Keypair) => program.coder.accounts.decode("trader", data(perp.traderPda(w.publicKey))!);
-const positionOf = (k: PublicKey) => program.coder.accounts.decode("position", data(k)!);
-const market = () => program.coder.accounts.decode("market", data(perp.MARKET)!);
+const positionOf = (p: PositionRef) => program.coder.accounts.decode("position", data(new PublicKey(p.address))!);
+const market = (m = SOL) => program.coder.accounts.decode("market", data(new PublicKey(m.address))!);
+const protocol = () => program.coder.accounts.decode("protocol", data(perp.PROTOCOL)!);
 const free = (w: Keypair) => traderOf(w).collateral.toNumber() / 1e6;
 
 async function fund(w: Keypair) {
   await send([ix.initTrader(w.publicKey, w.publicKey), ix.createTokenAccount(w.publicKey), ix.faucet(w.publicKey), ix.deposit(w.publicKey, usd(1000))], w);
 }
-async function open(w: Keypair, long: boolean, size: number, margin: number) {
+async function open(w: Keypair, long: boolean, size: number, margin: number, m = SOL): Promise<PositionRef> {
   const id = new BN(nextId++);
-  await send([ix.open(w.publicKey, { id, long, size: sol(size), margin: usd(margin) })], w);
-  return perp.positionPda(w.publicKey, id);
+  await send([ix.open(w.publicKey, m, { id, long, size: qty(size), margin: usd(margin) })], w);
+  return { address: perp.positionPda(w.publicKey, id).toBase58(), market: m.address };
 }
 /** The vault must always hold exactly what the ledger says. */
-function checkSolvent(wallets: Keypair[], positions: PublicKey[] = []) {
+function checkSolvent(wallets: Keypair[], positions: PositionRef[] = []) {
   const vault = Number(AccountLayout.decode(data(perp.VAULT)!).amount);
   const sum = wallets.reduce((s, w) => s + traderOf(w).collateral.toNumber(), 0)
-    + positions.reduce((s, p) => s + positionOf(p).margin.toNumber(), 0) + market().pool.toNumber();
+    + positions.reduce((s, p) => s + positionOf(p).margin.toNumber(), 0) + [SOL, BTC].reduce((s, m) => s + market(m).pool.toNumber(), 0);
   expect(vault).toBe(sum);
 }
 
@@ -80,7 +82,9 @@ beforeEach(async () => {
   [admin, alice, bob, backup] = Array.from({ length: 4 }, () => Keypair.generate());
   for (const k of [admin, alice, bob, backup]) svm.airdrop(address(k.publicKey.toBase58()), lamports(10_000_000_000n));
   setPrice(100);
-  await send([ix.initMarket(admin.publicKey, DELAY, DELAY)], admin);
+  setPrice(50_000, { market: BTC });
+  await send([ix.initProtocol(admin.publicKey, DELAY, DELAY)], admin);
+  await send([ix.addMarket(admin.publicKey, SOL), ix.addMarket(admin.publicKey, BTC)], admin);
   await fund(alice);
   await fund(bob);
 });
@@ -108,7 +112,7 @@ describe("trading", () => {
     setPrice(110);
     await send([ix.close(alice.publicKey, p)], alice);
     expect(free(alice)).toBeCloseTo(1000 - 1 + 100 - 1.1, 5);
-    expect(data(p)).toBeNull();
+    expect(data(new PublicKey(p.address))).toBeNull();
     expect(market().oiLong.toNumber()).toBe(0);
     checkSolvent([alice, bob]);
   });
@@ -125,7 +129,7 @@ describe("trading", () => {
   });
   it("enforces 10x leverage and the slippage limit", async () => {
     await fails(open(alice, true, 10.1, 100), "TooMuchLeverage");
-    await fails(send([ix.open(alice.publicKey, { id: new BN(999), long: true, size: sol(1), margin: usd(50), limit: usd(99) })], alice), "Slippage");
+    await fails(send([ix.open(alice.publicKey, SOL, { id: new BN(999), long: true, size: qty(1), margin: usd(50), limit: px(99) })], alice), "Slippage");
   });
   it("adds and removes margin within the leverage cap", async () => {
     const p = await open(alice, true, 10, 200);
@@ -149,7 +153,8 @@ describe("trading", () => {
 
 describe("oracle", () => {
   it("rejects stale, uncertain, unverified, wrong-feed and fake-owner prices", async () => {
-    setPrice(100, { age: 121 }); await fails(open(alice, true, 1, 50), "StalePrice");
+    setPrice(100, { age: MAX_PRICE_AGE }); await open(alice, true, 1, 50);
+    setPrice(100, { age: MAX_PRICE_AGE + 1 }); await fails(open(alice, true, 1, 50), "StalePrice");
     setPrice(100, { conf: 1.5 }); await fails(open(alice, true, 1, 50), "PriceUncertain");
     setPrice(100, { verified: false }); await fails(open(alice, true, 1, 50), "BadOracle");
     setPrice(100, { feed: "00".repeat(32) }); await fails(open(alice, true, 1, 50), "BadOracle");
@@ -157,8 +162,81 @@ describe("oracle", () => {
   });
   it("applies the confidence interval against the trader", async () => {
     setPrice(100, { conf: 0.5 });
-    expect(positionOf(await open(alice, true, 1, 50)).entryPrice.toNumber()).toBe(100.5e6);
-    expect(positionOf(await open(alice, false, 1, 50)).entryPrice.toNumber()).toBe(99.5e6);
+    expect(positionOf(await open(alice, true, 1, 50)).entryPrice.toNumber()).toBe(100.5e10);
+    expect(positionOf(await open(alice, false, 1, 50)).entryPrice.toNumber()).toBe(99.5e10);
+  });
+});
+
+describe("several markets", () => {
+  it("each market uses its own price, pool and open interest", async () => {
+    const s = await open(alice, true, 5, 100), b = await open(alice, true, 0.01, 100, BTC);
+    expect(positionOf(b).entryPrice.toNumber()).toBe(50_000e10);
+    setPrice(55_000, { market: BTC });
+    await send([ix.close(alice.publicKey, b)], alice);
+    expect(free(alice)).toBeCloseTo(1000 - 100.5 - 0.5 + 50 - 0.55, 5);
+    expect(market(BTC).pool.toNumber()).toBe((BTC.oiCap + 0.5 - 50 + 0.55) * 1e6);
+    expect(market(SOL).pool.toNumber()).toBe((SOL.oiCap + 0.5) * 1e6);
+    expect(market(SOL).oiLong.toNumber()).toBe(500e6);
+    expect(market(BTC).oiLong.toNumber()).toBe(0);
+    checkSolvent([alice, bob], [s]);
+  });
+  it("a position cannot be closed, liquidated or moved against another market's price", async () => {
+    const b = await open(alice, true, 0.01, 100, BTC), asSol = { ...b, market: SOL.address };
+    await fails(send([ix.close(alice.publicKey, asSol)], alice), "ConstraintHasOne");
+    await fails(send([ix.removeMargin(alice.publicKey, asSol, usd(1))], alice), "ConstraintHasOne");
+    await fails(send([ix.liquidate(bob.publicKey, asSol, alice.publicKey)], bob), "ConstraintHasOne");
+    await fails(send([ix.proposeTransfer(alice.publicKey, asSol, bob.publicKey)], alice), "ConstraintHasOne");
+    // the right market with the wrong price account
+    const close = await ix.close(alice.publicKey, b);
+    close.keys.find((k) => k.pubkey.toBase58() === BTC.priceFeed)!.pubkey = new PublicKey(SOL.priceFeed);
+    await fails(send([close], alice), "ConstraintHasOne");
+  });
+  it("rejects a price update that carries another market's feed id", async () => {
+    setPrice(100, { market: BTC, feed: SOL.feedId });
+    await fails(open(alice, true, 0.01, 100, BTC), "BadOracle");
+  });
+  it("sends, accepts, liquidates and rescues positions on a second market", async () => {
+    const a = await open(alice, true, 0.01, 100, BTC), b = await open(alice, false, 0.01, 100, BTC), s = await open(alice, true, 5, 100);
+    await send([ix.proposeTransfer(alice.publicKey, a, bob.publicKey)], alice);
+    warp(DELAY);
+    await send([ix.acceptTransfer(bob.publicKey, a)], bob);
+    expect(positionOf(a).owner.equals(bob.publicKey)).toBe(true);
+    setPrice(41_000, { market: BTC }); // a: equity 10 < 20.5
+    await send([ix.liquidate(alice.publicKey, a, bob.publicKey)], alice);
+
+    await send([ix.setBackup(alice.publicKey, backup.publicKey)], alice);
+    await send([ix.initTrader(backup.publicKey, backup.publicKey), ix.rescue(backup.publicKey, alice.publicKey, backup.publicKey, [b, s], true)], backup);
+    for (const p of [b, s]) expect(positionOf(p).owner.equals(backup.publicKey)).toBe(true);
+    await send([ix.close(backup.publicKey, b), ix.close(backup.publicKey, s)], backup);
+    checkSolvent([alice, bob, backup]);
+  });
+  it("enforces each market's open interest cap and leverage limit", async () => {
+    const small: Market = { ...MARKETS[2], oiCap: 600, maxLeverage: 5 };
+    setPrice(2000, { market: small });
+    await send([ix.addMarket(admin.publicKey, small)], admin);
+    await fails(open(alice, true, 0.3, 100, small), "TooMuchLeverage");
+    await open(alice, true, 0.25, 100, small);
+    await fails(open(bob, true, 0.1, 100, small), "PoolFull");
+    await open(bob, false, 0.25, 100, small); // the other side has its own room
+    await open(bob, true, 5, 100); // and so does SOL
+  });
+  it("only the admin lists markets, in order, with sane limits and the right feed", async () => {
+    const eth = MARKETS[2], add = (m: Market, who = admin) => send([ix.addMarket(who.publicKey, m)], who);
+    setPrice(2000, { market: eth });
+    await fails(add(eth, alice), "ConstraintHasOne");
+    await fails(add({ ...eth, index: 5 }), "BadMarket");
+    await fails(add({ ...eth, maxLeverage: 20 }), "BadMarket"); // 20x needs maintenance under 5%
+    await fails(add({ ...eth, feedId: SOL.feedId }), "BadOracle");
+    await add(eth);
+    expect(protocol().marketCount).toBe(3);
+  });
+  it("keeps precision for tokens worth a fraction of a cent", async () => {
+    const tiny = MARKETS[2];
+    setPrice(0.0000238, { market: tiny });
+    await send([ix.addMarket(admin.publicKey, tiny)], admin);
+    const p = await open(alice, true, 20_000_000, 100, tiny); // $476
+    expect(positionOf(p).entryPrice.toNumber()).toBe(238_000);
+    expect(market(tiny).oiLong.toNumber()).toBe(476e6);
   });
 });
 
@@ -215,7 +293,8 @@ describe("rescue", () => {
     await send([ix.proposeTransfer(alice.publicKey, a, bob.publicKey)], alice);
     await send([ix.requestWithdraw(alice.publicKey, usd(500))], alice);
     const collateral = free(alice);
-    warp(DELAY + 500); // price is now stale
+    warp(MAX_PRICE_AGE + 10); // price is now stale
+    await fails(send([ix.close(alice.publicKey, b)], alice), "StalePrice");
     await send([ix.initTrader(backup.publicKey, backup.publicKey), ix.rescue(backup.publicKey, alice.publicKey, backup.publicKey, [a, b], true)], backup);
     for (const p of [a, b]) {
       expect(positionOf(p).owner.equals(backup.publicKey)).toBe(true);
@@ -276,6 +355,6 @@ describe("rescue", () => {
     await fails(send([ix.setDelays(alice.publicKey, 30, 30)], alice), "ConstraintHasOne");
     await fails(send([ix.setDelays(admin.publicKey, 1, 30)], admin), "BadAmount");
     await send([ix.setDelays(admin.publicKey, 600, 600)], admin);
-    expect(market().transferDelay.toNumber()).toBe(600);
+    expect(protocol().transferDelay.toNumber()).toBe(600);
   });
 });

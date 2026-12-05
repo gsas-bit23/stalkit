@@ -5,6 +5,10 @@ import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { useApp } from "./app-state";
 
 export const money = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+/** Prices and sizes span BTC to sub-cent tokens, so decimals follow the magnitude. */
+const decimals = (n: number) => (n >= 1 || n <= 0 ? 2 : Math.min(10, 3 - Math.floor(Math.log10(n))));
+export const price$ = (n: number) => `$${money(n, decimals(n))}`;
+export const amount = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: n >= 1000 ? 0 : n >= 1 ? 3 : 5 });
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 export const ago = (iso: string) => {
   const s = (Date.now() - Date.parse(iso)) / 1000;

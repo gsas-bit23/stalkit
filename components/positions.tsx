@@ -1,24 +1,24 @@
 "use client";
 import { useState } from "react";
 import { PublicKey } from "@solana/web3.js";
-import { liquidationPrice, pnl, usd, type Position } from "@/lib/perp";
+import { liquidationPrice, marketOf, pnl, usd, type Position } from "@/lib/perp";
 import { useApp } from "./app-state";
-import { Button, Card, Countdown, Empty, Field, Modal, money, short, useNow, Wallet } from "./ui";
+import { Button, Card, Countdown, Empty, Field, Modal, money, price$, amount, short, useNow, Wallet } from "./ui";
 
 export const Pnl = ({ v }: { v: number }) => <span className={v >= 0 ? "text-up" : "text-down"}>{v >= 0 ? "+" : "−"}{money(Math.abs(v))}</span>;
-export const label = (p: Position) => `${p.long ? "Long" : "Short"} ${money(p.size, 3)} SOL`;
+export const label = (p: Position) => `${p.long ? "Long" : "Short"} ${amount(p.size)} ${marketOf(p).symbol}`;
 
 export function PositionTable({ positions, actions }: { positions: Position[]; actions?: (p: Position) => React.ReactNode }) {
-  const price = useApp().price?.price;
+  const { prices } = useApp();
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm [&_td]:py-3 [&_td]:pr-5 [&_th]:pb-2 [&_th]:pr-5 [&_th]:font-normal">
-        <thead className="text-dim"><tr><th>Position</th><th>Entry</th><th>Liquidation</th><th>Margin</th><th>Profit</th>{actions && <th />}</tr></thead>
-        <tbody>{positions.map((p) => (
+        <thead className="text-dim"><tr><th>Pair</th><th>Position</th><th>Entry</th><th>Liquidation</th><th>Margin</th><th>Profit</th>{actions && <th />}</tr></thead>
+        <tbody>{positions.map((p) => { const price = prices[p.market]?.price; return (
           <tr key={p.address} className="border-t border-line">
-            <td className="whitespace-nowrap font-medium">{label(p)}</td><td>${money(p.entry)}</td><td>${money(liquidationPrice(p))}</td><td>{money(p.margin)}</td>
+            <td className="whitespace-nowrap">{marketOf(p).symbol}-PERP</td><td className="whitespace-nowrap font-medium">{label(p)}</td><td>{price$(p.entry)}</td><td>{price$(liquidationPrice(p))}</td><td>{money(p.margin)}</td>
             <td>{price ? <Pnl v={pnl(p, price)} /> : "—"}</td>{actions && <td className="!pr-0">{actions(p)}</td>}
-          </tr>))}
+          </tr>); })}
         </tbody>
       </table>
     </div>
@@ -26,19 +26,23 @@ export function PositionTable({ positions, actions }: { positions: Position[]; a
 }
 
 export function Positions() {
-  const { me, publicKey, positions, ix, send } = useApp();
+  const { me, publicKey, market, positions, ix, send } = useApp();
+  const [all, setAll] = useState(false);
+  const here = positions.filter((p) => p.market === market.address), shown = all ? positions : here;
   const [sending, setSending] = useState<Position | null>(null);
   const [editing, setEditing] = useState<Position | null>(null);
   return (
-    <Card title="Your positions">
-      {!positions.length ? <Empty>{me ? "No open positions." : "Connect a wallet to see your positions."}</Empty> : (
-        <PositionTable positions={positions} actions={(p) => (
+    <Card title="Your positions" aside={positions.length > 0 && (
+      <div className="flex gap-4 text-sm">{[false, true].map((a) => <button key={String(a)} aria-pressed={all === a} onClick={() => setAll(a)} className={all === a ? "font-medium text-ink" : "text-dim hover:text-ink"}>{a ? `All pairs (${positions.length})` : `${market.symbol} (${here.length})`}</button>)}</div>
+    )}>
+      {!shown.length ? <Empty>{me ? (positions.length ? `No open ${market.symbol} positions.` : "No open positions.") : "Connect a wallet to see your positions."}</Empty> : (
+        <PositionTable positions={shown} actions={(p) => (
           <div className="flex items-center justify-end gap-2">
             {p.pendingOwner
-              ? <><span className="text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => send("Cancel transfer", [ix.cancelTransfer(publicKey!, new PublicKey(p.address), publicKey!)])}>Cancel</Button></>
+              ? <><span className="text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => send("Cancel transfer", [ix.cancelTransfer(publicKey!, p, publicKey!)])}>Cancel</Button></>
               : <Button onClick={() => setSending(p)}>Send</Button>}
             <Button onClick={() => setEditing(p)}>Margin</Button>
-            <Button onClick={() => send("Close position", [ix.close(publicKey!, new PublicKey(p.address))])}>Close</Button>
+            <Button onClick={() => send("Close position", [ix.close(publicKey!, p)])}>Close</Button>
           </div>
         )} />
       )}
@@ -63,7 +67,7 @@ function SendModal({ p, onClose }: { p: Position; onClose: () => void }) {
       <p className="my-4 rounded-lg bg-bg p-3 text-sm">{instant ? "This is your backup wallet, so the position moves instantly." : `There is a ${Math.round(transferDelay / 60) || 1} minute timelock, then the recipient has to accept. You or your backup wallet can cancel until then.`}</p>
       <div className="flex justify-end gap-2">
         <Button tone="ghost" onClick={onClose}>Back</Button>
-        <Button tone="primary" disabled={!key || key.equals(publicKey!)} onClick={async () => { if (await send("Send position", [ix.proposeTransfer(publicKey!, new PublicKey(p.address), key!)])) onClose(); }}>Send position</Button>
+        <Button tone="primary" disabled={!key || key.equals(publicKey!)} onClick={async () => { if (await send("Send position", [ix.proposeTransfer(publicKey!, p, key!)])) onClose(); }}>Send position</Button>
       </div>
     </Modal>
   );
@@ -71,16 +75,16 @@ function SendModal({ p, onClose }: { p: Position; onClose: () => void }) {
 
 function MarginModal({ p, onClose }: { p: Position; onClose: () => void }) {
   const { publicKey, trader, ix, send } = useApp();
-  const [amount, setAmount] = useState("");
-  const n = Number(amount) || 0, key = new PublicKey(p.address);
+  const [value, setValue] = useState("");
+  const n = Number(value) || 0;
   const go = async (text: string, i: ReturnType<typeof ix.addMargin>) => { if (await send(text, [i])) onClose(); };
   return (
     <Modal title={`Margin for ${label(p)}`} onClose={onClose}>
       <p className="mb-4 text-sm text-dim">Margin {money(p.margin)} mUSDC. Free collateral {money(trader?.collateral ?? 0)} mUSDC.</p>
-      <Field label="Amount" unit="mUSDC" autoFocus inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      <Field label="Amount" unit="mUSDC" autoFocus inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
       <div className="mt-4 flex justify-end gap-2">
-        <Button disabled={!n || !!p.pendingOwner} onClick={() => go("Remove margin", ix.removeMargin(publicKey!, key, usd(n)))}>Remove</Button>
-        <Button tone="primary" disabled={!n || n > (trader?.collateral ?? 0)} onClick={() => go("Add margin", ix.addMargin(publicKey!, key, usd(n)))}>Add</Button>
+        <Button disabled={!n || !!p.pendingOwner} onClick={() => go("Remove margin", ix.removeMargin(publicKey!, p, usd(n)))}>Remove</Button>
+        <Button tone="primary" disabled={!n || n > (trader?.collateral ?? 0)} onClick={() => go("Add margin", ix.addMargin(publicKey!, p, usd(n)))}>Add</Button>
       </div>
     </Modal>
   );
@@ -92,12 +96,12 @@ export function Incoming() {
   return (
     <Card title="Positions sent to you" className="!border-accent/60">
       <PositionTable positions={incoming} actions={(p) => {
-        const key = new PublicKey(p.address), locked = p.transferReadyAt > now;
+        const locked = p.transferReadyAt > now;
         return (
           <div className="flex items-center justify-end gap-2">
             <span className="text-dim">From <Wallet a={p.owner} /></span>
-            <Button tone="primary" disabled={locked} onClick={() => send("Accept position", [...(trader ? [] : [ix.initTrader(publicKey!, publicKey!)]), ix.acceptTransfer(publicKey!, key)])}>{locked ? <>Accept in <Countdown until={p.transferReadyAt} /></> : "Accept"}</Button>
-            <Button onClick={() => send("Decline position", [ix.cancelTransfer(publicKey!, key, new PublicKey(p.owner))])}>Decline</Button>
+            <Button tone="primary" disabled={locked} onClick={() => send("Accept position", [...(trader ? [] : [ix.initTrader(publicKey!, publicKey!)]), ix.acceptTransfer(publicKey!, p)])}>{locked ? <>Accept in <Countdown until={p.transferReadyAt} /></> : "Accept"}</Button>
+            <Button onClick={() => send("Decline position", [ix.cancelTransfer(publicKey!, p, new PublicKey(p.owner))])}>Decline</Button>
           </div>
         );
       }} />

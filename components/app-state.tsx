@@ -5,7 +5,8 @@ import { PublicKey, Transaction, type TransactionInstruction } from "@solana/web
 import bs58 from "bs58";
 import { buildMessage, type Action } from "@/lib/auth-message";
 import * as perp from "@/lib/perp";
-import type { Position, PythPrice, Trader } from "@/lib/perp";
+import { priorityFee } from "@/lib/fees";
+import type { Market, Position, Prices, Trader } from "@/lib/perp";
 
 export type Protected = Trader & { positions: Position[] };
 type Chain = {
@@ -27,7 +28,8 @@ function useAppState() {
   const program = useMemo(() => perp.getProgram(connection), [connection]);
   const ix = useMemo(() => perp.instructions(program), [program]);
 
-  const [price, setPrice] = useState<PythPrice | null>(null);
+  const [market, setMarket] = useState<Market>(perp.MARKETS[0]);
+  const [prices, setPrices] = useState<Prices>({});
   const [chain, setChain] = useState<Chain>(empty);
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [session, setSession] = useState<string | null>(null);
@@ -37,7 +39,7 @@ function useAppState() {
 
   // ---- on-chain polling
   useEffect(() => {
-    const tick = () => perp.fetchPrice(connection).then(setPrice).catch(() => {});
+    const tick = () => perp.fetchPrices(connection).then(setPrices).catch(() => {});
     tick();
     const t = setInterval(tick, 5000);
     return () => clearInterval(t);
@@ -45,9 +47,9 @@ function useAppState() {
 
   const refresh = useCallback(async () => {
     try {
-      const market = await program.account.market.fetchNullable(perp.MARKET);
-      const delays = { transferDelay: market?.transferDelay.toNumber() ?? 600, backupDelay: market?.backupDelay.toNumber() ?? 600, deployed: !!market };
-      if (!me || !market) return setChain({ ...empty, ...delays });
+      const protocol = await program.account.protocol.fetchNullable(perp.PROTOCOL);
+      const delays = { transferDelay: protocol?.transferDelay.toNumber() ?? 600, backupDelay: protocol?.backupDelay.toNumber() ?? 600, deployed: !!protocol };
+      if (!me || !protocol) return setChain({ ...empty, ...delays });
       const key = new PublicKey(me);
       const [trader, positions, incoming, traders, balance] = await Promise.all([
         perp.fetchTrader(program, key), perp.fetchPositions(program, { owner: key }), perp.fetchPositions(program, { incomingTo: key }),
@@ -55,7 +57,7 @@ function useAppState() {
       ]);
       const guarded = await Promise.all(traders.map(async (t) => ({ ...t, positions: await perp.fetchPositions(program, { owner: new PublicKey(t.wallet) }) })));
       if (current.current === me) setChain({ trader, balance, positions, incoming, guarded, ...delays });
-    } catch { /* public devnet RPC hiccup: keep the last good state */ }
+    } catch { /* devnet RPC hiccup: keep the last good state */ }
   }, [program, connection, me]);
 
   useEffect(() => {
@@ -70,8 +72,9 @@ function useAppState() {
     if (!publicKey || !signTransaction) return false;
     setToast({ text: `${label}…`, kind: "busy" });
     try {
+      const all = await Promise.all(ixs), fee = await priorityFee(connection, all);
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash();
-      const tx = new Transaction({ feePayer: publicKey, blockhash, lastValidBlockHeight }).add(...(await Promise.all(ixs)));
+      const tx = new Transaction({ feePayer: publicKey, blockhash, lastValidBlockHeight }).add(fee, ...all);
       const sig = await connection.sendRawTransaction((await signTransaction(tx)).serialize());
       for (;;) {
         const s = (await connection.getSignatureStatus(sig)).value;
@@ -134,13 +137,14 @@ function useAppState() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  return { me, publicKey, price, ...chain, ix, send, refresh, act, get, session, signIn, inbox, refreshInbox, toast, setToast };
+  return { me, publicKey, market, setMarket, prices, ...chain, ix, send, refresh, act, get, session, signIn, inbox, refreshInbox, toast, setToast };
 }
 
 function explain(e: unknown): string {
   const err = e as { message?: string; logs?: string[]; transactionLogs?: string[] };
   const text = [err?.message, ...(err?.transactionLogs ?? err?.logs ?? [])].join("\n");
   const anchor = text.match(/Error Message: (.+?)\.?(\n|"|$)/)?.[1];
+  if (/StalePrice/.test(text)) return `Pyth has not updated this price for over ${perp.MAX_PRICE_AGE / 60} minutes. Try again after its next update.`;
   if (anchor) return anchor;
   if (/no record of a prior credit|insufficient (lamports|funds for (fee|rent))/i.test(text)) return "This wallet needs devnet SOL for fees. Get some free at faucet.solana.com";
   if (/reject|declined|denied/i.test(text)) return "Cancelled in wallet";

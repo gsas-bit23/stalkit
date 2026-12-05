@@ -25,21 +25,9 @@
         },
         {
           "name": "market",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
-              }
-            ]
-          }
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "trader",
@@ -101,21 +89,9 @@
         },
         {
           "name": "market",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
-              }
-            ]
-          }
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "trader",
@@ -155,6 +131,145 @@
         {
           "name": "amount",
           "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "add_market",
+      "docs": [
+        "Lists any Pyth feed. The feed id and price account are fixed for the life of the market.",
+        "The pool starts at the OI cap (mock USDC), which is also the most each side can ever hold."
+      ],
+      "discriminator": [
+        41,
+        137,
+        185,
+        126,
+        69,
+        139,
+        254,
+        55
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "protocol",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "index"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "writable": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "price_feed"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "index",
+          "type": "u16"
+        },
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "MarketParams"
+            }
+          }
         }
       ]
     },
@@ -280,21 +395,9 @@
         {
           "name": "market",
           "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
-              }
-            ]
-          }
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "trader",
@@ -350,7 +453,27 @@
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
           "pda": {
             "seeds": [
               {
@@ -442,7 +565,27 @@
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
           "pda": {
             "seeds": [
               {
@@ -515,18 +658,20 @@
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
-                  97,
+                  112,
                   114,
-                  107,
-                  101,
-                  116
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
                 ]
               }
             ]
@@ -559,16 +704,16 @@
       "args": []
     },
     {
-      "name": "init_market",
+      "name": "init_protocol",
       "discriminator": [
-        33,
-        253,
-        15,
-        116,
-        89,
-        25,
-        127,
-        236
+        3,
+        188,
+        141,
+        237,
+        225,
+        226,
+        232,
+        210
       ],
       "accounts": [
         {
@@ -577,8 +722,28 @@
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
           "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
           "pda": {
             "seeds": [
               {
@@ -629,9 +794,6 @@
               }
             ]
           }
-        },
-        {
-          "name": "price_feed"
         },
         {
           "name": "token_program",
@@ -731,21 +893,9 @@
         {
           "name": "market",
           "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
-              }
-            ]
-          }
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "position",
@@ -819,7 +969,7 @@
     {
       "name": "open_position",
       "docs": [
-        "`size` is in lamports of SOL. `limit_price` (6 decimals) is the worst acceptable entry; 0 = none."
+        "`size` has 9 decimals. `limit_price` (10 decimals) is the worst acceptable entry; 0 = none."
       ],
       "discriminator": [
         135,
@@ -852,6 +1002,11 @@
                   101,
                   116
                 ]
+              },
+              {
+                "kind": "account",
+                "path": "market.index",
+                "account": "Market"
               }
             ]
           }
@@ -966,22 +1121,30 @@
           ]
         },
         {
-          "name": "market",
+          "name": "protocol",
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
-                  97,
+                  112,
                   114,
-                  107,
-                  101,
-                  116
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
                 ]
               }
             ]
           }
+        },
+        {
+          "name": "market",
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "trader",
@@ -1045,21 +1208,9 @@
         },
         {
           "name": "market",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
-              }
-            ]
-          }
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "trader",
@@ -1124,18 +1275,20 @@
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
-                  97,
+                  112,
                   114,
-                  107,
-                  101,
-                  116
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
                 ]
               }
             ]
@@ -1252,18 +1405,20 @@
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
-                  97,
+                  112,
                   114,
-                  107,
-                  101,
-                  116
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
                 ]
               }
             ]
@@ -1320,23 +1475,25 @@
           "name": "admin",
           "signer": true,
           "relations": [
-            "market"
+            "protocol"
           ]
         },
         {
-          "name": "market",
+          "name": "protocol",
           "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
-                  97,
+                  112,
                   114,
-                  107,
-                  101,
-                  116
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
                 ]
               }
             ]
@@ -1372,7 +1529,27 @@
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
           "pda": {
             "seeds": [
               {
@@ -1475,6 +1652,19 @@
       ]
     },
     {
+      "name": "Protocol",
+      "discriminator": [
+        45,
+        39,
+        101,
+        43,
+        115,
+        72,
+        131,
+        40
+      ]
+    },
+    {
       "name": "Trader",
       "discriminator": [
         74,
@@ -1492,7 +1682,7 @@
     {
       "code": 6000,
       "name": "BadOracle",
-      "msg": "Price account is not a valid Pyth SOL/USD update"
+      "msg": "Price account is not a valid Pyth update for this market"
     },
     {
       "code": 6001,
@@ -1522,7 +1712,7 @@
     {
       "code": 6006,
       "name": "TooMuchLeverage",
-      "msg": "Over the 10x leverage limit"
+      "msg": "Over this market's leverage limit"
     },
     {
       "code": 6007,
@@ -1578,6 +1768,11 @@
       "code": 6017,
       "name": "Unauthorized",
       "msg": "Not allowed"
+    },
+    {
+      "code": 6018,
+      "name": "BadMarket",
+      "msg": "Invalid market settings"
     }
   ],
   "types": [
@@ -1587,24 +1782,15 @@
         "kind": "struct",
         "fields": [
           {
-            "name": "admin",
-            "type": "pubkey"
-          },
-          {
-            "name": "mint",
-            "type": "pubkey"
+            "name": "index",
+            "type": "u16"
           },
           {
             "name": "price_feed",
+            "docs": [
+              "the PriceUpdateV2 account this market reads"
+            ],
             "type": "pubkey"
-          },
-          {
-            "name": "transfer_delay",
-            "type": "i64"
-          },
-          {
-            "name": "backup_delay",
-            "type": "i64"
           },
           {
             "name": "pool",
@@ -1621,6 +1807,68 @@
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "params",
+            "type": {
+              "defined": {
+                "name": "MarketParams"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketParams",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "symbol",
+            "docs": [
+              "ASCII, zero padded"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                12
+              ]
+            }
+          },
+          {
+            "name": "feed_id",
+            "docs": [
+              "Pyth feed id"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "max_leverage",
+            "type": "u16"
+          },
+          {
+            "name": "maintenance_bps",
+            "type": "u16"
+          },
+          {
+            "name": "fee_bps",
+            "docs": [
+              "charged on open and on close"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "oi_cap",
+            "docs": [
+              "most open interest per side, 6 decimals"
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -1639,6 +1887,10 @@
             "docs": [
               "default key = no transfer pending"
             ],
+            "type": "pubkey"
+          },
+          {
+            "name": "market",
             "type": "pubkey"
           },
           {
@@ -1668,6 +1920,42 @@
           {
             "name": "is_long",
             "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Protocol",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "transfer_delay",
+            "type": "i64"
+          },
+          {
+            "name": "backup_delay",
+            "type": "i64"
+          },
+          {
+            "name": "market_count",
+            "type": "u16"
+          },
+          {
+            "name": "authority_bump",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }
@@ -1724,6 +2012,17 @@
           }
         ]
       }
+    }
+  ],
+  "constants": [
+    {
+      "name": "MAX_AGE_SECS",
+      "docs": [
+        "Devnet push feeds are only refreshed every ~5 minutes, so 15 minutes rides out missed updates.",
+        "A real deployment needs a fresh pull update in the same transaction and a window of seconds."
+      ],
+      "type": "i64",
+      "value": "900"
     }
   ]
 }

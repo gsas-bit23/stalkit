@@ -6,7 +6,7 @@ import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
 import type { Adapter } from "@solana/wallet-adapter-base";
 import "@solana/wallet-adapter-react-ui/styles.css";
-import { RPC_URL } from "@/lib/config";
+import { browserRpcUrl, PUBLIC_WS } from "@/lib/config";
 import { activeBurner, BurnerAdapter } from "@/lib/burner";
 import { AppState } from "./app-state";
 
@@ -20,7 +20,7 @@ export function Providers({ children }: { children: ReactNode }) {
     setWallets([...(burner ? [burner] : []), new PhantomWalletAdapter(), new SolflareWalletAdapter()]);
   }, []);
   return (
-    <ConnectionProvider endpoint={RPC_URL} config={{ commitment: "confirmed" }}>
+    <ConnectionProvider endpoint={browserRpcUrl()} config={{ commitment: "confirmed", wsEndpoint: PUBLIC_WS }}>
       <WalletProvider wallets={wallets} autoConnect key={wallets.length}>
         <WalletModalProvider><AppState>{children}</AppState></WalletModalProvider>
       </WalletProvider>

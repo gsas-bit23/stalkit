@@ -31,21 +31,9 @@ export type Solperp = {
         },
         {
           "name": "market",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
-              }
-            ]
-          }
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "trader",
@@ -107,21 +95,9 @@ export type Solperp = {
         },
         {
           "name": "market",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
-              }
-            ]
-          }
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "trader",
@@ -161,6 +137,145 @@ export type Solperp = {
         {
           "name": "amount",
           "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "addMarket",
+      "docs": [
+        "Lists any Pyth feed. The feed id and price account are fixed for the life of the market.",
+        "The pool starts at the OI cap (mock USDC), which is also the most each side can ever hold."
+      ],
+      "discriminator": [
+        41,
+        137,
+        185,
+        126,
+        69,
+        139,
+        254,
+        55
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "protocol",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "index"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "writable": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "priceFeed"
+        },
+        {
+          "name": "tokenProgram",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "index",
+          "type": "u16"
+        },
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "marketParams"
+            }
+          }
         }
       ]
     },
@@ -286,21 +401,9 @@ export type Solperp = {
         {
           "name": "market",
           "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
-              }
-            ]
-          }
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "trader",
@@ -356,7 +459,27 @@ export type Solperp = {
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
           "pda": {
             "seeds": [
               {
@@ -448,7 +571,27 @@ export type Solperp = {
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
           "pda": {
             "seeds": [
               {
@@ -521,18 +664,20 @@ export type Solperp = {
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
-                  97,
+                  112,
                   114,
-                  107,
-                  101,
-                  116
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
                 ]
               }
             ]
@@ -565,16 +710,16 @@ export type Solperp = {
       "args": []
     },
     {
-      "name": "initMarket",
+      "name": "initProtocol",
       "discriminator": [
-        33,
-        253,
-        15,
-        116,
-        89,
-        25,
-        127,
-        236
+        3,
+        188,
+        141,
+        237,
+        225,
+        226,
+        232,
+        210
       ],
       "accounts": [
         {
@@ -583,8 +728,28 @@ export type Solperp = {
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
           "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
           "pda": {
             "seeds": [
               {
@@ -635,9 +800,6 @@ export type Solperp = {
               }
             ]
           }
-        },
-        {
-          "name": "priceFeed"
         },
         {
           "name": "tokenProgram",
@@ -737,21 +899,9 @@ export type Solperp = {
         {
           "name": "market",
           "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
-              }
-            ]
-          }
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "position",
@@ -825,7 +975,7 @@ export type Solperp = {
     {
       "name": "openPosition",
       "docs": [
-        "`size` is in lamports of SOL. `limit_price` (6 decimals) is the worst acceptable entry; 0 = none."
+        "`size` has 9 decimals. `limit_price` (10 decimals) is the worst acceptable entry; 0 = none."
       ],
       "discriminator": [
         135,
@@ -858,6 +1008,11 @@ export type Solperp = {
                   101,
                   116
                 ]
+              },
+              {
+                "kind": "account",
+                "path": "market.index",
+                "account": "market"
               }
             ]
           }
@@ -972,22 +1127,30 @@ export type Solperp = {
           ]
         },
         {
-          "name": "market",
+          "name": "protocol",
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
-                  97,
+                  112,
                   114,
-                  107,
-                  101,
-                  116
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
                 ]
               }
             ]
           }
+        },
+        {
+          "name": "market",
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "trader",
@@ -1051,21 +1214,9 @@ export type Solperp = {
         },
         {
           "name": "market",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
-              }
-            ]
-          }
+          "relations": [
+            "position"
+          ]
         },
         {
           "name": "trader",
@@ -1130,18 +1281,20 @@ export type Solperp = {
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
-                  97,
+                  112,
                   114,
-                  107,
-                  101,
-                  116
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
                 ]
               }
             ]
@@ -1258,18 +1411,20 @@ export type Solperp = {
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
-                  97,
+                  112,
                   114,
-                  107,
-                  101,
-                  116
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
                 ]
               }
             ]
@@ -1326,23 +1481,25 @@ export type Solperp = {
           "name": "admin",
           "signer": true,
           "relations": [
-            "market"
+            "protocol"
           ]
         },
         {
-          "name": "market",
+          "name": "protocol",
           "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
-                  97,
+                  112,
                   114,
-                  107,
-                  101,
-                  116
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
                 ]
               }
             ]
@@ -1378,7 +1535,27 @@ export type Solperp = {
           "signer": true
         },
         {
-          "name": "market",
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
           "pda": {
             "seeds": [
               {
@@ -1481,6 +1658,19 @@ export type Solperp = {
       ]
     },
     {
+      "name": "protocol",
+      "discriminator": [
+        45,
+        39,
+        101,
+        43,
+        115,
+        72,
+        131,
+        40
+      ]
+    },
+    {
       "name": "trader",
       "discriminator": [
         74,
@@ -1498,7 +1688,7 @@ export type Solperp = {
     {
       "code": 6000,
       "name": "badOracle",
-      "msg": "Price account is not a valid Pyth SOL/USD update"
+      "msg": "Price account is not a valid Pyth update for this market"
     },
     {
       "code": 6001,
@@ -1528,7 +1718,7 @@ export type Solperp = {
     {
       "code": 6006,
       "name": "tooMuchLeverage",
-      "msg": "Over the 10x leverage limit"
+      "msg": "Over this market's leverage limit"
     },
     {
       "code": 6007,
@@ -1584,6 +1774,11 @@ export type Solperp = {
       "code": 6017,
       "name": "unauthorized",
       "msg": "Not allowed"
+    },
+    {
+      "code": 6018,
+      "name": "badMarket",
+      "msg": "Invalid market settings"
     }
   ],
   "types": [
@@ -1593,24 +1788,15 @@ export type Solperp = {
         "kind": "struct",
         "fields": [
           {
-            "name": "admin",
-            "type": "pubkey"
-          },
-          {
-            "name": "mint",
-            "type": "pubkey"
+            "name": "index",
+            "type": "u16"
           },
           {
             "name": "priceFeed",
+            "docs": [
+              "the PriceUpdateV2 account this market reads"
+            ],
             "type": "pubkey"
-          },
-          {
-            "name": "transferDelay",
-            "type": "i64"
-          },
-          {
-            "name": "backupDelay",
-            "type": "i64"
           },
           {
             "name": "pool",
@@ -1627,6 +1813,68 @@ export type Solperp = {
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "params",
+            "type": {
+              "defined": {
+                "name": "marketParams"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "marketParams",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "symbol",
+            "docs": [
+              "ASCII, zero padded"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                12
+              ]
+            }
+          },
+          {
+            "name": "feedId",
+            "docs": [
+              "Pyth feed id"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "maxLeverage",
+            "type": "u16"
+          },
+          {
+            "name": "maintenanceBps",
+            "type": "u16"
+          },
+          {
+            "name": "feeBps",
+            "docs": [
+              "charged on open and on close"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "oiCap",
+            "docs": [
+              "most open interest per side, 6 decimals"
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -1645,6 +1893,10 @@ export type Solperp = {
             "docs": [
               "default key = no transfer pending"
             ],
+            "type": "pubkey"
+          },
+          {
+            "name": "market",
             "type": "pubkey"
           },
           {
@@ -1674,6 +1926,42 @@ export type Solperp = {
           {
             "name": "isLong",
             "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "protocol",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "transferDelay",
+            "type": "i64"
+          },
+          {
+            "name": "backupDelay",
+            "type": "i64"
+          },
+          {
+            "name": "marketCount",
+            "type": "u16"
+          },
+          {
+            "name": "authorityBump",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }
@@ -1730,6 +2018,17 @@ export type Solperp = {
           }
         ]
       }
+    }
+  ],
+  "constants": [
+    {
+      "name": "maxAgeSecs",
+      "docs": [
+        "Devnet push feeds are only refreshed every ~5 minutes, so 15 minutes rides out missed updates.",
+        "A real deployment needs a fresh pull update in the same transaction and a window of seconds."
+      ],
+      "type": "i64",
+      "value": "900"
     }
   ]
 };

@@ -5,7 +5,6 @@ import { useApp, type Protected } from "@/components/app-state";
 import { label, parseKey, PositionTable } from "@/components/positions";
 import { underThreat } from "@/components/shell";
 import { Button, Card, Countdown, Field, Gate, money, short, useNow, Wallet } from "@/components/ui";
-import type { Position } from "@/lib/perp";
 
 export default function Security() {
   return (
@@ -38,7 +37,7 @@ function Guarded({ t, mine }: { t: Protected; mine?: boolean }) {
   const rescue = () => send(mine ? "Move everything to backup" : "Rescue everything", [
     // Create the backup's trader account on the fly if it never used the app.
     ...(!mine && !trader ? [ix.initTrader(me, backup)] : []),
-    ix.rescue(me, wallet, backup, t.positions.map((p: Position) => new PublicKey(p.address)), true),
+    ix.rescue(me, wallet, backup, t.positions, true),
   ]);
   return (
     <section className={`rounded-xl border bg-panel p-6 ${threat && !mine ? "border-warn" : "border-line"}`}>
@@ -51,7 +50,7 @@ function Guarded({ t, mine }: { t: Protected; mine?: boolean }) {
       </div>
       <div className="mt-5 grid gap-3 empty:hidden sm:grid-cols-2">
         {leaving.map((p) => (
-          <Leaving key={p.address} title={label(p)} until={p.transferReadyAt} total={transferDelay} to={p.pendingOwner!} cancel={() => send("Cancel transfer", [ix.cancelTransfer(me, new PublicKey(p.address), wallet)])} />
+          <Leaving key={p.address} title={label(p)} until={p.transferReadyAt} total={transferDelay} to={p.pendingOwner!} cancel={() => send("Cancel transfer", [ix.cancelTransfer(me, p, wallet)])} />
         ))}
         {t.withdrawReadyAt > 0 && <Leaving title={`Withdrawal of ${money(t.withdrawAmount)} mUSDC`} until={t.withdrawReadyAt} total={transferDelay} cancel={() => send("Cancel withdrawal", [ix.cancelWithdraw(me, wallet)])} />}
         {t.backupReadyAt > 0 && (

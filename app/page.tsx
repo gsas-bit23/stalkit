@@ -1,46 +1,81 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BN } from "@coral-xyz/anchor";
 import { useApp } from "@/components/app-state";
 import { Positions, Incoming } from "@/components/positions";
-import { Button, Card, ConnectButton, Countdown, Field, money, Row, useNow } from "@/components/ui";
-import { FEE_RATE, liquidationPrice, MAX_LEVERAGE, sol, usd } from "@/lib/perp";
+import { amount, Button, Card, ConnectButton, Countdown, Field, money, price$, Row, useNow } from "@/components/ui";
+import { liquidationPrice, MARKETS, MAX_PRICE_AGE, px, qty, usd, type PythPrice } from "@/lib/perp";
 
 const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), { ssr: false, loading: () => <div className="h-[448px]" /> });
+const age = (p: PythPrice, now: number) => Math.max(0, Math.round(now - p.publishedAt));
+const since = (s: number) => (s < 120 ? `${s}s` : `${Math.floor(s / 60)} min`);
 
 export default function Trade() {
-  const { price, positions, me, incoming } = useApp();
-  const now = useNow();
+  const { market, prices, positions, me, incoming } = useApp();
+  const now = useNow(), price = prices[market.address], change = useDayChange(market.chart);
+  const mine = useMemo(() => positions.filter((p) => p.market === market.address), [positions, market]);
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[1fr_340px]">
       <div className="min-w-0 space-y-5">
         <Card>
-          <div className="mb-5 flex flex-wrap items-baseline gap-x-6 gap-y-1">
-            <h1 className="font-semibold">SOL perpetual</h1>
-            <span className="text-3xl font-semibold">{price ? `$${money(price.price)}` : "—"}</span>
-            {price && <span className="text-sm text-dim" suppressHydrationWarning>Pyth, ±${money(price.conf, 3)}, updated {Math.max(0, Math.round(now - price.publishedAt))}s ago</span>}
+          <Pairs />
+          <div className="my-5 flex flex-wrap items-baseline gap-x-6 gap-y-1">
+            <h1 className="font-semibold">{market.name} perpetual</h1>
+            <span className="text-3xl font-semibold">{price ? price$(price.price) : "—"}</span>
+            {change !== null && <span className={`text-sm ${change >= 0 ? "text-up" : "text-down"}`}>{change >= 0 ? "+" : "−"}{Math.abs(change).toFixed(2)}% today</span>}
+            {price && <span className="text-sm text-dim" suppressHydrationWarning>Pyth, ±{price$(price.conf)}, updated {since(age(price, now))} ago</span>}
           </div>
-          <Chart positions={positions} />
+          <Chart market={market} positions={mine} />
         </Card>
         {incoming.length > 0 && <Incoming />}
         <Positions />
       </div>
-      <div className="space-y-5"><Ticket />{me && <Account />}</div>
+      <div className="space-y-5"><Ticket key={market.address} />{me && <Account />}</div>
     </div>
   );
 }
 
+function Pairs() {
+  const { market, setMarket, prices } = useApp();
+  return (
+    <div role="tablist" aria-label="Trading pair" className="flex flex-wrap gap-2">
+      {MARKETS.map((m) => {
+        const p = prices[m.address], on = m === market;
+        return (
+          <button key={m.address} role="tab" aria-selected={on} onClick={() => setMarket(m)} className={`rounded-lg border px-3 py-1.5 text-left text-sm ${on ? "border-accent bg-raised" : "border-line hover:border-dim"}`}>
+            <span className="block font-medium">{m.symbol}</span><span className="block text-xs text-dim">{p ? price$(p.price) : "—"}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 24 hour change, from the same public Coinbase data as the chart. */
+function useDayChange(product: string | null) {
+  const [change, set] = useState<number | null>(null);
+  useEffect(() => {
+    set(null);
+    if (!product) return;
+    let live = true;
+    fetch(`https://api.exchange.coinbase.com/products/${product}/stats`).then((r) => r.json())
+      .then((s) => { const c = (Number(s.last) / Number(s.open) - 1) * 100; if (live && Number.isFinite(c)) set(c); }).catch(() => {});
+    return () => { live = false; };
+  }, [product]);
+  return change;
+}
+
 function Ticket() {
-  const { me, publicKey, price, trader, ix, send } = useApp();
+  const { me, publicKey, market, prices, trader, ix, send } = useApp();
   const [long, setLong] = useState(true);
   const [margin, setMargin] = useState("100");
-  const [lev, setLev] = useState(5);
-  const m = Number(margin) || 0, p = price?.price ?? 0, notional = m * lev;
-  const size = p ? notional / p : 0, free = trader?.collateral ?? 0;
-  const cost = m + notional * FEE_RATE;
-  // Entry pays the confidence spread, so size a hair under the cap instead of failing at 10x.
-  const order = { id: new BN(Date.now()), long, size: sol(size * 0.995), margin: usd(m), limit: usd(p * (long ? 1.01 : 0.99)) };
+  const [lev, setLev] = useState(Math.min(5, market.maxLeverage));
+  const now = useNow(), price = prices[market.address], old = price ? age(price, now) : 0, stale = old > MAX_PRICE_AGE;
+  const m = Number(margin) || 0, p = price?.price ?? 0, notional = m * lev, fee = (notional * market.feeBps) / 10_000;
+  const size = p ? notional / p : 0, free = trader?.collateral ?? 0, cost = m + fee;
+  // Entry pays the confidence spread, so size a hair under the cap instead of failing at full leverage.
+  const order = () => ({ id: new BN(Date.now()), long, size: qty(size * 0.995), margin: usd(m), limit: px(p * (long ? 1.01 : 0.99)) });
   return (
     <Card>
       <div className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-bg p-1" role="tablist">
@@ -48,25 +83,28 @@ function Ticket() {
       </div>
       <Field label="Margin" unit="mUSDC" inputMode="decimal" value={margin} onChange={(e) => setMargin(e.target.value)} />
       <label className="mt-4 block text-sm text-dim"><span className="flex justify-between">Leverage <b className="text-ink">{lev}x</b></span>
-        <input type="range" min={1} max={MAX_LEVERAGE} value={lev} onChange={(e) => setLev(Number(e.target.value))} className="mt-2 w-full accent-accent" /></label>
+        <input type="range" min={1} max={market.maxLeverage} value={lev} onChange={(e) => setLev(Number(e.target.value))} className="mt-2 w-full accent-accent" /></label>
       <div className="my-4 border-t border-line pt-3">
-        <Row k="Position size">{money(size, 3)} SOL</Row>
-        <Row k="Liquidation price">{size ? `$${money(liquidationPrice({ long, entry: p, size, margin: m }))}` : "—"}</Row>
-        <Row k="Fee">{money(notional * FEE_RATE)} mUSDC</Row>
+        <Row k="Position size">{amount(size)} {market.symbol}</Row>
+        <Row k="Liquidation price">{size ? price$(liquidationPrice({ market: market.address, long, entry: p, size, margin: m })) : "—"}</Row>
+        <Row k="Fee">{money(fee)} mUSDC</Row>
       </div>
       {!me ? <ConnectButton className="w-full" /> : (
-        <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p} onClick={() => send(`Open ${long ? "long" : "short"}`, [ix.open(publicKey!, order)])}>
-          {cost > free ? "Not enough collateral" : `Open ${long ? "long" : "short"}`}
+        <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p || stale} onClick={() => send(`Open ${long ? "long" : "short"}`, [ix.open(publicKey!, market, order())])}>
+          {stale ? "Waiting for a Pyth price" : cost > free ? "Not enough collateral" : `Open ${long ? "long" : "short"}`}
         </Button>
       )}
+      {market.hourly
+        ? <p className="mt-3 text-xs text-dim">Pyth updates {market.symbol} only about once an hour on devnet. You can open and close for {MAX_PRICE_AGE / 60} minutes after each update.</p>
+        : old > 180 && <p className="mt-3 text-xs text-dim">This price is {since(old)} old. The next Pyth update should land shortly.</p>}
     </Card>
   );
 }
 
 function Account() {
   const { publicKey, trader, balance, ix, send } = useApp();
-  const [amount, setAmount] = useState("");
-  const now = useNow(), me = publicKey!, n = Number(amount) || 0;
+  const [value, setValue] = useState("");
+  const now = useNow(), me = publicKey!, n = Number(value) || 0;
   const wait = trader ? trader.lastFaucet + 600 : 0, pending = trader?.withdrawReadyAt ?? 0;
   const setup = trader ? [] : [ix.initTrader(me, me)];
   return (
@@ -78,7 +116,7 @@ function Account() {
       </Button>
       <details className="mt-4 text-sm"><summary className="text-dim hover:text-ink">Deposit or withdraw</summary>
         <div className="mt-3 space-y-3">
-          <Field label="Amount" unit="mUSDC" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <Field label="Amount" unit="mUSDC" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
           <div className="grid grid-cols-2 gap-2">
             <Button disabled={!n || n > balance} onClick={() => send("Deposit", [...setup, ix.deposit(me, usd(n))])}>Deposit</Button>
             {trader?.backup

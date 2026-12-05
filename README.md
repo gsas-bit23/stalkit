@@ -1,6 +1,6 @@
 # Stalkit
 
-SOL perpetuals on Solana **devnet**, with two things other perp exchanges don't have:
+Crypto perpetuals on Solana **devnet** (SOL, BTC, ETH, HYPE and more), with two things other perp exchanges don't have:
 
 1. **You can send an open position to another wallet** without closing it.
 2. **A backup wallet can rescue your account** if your key is stolen.
@@ -26,7 +26,7 @@ You register a backup wallet, ideally one kept on separate hardware. From then o
 | Replace or remove the backup wallet | Waits out a timelock. The **current** backup stays in charge and can cancel. |
 | Send things to the backup wallet | Instant. That only helps you. |
 
-At any moment the backup wallet (or you) can call `rescue_to_backup`, which moves positions and all free collateral to the backup in one transaction. It needs no price and no health check, so a stale oracle cannot block it.
+At any moment the backup wallet (or you) can call `rescue_to_backup`, which moves positions from every market and all free collateral to the backup in one transaction. It needs no price and no health check, so a stale oracle cannot block it.
 
 Design choices worth knowing:
 
@@ -37,13 +37,30 @@ Design choices worth knowing:
 
 ## Trading
 
-- Isolated margin, up to 10x, 5% maintenance margin, 0.1% fee on open and close.
-- **Price:** Pyth's SOL/USD push feed ([`7UVimffx…jLiE`](https://explorer.solana.com/address/7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE?cluster=devnet)). The program checks the owner, feed id, full verification, age (120 s at most) and confidence (1% at most). Entry and exit prices include the confidence interval, against the trader. There is no admin price.
-- **Counterparty:** a pool seeded with 1,000,000 mock USDC. Open interest per side is capped by the pool.
+- Isolated margin, up to 10x on SOL, BTC and ETH and 5x elsewhere, 5% maintenance margin, 0.1% fee on open and close.
+- **Markets:** SOL, BTC, ETH, HYPE, JITOSOL, JUP, PYTH, RAY. Each has its own Pyth feed, leverage limit, open interest cap and pool, so a loss in one cannot drain another. The list is [`lib/markets.json`](lib/markets.json).
+- **Price:** Pyth's on-chain push feeds. The program checks the owner, the market's feed id, full verification, age and confidence (1% at most). Entry and exit prices include the confidence interval, against the trader. There is no admin price.
+- **Price age:** up to **15 minutes**. This is a devnet tradeoff, not real-time pricing. Devnet push feeds refresh about every 5 minutes (we measured one at 250 seconds old), and the first version's 2 minute limit kept rejecting trades.
+- **Hourly pairs:** Pyth refreshes JUP, PYTH and RAY only about once an hour on devnet. They can be traded for 15 minutes after each update, and the app says so.
+- **Counterparty:** each market has its own mock USDC pool. Open interest per side is capped by that pool and by the market's limit.
 - **Sending a position** moves its margin, entry price and profit with it. It must be healthy when sent and when accepted.
 - **Liquidation** is permissionless and pays the liquidator 0.5% of notional from the margin.
 
-Known limits: no funding rate, full closes only, one market. The push feed updates about once a minute, so someone watching a faster price could trade ahead of it. A real deployment needs pull updates in the same transaction. The admin can change timelock lengths (30 seconds to 7 days); transfers already in progress keep their deadline.
+Known limits: no funding rate, full closes only. Because prices can be minutes old, someone watching a faster source can trade ahead of the pool. A real deployment needs pull updates in the same transaction (Pyth Hermes plus the Solana receiver). That is on the roadmap: Hermes has needed a Pyth API key since August 2026 and this project does not have one. The admin can change timelock lengths (30 seconds to 7 days); transfers already in progress keep their deadline.
+
+### Add a market
+
+One command lists any Pyth feed. It checks the id against Pyth's own catalogue, and refuses feeds that are not being updated on devnet.
+
+```bash
+pnpm tsx scripts/add-market.ts --symbol ETH --feed-id 0xff61… --price-feed 42amVS4K… --leverage 10 --oi-cap 1_000_000
+```
+
+Most other tokens (XRP, DOGE, SUI and so on) have a Pyth account on devnet that nobody updates, so they are not listed.
+
+## RPC
+
+Devnet RPC is provided by [Helius](https://www.helius.dev) (developer plan). The browser only talks to `/api/rpc`, a small proxy that allows the methods the app needs, limits requests per visitor and adds the API key on the server. Transactions carry a priority fee based on recent fees for the same accounts. Helius' own `getPriorityFeeEstimate` is tried first, but devnet does not support it yet.
 
 ## Signatures
 
@@ -57,8 +74,8 @@ cp .env.example .env.local      # fill in the database values
 pnpm dev
 
 anchor build                    # needed once before the program tests
-pnpm test                       # 20 program tests, 16 API tests
-scripts/deploy-devnet.sh          # deploy, create the market, run the rescue story on devnet
+pnpm test                       # 27 program tests, 16 API tests
+scripts/deploy-devnet.sh          # deploy, list the markets, run the rescue story on devnet
 ```
 
 Program tests run the compiled program in LiteSVM with Pyth-format price accounts, so they use the same oracle code as devnet.
