@@ -217,4 +217,16 @@ describe("Helius webhook", () => {
     expect(await text(ix.cancelTransfer(key(a), position, key(a)), a)).toEqual(["A position transfer was cancelled", undefined]);
     expect(await text(ix.setBackup(key(a), key(b)), a)).toBeNull();
   });
+  it("ER open, close, and rescueInEr emit notifications and activity descriptions", async () => {
+    setTrader(a, key(b));
+    const erOpenIx = await ix.erOpen(key(a), key(a), sol, { id: perp.usd(1), long: true, size: perp.qty(2), margin: perp.usd(20) }, false);
+    const erCloseIx = await ix.erClose(key(a), key(a), position, false);
+    const rescueErIx = await ix.rescueInEr(key(b), key(a), [position], true);
+    await deliver([raw(erOpenIx), { ...raw(rescueErIx), transaction: { ...raw(rescueErIx).transaction, signatures: ["sig-er-rescue"] } }]);
+    expect(await kinds(a)).toEqual([["rescued", b.address], ["position_opened", a.address]]);
+    expect(await kinds(b)).toEqual([["rescue_received", a.address]]);
+    expect(describeEvent(decode(raw(erOpenIx) as never)[0], a.address)?.text).toBe(`Opened a long of 2 ${sol.symbol}`);
+    expect(describeEvent(decode(raw(erCloseIx) as never)[0], a.address)?.text).toBe(`Closed a ${sol.symbol} position`);
+    expect(describeEvent(decode(raw(rescueErIx) as never)[0], a.address)?.text).toBe("Moved funds to the backup wallet");
+  });
 });

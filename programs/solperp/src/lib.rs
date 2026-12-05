@@ -6,6 +6,9 @@
 //! ledger entries over it, so: vault balance == sum(collateral) + sum(margin) + sum(pool).
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, Transfer};
+use ephemeral_rollups_sdk::anchor::{commit, delegate, ephemeral};
+use ephemeral_rollups_sdk::cpi::DelegateConfig;
+use ephemeral_rollups_sdk::ephem::{commit_accounts, commit_and_undelegate_accounts};
 
 pub mod oracle;
 
@@ -25,7 +28,9 @@ pub const FAUCET_COOLDOWN: i64 = 600;
 pub const AUTHORITY: &[u8] = b"market";
 pub const MIN_DELAY: i64 = 30;
 pub const MAX_DELAY: i64 = 7 * 86_400;
+pub const MAX_ER_MARKETS: usize = 8;
 
+#[ephemeral]
 #[program]
 pub mod solperp {
     use super::*;
@@ -170,12 +175,12 @@ pub mod solperp {
         a.position.close(a.owner.to_account_info())
     }
 
-    pub fn add_margin(ctx: Context<Trade>, amount: u64) -> Result<()> {
+    pub fn add_margin(ctx: Context<MarginTrade>, amount: u64) -> Result<()> {
         let a = ctx.accounts;
         do_add_margin(&mut a.trader, &mut a.position, amount)
     }
 
-    pub fn remove_margin(ctx: Context<Trade>, amount: u64) -> Result<()> {
+    pub fn remove_margin(ctx: Context<MarginTrade>, amount: u64) -> Result<()> {
         let a = ctx.accounts;
         do_remove_margin(&a.market, &mut a.trader, &mut a.position, &a.oracle, &a.instructions, amount)
     }
@@ -219,7 +224,7 @@ pub mod solperp {
         a.position.close(a.delegate.to_account_info())
     }
 
-    pub fn agent_add_margin(ctx: Context<AgentTrade>, amount: u64) -> Result<()> {
+    pub fn agent_add_margin(ctx: Context<AgentMarginTrade>, amount: u64) -> Result<()> {
         let a = ctx.accounts;
         a.agent_session.check(a.owner.key(), a.delegate.key(), now()?)?;
         if a.agent_session.max_margin > 0 {
@@ -228,7 +233,7 @@ pub mod solperp {
         do_add_margin(&mut a.trader, &mut a.position, amount)
     }
 
-    pub fn agent_remove_margin(ctx: Context<AgentTrade>, amount: u64) -> Result<()> {
+    pub fn agent_remove_margin(ctx: Context<AgentMarginTrade>, amount: u64) -> Result<()> {
         let a = ctx.accounts;
         a.agent_session.check(a.owner.key(), a.delegate.key(), now()?)?;
         do_remove_margin(&a.market, &mut a.trader, &mut a.position, &a.oracle, &a.instructions, amount)
@@ -237,6 +242,7 @@ pub mod solperp {
     /// Permissionless. Whatever is left after loss and fee goes back to the position owner.
     pub fn liquidate(ctx: Context<Liquidate>) -> Result<()> {
         let a = ctx.accounts;
+        require!(a.position.size > 0, PerpError::BadAmount);
         let price = oracle::read(&a.instructions, &a.oracle, &a.market, now()?)?.price;
         require!(!a.position.is_healthy(price, &a.market), PerpError::Healthy);
         let fee = (bps(notional(a.position.size, price), LIQ_FEE_BPS) as u64).min(a.position.margin);
@@ -251,6 +257,7 @@ pub mod solperp {
     /// To the registered backup: instant. To anyone else: timelock, then the receiver must accept.
     pub fn propose_transfer(ctx: Context<ProposeTransfer>, new_owner: Pubkey) -> Result<()> {
         let a = ctx.accounts;
+        require!(a.position.size > 0, PerpError::BadAmount);
         require!(new_owner != a.owner.key() && new_owner != Pubkey::default(), PerpError::BadWallet);
         if new_owner == a.trader.backup {
             a.position.give_to(new_owner);
@@ -266,6 +273,7 @@ pub mod solperp {
 
     pub fn accept_transfer(ctx: Context<AcceptTransfer>) -> Result<()> {
         let a = ctx.accounts;
+        require!(a.position.size > 0, PerpError::BadAmount);
         let t = now()?;
         require!(t >= a.position.transfer_ready_at, PerpError::Timelocked);
         let price = oracle::read(&a.instructions, &a.oracle, &a.market, t)?.price;
@@ -278,7 +286,7 @@ pub mod solperp {
     pub fn cancel_transfer(ctx: Context<CancelTransfer>) -> Result<()> {
         let a = ctx.accounts;
         let who = a.caller.key();
-        require!(a.position.is_pending(), PerpError::NothingPending);
+        require!(a.position.size > 0 && a.position.is_pending(), PerpError::NothingPending);
         require!(a.trader.controlled_by(who) || who == a.position.pending_owner, PerpError::Unauthorized);
         let owner = a.position.owner;
         a.position.give_to(owner);
@@ -325,6 +333,9 @@ pub mod solperp {
         let victim = ctx.accounts.trader.wallet;
         for ai in ctx.remaining_accounts {
             let mut p: Account<Position> = Account::try_from(ai)?;
+            if p.size == 0 {
+                continue;
+            }
             require_keys_eq!(p.owner, victim, PerpError::Unauthorized);
             p.give_to(backup);
             p.exit(&crate::ID)?;
@@ -335,6 +346,199 @@ pub mod solperp {
             t.collateral = 0;
             t.clear_withdraw();
             ctx.accounts.backup_trader.collateral += amount;
+        }
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------- MagicBlock Ephemeral Rollups
+
+    /// Initializes the per-user ER ledger PDA (once per wallet, on L1).
+    /// Keeps shared `Market` accounts on L1 while tracking per-user pool/OI deltas during ER sessions.
+    pub fn init_er_ledger(ctx: Context<InitErLedger>) -> Result<()> {
+        let l = &mut ctx.accounts.er_ledger;
+        if l.owner == Pubkey::default() {
+            l.owner = ctx.accounts.owner.key();
+            l.bump = ctx.bumps.er_ledger;
+        }
+        Ok(())
+    }
+
+    /// Pre-allocates a reusable empty `Position` PDA slot on L1 so it can be delegated to the ER
+    /// and opened/closed repeatedly at ~10 ms without L1 account creation.
+    pub fn init_position_slot(ctx: Context<InitPositionSlot>, id: u64) -> Result<()> {
+        let p = &mut ctx.accounts.position;
+        if p.owner == Pubkey::default() {
+            p.owner = ctx.accounts.owner.key();
+            p.id = id;
+            p.size = 0;
+            p.market = Pubkey::default();
+        }
+        Ok(())
+    }
+
+    /// Delegates a per-user PDA to a MagicBlock ER validator:
+    /// kind 0 = Trader, kind 1 = ErLedger, kind 2 = Position(id).
+    pub fn delegate_account(ctx: Context<DelegateAccount>, kind: u8, id: u64, validator: Option<Pubkey>) -> Result<()> {
+        let owner = ctx.accounts.owner.key();
+        let cfg = DelegateConfig { validator, ..Default::default() };
+        match kind {
+            0 => ctx.accounts.delegate_pda(&ctx.accounts.owner, &[b"trader", owner.as_ref()], cfg)?,
+            1 => ctx.accounts.delegate_pda(&ctx.accounts.owner, &[b"er_ledger", owner.as_ref()], cfg)?,
+            2 => {
+                let id_bytes = id.to_le_bytes();
+                ctx.accounts.delegate_pda(&ctx.accounts.owner, &[b"position", owner.as_ref(), &id_bytes], cfg)?;
+            }
+            _ => return Err(error!(PerpError::BadAmount)),
+        }
+        Ok(())
+    }
+
+    /// Opens a position inside the ER using a pre-allocated delegated `Position` slot.
+    /// Supports both direct owner signing and approved session-key (`agent_session`) signing.
+    /// Shared `Market` stays read-only on L1; pool/OI deltas accumulate in per-user `ErLedger`.
+    pub fn er_open_position(ctx: Context<ErOpenPosition>, id: u64, is_long: bool, size: u64, margin: u64, limit_price: u64) -> Result<()> {
+        let a = ctx.accounts;
+        if a.signer.key() != a.owner.key() {
+            let s = a.agent_session.as_ref().ok_or(error!(PerpError::Unauthorized))?;
+            let (expected, _) = Pubkey::find_program_address(&[b"agent", a.owner.key().as_ref()], &crate::ID);
+            require_keys_eq!(s.key(), expected, PerpError::Unauthorized);
+            s.check(a.owner.key(), a.signer.key(), now()?)?;
+            if s.max_margin > 0 {
+                require!(margin <= s.max_margin, PerpError::OverSessionLimit);
+            }
+        }
+        do_er_open_position(a.owner.key(), &a.market, &mut a.trader, &mut a.er_ledger, &mut a.position, &a.oracle, &a.instructions, id, is_long, size, margin, limit_price)
+    }
+
+    /// Closes a position inside the ER (owner or approved session key) and clears the slot for reuse.
+    pub fn er_close_position(ctx: Context<ErTrade>) -> Result<()> {
+        let a = ctx.accounts;
+        if a.signer.key() != a.owner.key() {
+            let s = a.agent_session.as_ref().ok_or(error!(PerpError::Unauthorized))?;
+            let (expected, _) = Pubkey::find_program_address(&[b"agent", a.owner.key().as_ref()], &crate::ID);
+            require_keys_eq!(s.key(), expected, PerpError::Unauthorized);
+            s.check(a.owner.key(), a.signer.key(), now()?)?;
+        }
+        do_er_close_position(&a.market, &mut a.trader, &mut a.er_ledger, &mut a.position, &a.oracle, &a.instructions)
+    }
+
+    /// Commits (and optionally undelegates) `trader`, `er_ledger`, and any delegated `Position` PDAs
+    /// in `remaining_accounts`. Owner or backup may commit or undelegate; an approved session key may
+    /// commit snapshots only (`undelegate == false`).
+    pub fn commit_er<'info>(ctx: Context<'_, '_, 'info, 'info, CommitEr<'info>>, undelegate: bool) -> Result<()> {
+        let caller_key = ctx.accounts.caller.key();
+        if !ctx.accounts.trader.controlled_by(caller_key) {
+            require!(!undelegate, PerpError::Unauthorized);
+            let s = ctx.accounts.agent_session.as_ref().ok_or(error!(PerpError::Unauthorized))?;
+            let (expected, _) = Pubkey::find_program_address(&[b"agent", ctx.accounts.trader.wallet.as_ref()], &crate::ID);
+            require_keys_eq!(s.key(), expected, PerpError::Unauthorized);
+            s.check(ctx.accounts.trader.wallet, caller_key, now()?)?;
+        }
+        if undelegate {
+            ctx.accounts.trader.exit(&crate::ID)?;
+            ctx.accounts.er_ledger.exit(&crate::ID)?;
+        }
+        let trader_ai = ctx.accounts.trader.to_account_info();
+        let ledger_ai = ctx.accounts.er_ledger.to_account_info();
+        let mut accounts: Vec<&AccountInfo> = Vec::with_capacity(2 + ctx.remaining_accounts.len());
+        accounts.push(&trader_ai);
+        accounts.push(&ledger_ai);
+        for ai in ctx.remaining_accounts {
+            accounts.push(ai);
+        }
+        if undelegate {
+            commit_and_undelegate_accounts(&ctx.accounts.caller, accounts, &ctx.accounts.magic_context, &ctx.accounts.magic_program, None)?;
+        } else {
+            commit_accounts(&ctx.accounts.caller, accounts, &ctx.accounts.magic_context, &ctx.accounts.magic_program, None)?;
+        }
+        Ok(())
+    }
+
+    /// Commits and undelegates a single delegated `Position` owned by `caller` (e.g., after accepting a transfer in ER).
+    pub fn undelegate_position(ctx: Context<UndelegatePosition>) -> Result<()> {
+        ctx.accounts.position.exit(&crate::ID)?;
+        let pos_ai = ctx.accounts.position.to_account_info();
+        commit_and_undelegate_accounts(&ctx.accounts.caller, vec![&pos_ai], &ctx.accounts.magic_context, &ctx.accounts.magic_program, None)?;
+        Ok(())
+    }
+
+    /// Mid-session backup rescue inside the ER. Works even when `backup_trader` is NOT delegated (or not yet initialized).
+    /// Immediately reassigns all open positions to `backup`, locks/zeroes victim `trader.collateral` into
+    /// `er_ledger.pending_rescue_collateral`, and calls `commit_and_undelegate_accounts` on `[trader, er_ledger, ...positions]`
+    /// so the attacker is locked out immediately and `backup` can claim the collateral on L1 via `claim_er_rescue`.
+    pub fn rescue_in_er<'info>(ctx: Context<'_, '_, 'info, 'info, RescueInEr<'info>>, with_collateral: bool) -> Result<()> {
+        let backup = ctx.accounts.trader.backup;
+        let victim = ctx.accounts.trader.wallet;
+        for ai in ctx.remaining_accounts {
+            let mut p: Account<Position> = Account::try_from(ai)?;
+            if p.size > 0 {
+                require_keys_eq!(p.owner, victim, PerpError::Unauthorized);
+                p.give_to(backup);
+                p.exit(&crate::ID)?;
+            } else {
+                require!(p.owner == victim || p.owner == Pubkey::default(), PerpError::Unauthorized);
+            }
+        }
+        if with_collateral {
+            let t = &mut ctx.accounts.trader;
+            let amount = t.collateral;
+            t.collateral = 0;
+            t.clear_withdraw();
+            let l = &mut ctx.accounts.er_ledger;
+            l.pending_rescue_collateral = l.pending_rescue_collateral.checked_add(amount).ok_or(PerpError::BadAmount)?;
+            l.pending_rescue_to = backup;
+        }
+        ctx.accounts.trader.exit(&crate::ID)?;
+        ctx.accounts.er_ledger.exit(&crate::ID)?;
+        let trader_ai = ctx.accounts.trader.to_account_info();
+        let ledger_ai = ctx.accounts.er_ledger.to_account_info();
+        let mut accounts: Vec<&AccountInfo> = Vec::with_capacity(2 + ctx.remaining_accounts.len());
+        accounts.push(&trader_ai);
+        accounts.push(&ledger_ai);
+        for ai in ctx.remaining_accounts {
+            accounts.push(ai);
+        }
+        commit_and_undelegate_accounts(&ctx.accounts.caller, accounts, &ctx.accounts.magic_context, &ctx.accounts.magic_program, None)?;
+        Ok(())
+    }
+
+    /// Permissionless on L1 once `er_ledger` is undelegated: credits `pending_rescue_collateral` to `backup_trader`.
+    pub fn claim_er_rescue(ctx: Context<ClaimErRescue>) -> Result<()> {
+        let l = &mut ctx.accounts.er_ledger;
+        require!(l.pending_rescue_collateral > 0 && l.pending_rescue_to != Pubkey::default(), PerpError::NothingToClaim);
+        require_keys_eq!(ctx.accounts.backup_trader.wallet, l.pending_rescue_to, PerpError::Unauthorized);
+        let amount = l.pending_rescue_collateral;
+        l.pending_rescue_collateral = 0;
+        l.pending_rescue_to = Pubkey::default();
+        ctx.accounts.backup_trader.collateral = ctx.accounts.backup_trader.collateral.checked_add(amount).ok_or(PerpError::BadAmount)?;
+        Ok(())
+    }
+
+    /// Permissionless on L1 once `er_ledger` is undelegated: settles per-user ER pool/OI deltas into the shared `Market`.
+    pub fn settle_er_market(ctx: Context<SettleErMarket>) -> Result<()> {
+        let m = &mut ctx.accounts.market;
+        let market_key = m.key();
+        let l = &mut ctx.accounts.er_ledger;
+        for d in l.deltas.iter_mut() {
+            if d.market == market_key {
+                if d.pool_delta >= 0 {
+                    m.pool = m.pool.saturating_add(d.pool_delta as u64);
+                } else {
+                    m.pool = m.pool.saturating_sub(d.pool_delta.unsigned_abs());
+                }
+                if d.oi_long_delta >= 0 {
+                    m.oi_long = m.oi_long.saturating_add(d.oi_long_delta as u64);
+                } else {
+                    m.oi_long = m.oi_long.saturating_sub(d.oi_long_delta.unsigned_abs());
+                }
+                if d.oi_short_delta >= 0 {
+                    m.oi_short = m.oi_short.saturating_add(d.oi_short_delta as u64);
+                } else {
+                    m.oi_short = m.oi_short.saturating_sub(d.oi_short_delta.unsigned_abs());
+                }
+                *d = MarketDelta::default();
+                break;
+            }
         }
         Ok(())
     }
@@ -394,6 +598,7 @@ fn do_close_position<'info>(
     oracle: &Account<'info, Oracle>,
     instructions: &AccountInfo<'info>,
 ) -> Result<()> {
+    require!(position.size > 0, PerpError::BadAmount);
     let exit = oracle::read(instructions, oracle, market, now()?)?.exec(!position.is_long);
     let fee = bps(notional(position.size, exit), market.params.fee_bps as u128) as u64;
     let payout = settle(market, position, exit, position.margin);
@@ -404,7 +609,7 @@ fn do_close_position<'info>(
 }
 
 fn do_add_margin(trader: &mut Trader, position: &mut Position, amount: u64) -> Result<()> {
-    require!(amount > 0, PerpError::BadAmount);
+    require!(position.size > 0 && amount > 0, PerpError::BadAmount);
     trader.collateral = trader.collateral.checked_sub(amount).ok_or(PerpError::NotEnoughCollateral)?;
     position.margin += amount;
     Ok(())
@@ -418,6 +623,7 @@ fn do_remove_margin<'info>(
     instructions: &AccountInfo<'info>,
     amount: u64,
 ) -> Result<()> {
+    require!(position.size > 0, PerpError::BadAmount);
     // The receiver of a pending transfer must get what they were shown.
     require!(!position.is_pending(), PerpError::TransferPending);
     let price = oracle::read(instructions, oracle, market, now()?)?.price;
@@ -425,6 +631,98 @@ fn do_remove_margin<'info>(
     require!(position.margin >= MIN_MARGIN, PerpError::BadAmount);
     require!(position.equity(price) * market.params.max_leverage as i128 >= notional(position.size, price) as i128, PerpError::TooMuchLeverage);
     trader.collateral += amount;
+    Ok(())
+}
+
+fn do_er_open_position<'info>(
+    owner: Pubkey,
+    market: &Account<'info, Market>,
+    trader: &mut Account<'info, Trader>,
+    er_ledger: &mut Account<'info, ErLedger>,
+    position: &mut Account<'info, Position>,
+    oracle: &Account<'info, Oracle>,
+    instructions: &AccountInfo<'info>,
+    id: u64,
+    is_long: bool,
+    size: u64,
+    margin: u64,
+    limit_price: u64,
+) -> Result<()> {
+    require!(er_ledger.pending_rescue_collateral == 0, PerpError::Unauthorized);
+    let t = now()?;
+    let entry = oracle::read(instructions, oracle, market, t)?.exec(is_long);
+    require!(limit_price == 0 || (is_long && entry <= limit_price) || (!is_long && entry >= limit_price), PerpError::Slippage);
+    let not = notional(size, entry);
+    require!(size > 0 && margin >= MIN_MARGIN, PerpError::BadAmount);
+    require!(not <= margin as u128 * market.params.max_leverage as u128, PerpError::TooMuchLeverage);
+
+    let fee = bps(not, market.params.fee_bps as u128) as u64;
+    let cost = margin.checked_add(fee).ok_or(PerpError::BadAmount)?;
+    trader.collateral = trader.collateral.checked_sub(cost).ok_or(PerpError::NotEnoughCollateral)?;
+
+    let existing = er_ledger.delta_of(market.key());
+    let eff_pool = (market.pool as i128 + existing.pool_delta as i128 + fee as i128).max(0) as u64;
+    let base_oi = if is_long {
+        market.oi_long as i128 + existing.oi_long_delta as i128
+    } else {
+        market.oi_short as i128 + existing.oi_short_delta as i128
+    };
+    let next_oi = (base_oi + not as i128).max(0) as u64;
+    require!(next_oi <= eff_pool.min(market.params.oi_cap), PerpError::PoolFull);
+
+    er_ledger.record_open(market.key(), fee, is_long, not as u64)?;
+
+    position.set_inner(Position {
+        owner,
+        pending_owner: Pubkey::default(),
+        market: market.key(),
+        id,
+        size,
+        entry_price: entry,
+        margin,
+        opened_at: t,
+        transfer_ready_at: 0,
+        is_long,
+    });
+    Ok(())
+}
+
+fn do_er_close_position<'info>(
+    market: &Account<'info, Market>,
+    trader: &mut Account<'info, Trader>,
+    er_ledger: &mut Account<'info, ErLedger>,
+    position: &mut Account<'info, Position>,
+    oracle: &Account<'info, Oracle>,
+    instructions: &AccountInfo<'info>,
+) -> Result<()> {
+    require!(position.size > 0, PerpError::BadAmount);
+    let exit = oracle::read(instructions, oracle, market, now()?)?.exec(!position.is_long);
+    let fee = bps(notional(position.size, exit), market.params.fee_bps as u128) as u64;
+    let existing = er_ledger.delta_of(market.key());
+    let eff_pool = (market.pool as i128 + existing.pool_delta as i128).max(0) as u64;
+    let pnl = position.pnl(exit);
+    let payout = if pnl >= 0 {
+        let gain = (pnl as u128).min(eff_pool as u128) as u64;
+        position.margin + gain
+    } else {
+        let loss = pnl.unsigned_abs().min(position.margin as u128) as u64;
+        position.margin - loss
+    };
+    let fee = fee.min(payout);
+    let net_payout = payout - fee;
+    let entry_notional = notional(position.size, position.entry_price) as u64;
+    er_ledger.record_close(market.key(), position.margin, net_payout, position.is_long, entry_notional)?;
+    trader.collateral += net_payout;
+
+    // Clear the slot while keeping owner so the delegated PDA is immediately reusable in the ER.
+    position.pending_owner = Pubkey::default();
+    position.market = Pubkey::default();
+    position.size = 0;
+    position.entry_price = 0;
+    position.margin = 0;
+    position.opened_at = 0;
+    position.transfer_ready_at = 0;
+    position.is_long = false;
     Ok(())
 }
 
@@ -615,6 +913,63 @@ impl AgentSession {
     }
 }
 
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Default, InitSpace)]
+pub struct MarketDelta {
+    pub market: Pubkey,
+    /// Net change to `market.pool` from ER trades (+fees +losses -gains).
+    pub pool_delta: i64,
+    pub oi_long_delta: i64,
+    pub oi_short_delta: i64,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct ErLedger {
+    pub owner: Pubkey,
+    /// Collateral locked by `rescue_in_er` while `backup_trader` was not delegated.
+    pub pending_rescue_collateral: u64,
+    pub pending_rescue_to: Pubkey,
+    pub bump: u8,
+    pub deltas: [MarketDelta; MAX_ER_MARKETS],
+}
+
+impl ErLedger {
+    fn delta_of(&self, market: Pubkey) -> MarketDelta {
+        self.deltas.iter().copied().find(|d| d.market == market).unwrap_or_default()
+    }
+    fn delta_mut(&mut self, market: Pubkey) -> Result<&mut MarketDelta> {
+        if let Some(i) = self.deltas.iter().position(|d| d.market == market) {
+            return Ok(&mut self.deltas[i]);
+        }
+        if let Some(i) = self.deltas.iter().position(|d| d.market == Pubkey::default() || (d.pool_delta == 0 && d.oi_long_delta == 0 && d.oi_short_delta == 0)) {
+            self.deltas[i] = MarketDelta { market, pool_delta: 0, oi_long_delta: 0, oi_short_delta: 0 };
+            return Ok(&mut self.deltas[i]);
+        }
+        Err(error!(PerpError::ErLedgerFull))
+    }
+    fn record_open(&mut self, market: Pubkey, fee: u64, is_long: bool, notional: u64) -> Result<()> {
+        let d = self.delta_mut(market)?;
+        d.pool_delta = d.pool_delta.checked_add(fee as i64).ok_or(PerpError::BadAmount)?;
+        if is_long {
+            d.oi_long_delta = d.oi_long_delta.checked_add(notional as i64).ok_or(PerpError::BadAmount)?;
+        } else {
+            d.oi_short_delta = d.oi_short_delta.checked_add(notional as i64).ok_or(PerpError::BadAmount)?;
+        }
+        Ok(())
+    }
+    fn record_close(&mut self, market: Pubkey, margin: u64, net_payout: u64, is_long: bool, entry_notional: u64) -> Result<()> {
+        let d = self.delta_mut(market)?;
+        let pool_change = (margin as i128 - net_payout as i128) as i64;
+        d.pool_delta = d.pool_delta.checked_add(pool_change).ok_or(PerpError::BadAmount)?;
+        if is_long {
+            d.oi_long_delta = d.oi_long_delta.checked_sub(entry_notional as i64).ok_or(PerpError::BadAmount)?;
+        } else {
+            d.oi_short_delta = d.oi_short_delta.checked_sub(entry_notional as i64).ok_or(PerpError::BadAmount)?;
+        }
+        Ok(())
+    }
+}
+
 // -------------------------------------------------------------------- accounts
 //
 // `OpenPosition` proves the market is real (PDA check) and stores it in the position. Every later
@@ -769,6 +1124,22 @@ pub struct Trade<'info> {
     pub instructions: AccountInfo<'info>,
 }
 
+/// Same accounts as `Trade` except `market` is read-only, so `add_margin` and `remove_margin`
+/// work identically on both L1 and MagicBlock ER without delegating `Market`.
+#[derive(Accounts)]
+pub struct MarginTrade<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    pub market: Box<Account<'info, Market>>,
+    #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(mut, has_one = owner, has_one = market)]
+    pub position: Box<Account<'info, Position>>,
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: verified in oracle::read
+    pub instructions: AccountInfo<'info>,
+}
+
 #[derive(Accounts)]
 pub struct Liquidate<'info> {
     pub liquidator: Signer<'info>,
@@ -900,6 +1271,156 @@ pub struct AgentTrade<'info> {
     pub instructions: AccountInfo<'info>,
 }
 
+/// Same accounts as `AgentTrade` except `market` is read-only (works on both L1 and ER).
+#[derive(Accounts)]
+pub struct AgentMarginTrade<'info> {
+    #[account(mut)]
+    pub delegate: Signer<'info>,
+    /// CHECK: position owner; authorized via agent_session
+    pub owner: AccountInfo<'info>,
+    #[account(seeds = [b"agent", owner.key().as_ref()], bump = agent_session.bump)]
+    pub agent_session: Box<Account<'info, AgentSession>>,
+    pub market: Box<Account<'info, Market>>,
+    #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(mut, has_one = owner, has_one = market)]
+    pub position: Box<Account<'info, Position>>,
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: verified in oracle::read
+    pub instructions: AccountInfo<'info>,
+}
+
+// -------------------------------------------------------------------- MagicBlock ER accounts
+
+#[derive(Accounts)]
+pub struct InitErLedger<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(init_if_needed, payer = owner, space = 8 + ErLedger::INIT_SPACE, seeds = [b"er_ledger", owner.key().as_ref()], bump)]
+    pub er_ledger: Box<Account<'info, ErLedger>>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(id: u64)]
+pub struct InitPositionSlot<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(init_if_needed, payer = owner, space = 8 + Position::INIT_SPACE, seeds = [b"position", owner.key().as_ref(), &id.to_le_bytes()], bump)]
+    pub position: Box<Account<'info, Position>>,
+    pub system_program: Program<'info, System>,
+}
+
+#[delegate]
+#[derive(Accounts)]
+pub struct DelegateAccount<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    /// CHECK: PDA seeds verified via invoke_signed in `delegate_account`
+    #[account(mut, del)]
+    pub pda: AccountInfo<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(id: u64)]
+pub struct ErOpenPosition<'info> {
+    #[account(mut)]
+    pub signer: Signer<'info>,
+    /// CHECK: position owner; must equal `signer` or be authorized via `agent_session`
+    pub owner: AccountInfo<'info>,
+    pub agent_session: Option<Box<Account<'info, AgentSession>>>,
+    /// Read-only on L1 so base-layer trades are never blocked.
+    #[account(seeds = [AUTHORITY, &market.index.to_le_bytes()], bump = market.bump)]
+    pub market: Box<Account<'info, Market>>,
+    #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(mut, seeds = [b"er_ledger", owner.key().as_ref()], bump = er_ledger.bump)]
+    pub er_ledger: Box<Account<'info, ErLedger>>,
+    #[account(
+        mut,
+        seeds = [b"position", owner.key().as_ref(), &id.to_le_bytes()],
+        bump,
+        constraint = position.size == 0 @ PerpError::SlotInUse,
+        constraint = position.owner == owner.key() || position.owner == Pubkey::default() @ PerpError::Unauthorized
+    )]
+    pub position: Box<Account<'info, Position>>,
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: verified in oracle::read
+    pub instructions: AccountInfo<'info>,
+}
+
+#[derive(Accounts)]
+pub struct ErTrade<'info> {
+    #[account(mut)]
+    pub signer: Signer<'info>,
+    /// CHECK: position owner; must equal `signer` or be authorized via `agent_session`
+    pub owner: AccountInfo<'info>,
+    pub agent_session: Option<Box<Account<'info, AgentSession>>>,
+    /// Read-only on L1 so base-layer trades are never blocked.
+    pub market: Box<Account<'info, Market>>,
+    #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(mut, seeds = [b"er_ledger", owner.key().as_ref()], bump = er_ledger.bump)]
+    pub er_ledger: Box<Account<'info, ErLedger>>,
+    #[account(mut, has_one = owner, has_one = market)]
+    pub position: Box<Account<'info, Position>>,
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: verified in oracle::read
+    pub instructions: AccountInfo<'info>,
+}
+
+#[commit]
+#[derive(Accounts)]
+pub struct CommitEr<'info> {
+    #[account(mut)]
+    pub caller: Signer<'info>,
+    pub agent_session: Option<Box<Account<'info, AgentSession>>>,
+    #[account(mut)]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(mut, seeds = [b"er_ledger", trader.wallet.as_ref()], bump = er_ledger.bump)]
+    pub er_ledger: Box<Account<'info, ErLedger>>,
+}
+
+#[commit]
+#[derive(Accounts)]
+pub struct UndelegatePosition<'info> {
+    #[account(mut)]
+    pub caller: Signer<'info>,
+    #[account(mut, constraint = position.owner == caller.key() @ PerpError::Unauthorized)]
+    pub position: Box<Account<'info, Position>>,
+}
+
+#[commit]
+#[derive(Accounts)]
+pub struct RescueInEr<'info> {
+    #[account(mut)]
+    pub caller: Signer<'info>,
+    #[account(
+        mut,
+        constraint = trader.has_backup() @ PerpError::NoBackup,
+        constraint = trader.controlled_by(caller.key()) @ PerpError::Unauthorized
+    )]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(mut, seeds = [b"er_ledger", trader.wallet.as_ref()], bump = er_ledger.bump)]
+    pub er_ledger: Box<Account<'info, ErLedger>>,
+}
+
+#[derive(Accounts)]
+pub struct ClaimErRescue<'info> {
+    #[account(mut, seeds = [b"er_ledger", er_ledger.owner.as_ref()], bump = er_ledger.bump)]
+    pub er_ledger: Box<Account<'info, ErLedger>>,
+    #[account(mut, seeds = [b"trader", backup_trader.wallet.as_ref()], bump = backup_trader.bump)]
+    pub backup_trader: Box<Account<'info, Trader>>,
+}
+
+#[derive(Accounts)]
+pub struct SettleErMarket<'info> {
+    #[account(mut, seeds = [b"er_ledger", er_ledger.owner.as_ref()], bump = er_ledger.bump)]
+    pub er_ledger: Box<Account<'info, ErLedger>>,
+    #[account(mut, seeds = [AUTHORITY, &market.index.to_le_bytes()], bump = market.bump)]
+    pub market: Box<Account<'info, Market>>,
+}
+
 #[error_code]
 pub enum PerpError {
     #[msg("This transaction has no valid signed price for this market")]
@@ -946,4 +1467,10 @@ pub enum PerpError {
     SessionExpired,
     #[msg("Over session key margin limit")]
     OverSessionLimit,
+    #[msg("ER position slot is already in use")]
+    SlotInUse,
+    #[msg("ER ledger market delta slots full; settle to L1 first")]
+    ErLedgerFull,
+    #[msg("No pending ER rescue collateral to claim")]
+    NothingToClaim,
 }

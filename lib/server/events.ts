@@ -1,7 +1,9 @@
 import "server-only";
 import { BorshInstructionCoder } from "@coral-xyz/anchor";
 import { Connection, PublicKey } from "@solana/web3.js";
+import bs58 from "bs58";
 import { getProgram, MARKETS, PROGRAM_ID, traderPda, type PerpProgram } from "../perp";
+import { ER_RPC_URL } from "../er";
 import { sql } from "./db";
 import { serverRpcUrl } from "./rpc";
 
@@ -20,7 +22,8 @@ export type ProgramEvent = {
 
 const idl = getProgram(new Connection("http://localhost")).idl; // camelCase names; never connects
 const coder = new BorshInstructionCoder(idl);
-const connect = () => getProgram(new Connection(serverRpcUrl(), "confirmed"));
+const connect = (source: "l1" | "er" = "l1") =>
+  getProgram(new Connection(source === "er" ? ER_RPC_URL : serverRpcUrl(), "confirmed"));
 
 /** Every instruction of our program in a successful transaction, including ones made through other programs. */
 export function decode(tx: RawTx): ProgramEvent[] {
@@ -44,13 +47,20 @@ const symbol = (e: ProgramEvent) => MARKETS.find((m) => m.address === e.accounts
 
 type Row = { recipient: string; kind: string; actor: string; payload: { key: string; sig: string; symbol: string | null } };
 
-async function toRows(e: ProgramEvent, program: PerpProgram): Promise<Row[]> {
+async function toRows(e: ProgramEvent, program: PerpProgram, fallbackProgram?: PerpProgram): Promise<Row[]> {
   const row = (recipient: string, kind: string, actor: string): Row => ({ recipient, kind, actor, payload: { key: e.key, sig: e.sig, symbol: symbol(e) } });
-  const trader = (address: string) => program.account.trader.fetch(new PublicKey(address));
+  const trader = async (address: string) => {
+    const k = new PublicKey(address);
+    try { return await program.account.trader.fetch(k); } catch {
+      if (fallbackProgram) return await fallbackProgram.account.trader.fetch(k);
+      throw new Error("trader not found");
+    }
+  };
   const a = e.accounts;
   switch (e.name) {
     case "openPosition":
     case "agentOpenPosition":
+    case "erOpenPosition":
       return [row(a.owner, "position_opened", a.owner)];
     case "liquidate":
       return [row(a.owner, "liquidated", a.liquidator)];
@@ -64,15 +74,23 @@ async function toRows(e: ProgramEvent, program: PerpProgram): Promise<Row[]> {
       const [victim, backup] = (await Promise.all([trader(a.trader), trader(a.backupTrader)])).map((t) => t.wallet.toBase58());
       return [row(victim, "rescued", backup), row(backup, "rescue_received", victim)];
     }
+    case "rescueInEr": {
+      const t = await trader(a.trader);
+      const victim = t.wallet.toBase58();
+      const backup = t.backup.toBase58();
+      return [row(victim, "rescued", backup), row(backup, "rescue_received", victim)];
+    }
     default:
       return [];
   }
 }
 
 /** Safe to run twice on the same transaction: a notification that already exists is not added again. */
-export async function notifyFromChain(tx: RawTx) {
-  const program = connect();
-  const rows = (await Promise.all(decode(tx).map((e) => toRows(e, program)))).flat();
+export async function notifyFromChain(tx: RawTx, opts?: { source?: "l1" | "er" }) {
+  const source = opts?.source ?? "l1";
+  const program = connect(source);
+  const fallback = source === "er" ? connect("l1") : undefined;
+  const rows = (await Promise.all(decode(tx).map((e) => toRows(e, program, fallback)))).flat();
   if (!rows.length) return 0;
   const added = await sql(
     `insert into notifications(recipient, kind, actor, payload)
@@ -80,6 +98,75 @@ export async function notifyFromChain(tx: RawTx) {
      where not exists (select 1 from notifications n where n.recipient = r->>'recipient' and n.kind = r->>'kind' and n.payload->>'key' = r->'payload'->>'key')
      returning id`, { rows });
   return added.length;
+}
+
+/** Fetches a single confirmed transaction from the MagicBlock ER RPC and records any notifications. */
+export async function notifyFromErSig(sig: string): Promise<number> {
+  const erConn = new Connection(ER_RPC_URL, "confirmed");
+  const tx = await erConn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+  if (!tx || !tx.meta || tx.meta.err) return 0;
+  const msg = tx.transaction.message;
+  const staticKeys = msg.getAccountKeys({ accountKeysFromLookups: tx.meta.loadedAddresses });
+  const accountKeys = staticKeys.staticAccountKeys.map((k) => k.toBase58());
+  const raw: RawTx = {
+    blockTime: tx.blockTime,
+    transaction: {
+      signatures: tx.transaction.signatures,
+      message: {
+        accountKeys,
+        instructions: msg.compiledInstructions.map((ix) => ({
+          programIdIndex: ix.programIdIndex,
+          accounts: ix.accountKeyIndexes,
+          data: typeof ix.data === "string" ? ix.data : bs58.encode(ix.data),
+        })),
+      },
+    },
+    meta: {
+      err: tx.meta.err,
+      loadedAddresses: tx.meta.loadedAddresses
+        ? {
+            writable: tx.meta.loadedAddresses.writable.map((k) => k.toBase58()),
+            readonly: tx.meta.loadedAddresses.readonly.map((k) => k.toBase58()),
+          }
+        : null,
+      innerInstructions: tx.meta.innerInstructions?.map((g) => ({
+        index: g.index,
+        instructions: g.instructions.map((ix) => ({
+          programIdIndex: ix.programIdIndex,
+          accounts: ix.accounts,
+          data: ix.data,
+        })),
+      })) ?? null,
+    },
+  };
+  return notifyFromChain(raw, { source: "er" });
+}
+
+let lastErSyncAt = 0;
+const seenErSigs = new Set<string>();
+
+/** Server-side ER poller: pulls recent confirmed ER signatures for our program and records notifications. */
+export async function syncRecentErNotifications(limit = 12, force = false): Promise<number> {
+  const nowMs = Date.now();
+  if (!force && nowMs - lastErSyncAt < 8_000) return 0;
+  lastErSyncAt = nowMs;
+  try {
+    const erConn = new Connection(ER_RPC_URL, "confirmed");
+    const sigs = await erConn.getSignaturesForAddress(PROGRAM_ID, { limit }, "confirmed");
+    let added = 0;
+    for (const s of sigs) {
+      if (s.err || seenErSigs.has(s.signature)) continue;
+      seenErSigs.add(s.signature);
+      if (seenErSigs.size > 500) {
+        const first = seenErSigs.values().next().value;
+        if (first) seenErSigs.delete(first);
+      }
+      added += await notifyFromErSig(s.signature).catch(() => 0);
+    }
+    return added;
+  } catch {
+    return 0;
+  }
 }
 
 // ------------------------------------------------------------- activity feed (profiles)
@@ -93,14 +180,17 @@ export function describe(e: ProgramEvent, wallet: string): Activity | null {
   const usd = () => `${(Number(e.args.amount) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 })} mUSDC`;
   switch (e.name) {
     case "openPosition":
-    case "agentOpenPosition": return item(`Opened a ${e.args.isLong ? "long" : "short"} of ${Number(e.args.size) / 1e9} ${s}`);
+    case "agentOpenPosition":
+    case "erOpenPosition": return item(`Opened a ${e.args.isLong ? "long" : "short"} of ${Number(e.args.size) / 1e9} ${s}`);
     case "closePosition":
-    case "agentClosePosition": return item(`Closed a ${s} position`);
+    case "agentClosePosition":
+    case "erClosePosition": return item(`Closed a ${s} position`);
     case "liquidate": return a.trader === own ? item(`${s} position was liquidated by`, a.liquidator) : item(`Liquidated a ${s} position of`, a.owner);
     case "proposeTransfer": return item(`Started a ${s} position transfer to`, String(e.args.newOwner)); // may still be declined
     case "cancelTransfer": return item("A position transfer was cancelled");
     case "acceptTransfer": return item(`Accepted a ${s} position`);
-    case "rescueToBackup": return item(a.trader === own ? "Moved funds to the backup wallet" : "Received funds as a backup wallet");
+    case "rescueToBackup":
+    case "rescueInEr": return item(a.trader === own ? "Moved funds to the backup wallet" : "Received funds as a backup wallet");
     case "deposit": return item(`Deposited ${usd()}`);
     case "withdraw": return item(`Withdrew ${usd()}`);
     default: return null;

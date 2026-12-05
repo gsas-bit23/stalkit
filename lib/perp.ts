@@ -22,6 +22,7 @@ export const MINT = pda("mint");
 export const VAULT = pda("vault");
 export const traderPda = (w: PublicKey) => pda("trader", w.toBytes());
 export const agentSessionPda = (w: PublicKey) => pda("agent", w.toBytes());
+export const erLedgerPda = (w: PublicKey) => pda("er_ledger", w.toBytes());
 export const positionPda = (w: PublicKey, id: BN) => pda("position", w.toBytes(), id.toArrayLike(Buffer, "le", 8));
 export const tokenAccount = (w: PublicKey) => getAssociatedTokenAddressSync(MINT, w, true);
 
@@ -139,6 +140,40 @@ export function instructions(p: PerpProgram) {
       m.rescueToBackup(withCollateral)
         .accountsPartial({ ...guarded(caller, wallet), backupTrader: traderPda(backup) })
         .remainingAccounts(positions.map(meta)).instruction(),
+
+    // ---- MagicBlock Ephemeral Rollups
+    initErLedger: (owner: PublicKey) =>
+      m.initErLedger().accountsPartial({ owner, erLedger: erLedgerPda(owner) }).instruction(),
+    initPositionSlot: (owner: PublicKey, id: BN) =>
+      m.initPositionSlot(id).accountsPartial({ owner, position: positionPda(owner, id) }).instruction(),
+    /** kind: 0 = Trader, 1 = ErLedger, 2 = Position(id) */
+    delegateAccount: (owner: PublicKey, kind: 0 | 1 | 2, pdaKey: PublicKey, validator: PublicKey | null, id: BN = new BN(0)) =>
+      m.delegateAccount(kind, id, validator).accountsPartial({ owner, pda: pdaKey }).instruction(),
+    erOpen: (signer: PublicKey, owner: PublicKey, market: Market, a: { id: BN; long: boolean; size: BN; margin: BN; limit?: BN }, useAgent = false) =>
+      m.erOpenPosition(a.id, a.long, a.size, a.margin, a.limit ?? new BN(0)).accountsPartial({
+        signer, owner, agentSession: useAgent ? agentSessionPda(owner) : null,
+        erLedger: erLedgerPda(owner), ...trade(owner, { address: positionPda(owner, a.id).toBase58(), market: market.address }),
+      }).instruction(),
+    erClose: (signer: PublicKey, owner: PublicKey, position: PositionRef, useAgent = false) =>
+      m.erClosePosition().accountsPartial({
+        signer, owner, agentSession: useAgent ? agentSessionPda(owner) : null,
+        erLedger: erLedgerPda(owner), ...trade(owner, position),
+      }).instruction(),
+    commitEr: (caller: PublicKey, wallet: PublicKey, positions: PositionRef[], undelegate: boolean, useAgent = false) =>
+      m.commitEr(undelegate).accountsPartial({
+        caller, agentSession: useAgent ? agentSessionPda(wallet) : null,
+        trader: traderPda(wallet), erLedger: erLedgerPda(wallet),
+      }).remainingAccounts(positions.map(meta)).instruction(),
+    undelegatePosition: (caller: PublicKey, position: PositionRef) =>
+      m.undelegatePosition().accountsPartial({ caller, position: new PublicKey(position.address) }).instruction(),
+    rescueInEr: (caller: PublicKey, wallet: PublicKey, positions: PositionRef[], withCollateral: boolean) =>
+      m.rescueInEr(withCollateral).accountsPartial({
+        ...guarded(caller, wallet), erLedger: erLedgerPda(wallet),
+      }).remainingAccounts(positions.map(meta)).instruction(),
+    claimErRescue: (victim: PublicKey, backup: PublicKey) =>
+      m.claimErRescue().accountsPartial({ erLedger: erLedgerPda(victim), backupTrader: traderPda(backup) }).instruction(),
+    settleErMarket: (owner: PublicKey, market: string) =>
+      m.settleErMarket().accountsPartial({ erLedger: erLedgerPda(owner), market: new PublicKey(market) }).instruction(),
   };
 }
 
@@ -153,6 +188,13 @@ export type Trader = {
 export type AgentSession = {
   owner: string; delegate: string; expiresAt: number; maxMargin: number;
 };
+export type ErLedgerDelta = {
+  market: string; poolDelta: number; oiLongDelta: number; oiShortDelta: number;
+};
+export type ErLedger = {
+  owner: string; pendingRescueCollateral: number; pendingRescueTo: string | null;
+  deltas: ErLedgerDelta[];
+};
 export type Position = {
   address: string; market: string; owner: string; pendingOwner: string | null; transferReadyAt: number;
   long: boolean; size: number; entry: number; margin: number; openedAt: number;
@@ -161,6 +203,7 @@ export type Position = {
 type RawTrader = Awaited<ReturnType<PerpProgram["account"]["trader"]["fetch"]>>;
 type RawPosition = Awaited<ReturnType<PerpProgram["account"]["position"]["fetch"]>>;
 type RawAgentSession = Awaited<ReturnType<PerpProgram["account"]["agentSession"]["fetch"]>>;
+type RawErLedger = Awaited<ReturnType<PerpProgram["account"]["erLedger"]["fetch"]>>;
 
 const toTrader = (t: RawTrader): Trader => ({
   wallet: t.wallet.toBase58(), backup: orNull(t.backup), pendingBackup: orNull(t.pendingBackup), backupReadyAt: t.backupReadyAt.toNumber(),
@@ -169,6 +212,14 @@ const toTrader = (t: RawTrader): Trader => ({
 });
 const toAgentSession = (s: RawAgentSession): AgentSession => ({
   owner: s.owner.toBase58(), delegate: s.delegate.toBase58(), expiresAt: s.expiresAt.toNumber(), maxMargin: s.maxMargin.toNumber() / 1e6,
+});
+const toErLedger = (l: RawErLedger): ErLedger => ({
+  owner: l.owner.toBase58(),
+  pendingRescueCollateral: l.pendingRescueCollateral.toNumber() / 1e6,
+  pendingRescueTo: orNull(l.pendingRescueTo),
+  deltas: l.deltas
+    .filter((d) => !d.market.equals(PublicKey.default) && (d.poolDelta.gtn(0) || d.poolDelta.ltn(0) || d.oiLongDelta.gtn(0) || d.oiLongDelta.ltn(0) || d.oiShortDelta.gtn(0) || d.oiShortDelta.ltn(0)))
+    .map((d) => ({ market: d.market.toBase58(), poolDelta: d.poolDelta.toNumber() / 1e6, oiLongDelta: d.oiLongDelta.toNumber() / 1e6, oiShortDelta: d.oiShortDelta.toNumber() / 1e6 })),
 });
 const toPosition = (address: PublicKey, p: RawPosition): Position => ({
   address: address.toBase58(), market: p.market.toBase58(), owner: p.owner.toBase58(), pendingOwner: orNull(p.pendingOwner), transferReadyAt: p.transferReadyAt.toNumber(),
@@ -182,6 +233,10 @@ export async function fetchTrader(p: PerpProgram, wallet: PublicKey): Promise<Tr
 export async function fetchAgentSession(p: PerpProgram, wallet: PublicKey): Promise<AgentSession | null> {
   const s = await p.account.agentSession.fetchNullable(agentSessionPda(wallet));
   return s && toAgentSession(s);
+}
+export async function fetchErLedger(p: PerpProgram, wallet: PublicKey): Promise<ErLedger | null> {
+  const l = await p.account.erLedger.fetchNullable(erLedgerPda(wallet));
+  return l && toErLedger(l);
 }
 /** Traders that registered `backup` as their backup wallet. */
 export async function fetchProtected(p: PerpProgram, backup: PublicKey): Promise<Trader[]> {

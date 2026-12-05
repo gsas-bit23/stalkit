@@ -1,20 +1,23 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { BN } from "@coral-xyz/anchor";
 import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import bs58 from "bs58";
 import { clearAgentKey, createAgentKey, loadAgentKey } from "@/lib/agent";
 import { buildMessage, type Action } from "@/lib/auth-message";
+import { confirmErFast, DELEGATION_PROGRAM_ID, ER_SLOT_IDS, ER_VALIDATOR, getErConnection, waitForOwner } from "@/lib/er";
 import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
 import { ageOf, DEFAULT_MAX_AGE, fetchSigned, freshPrice, localTime, pickFreshCached, priceInstruction, type SignedPrice } from "@/lib/oracle";
-import type { AgentSession, Market, Position, Prices, Trader } from "@/lib/perp";
+import type { AgentSession, ErLedger, Market, Position, Prices, Trader } from "@/lib/perp";
 
-export type Protected = Trader & { positions: Position[] };
+export type Protected = Trader & { positions: Position[]; erDelegated?: boolean; erSlotAddresses?: string[]; pendingErRescue?: number };
 export type PendingPosition = Position & { status: "pending" | "confirmed" | "failed"; error?: string };
 export type SendOpts = { optimistic?: Position; closing?: string };
 type Chain = {
   trader: Trader | null; agentSession: AgentSession | null; agentSol: number;
+  erDelegated: boolean; erLedger: ErLedger | null; erFreeSlots: number[]; erSlotAddresses: string[];
   balance: number; positions: Position[]; incoming: Position[]; guarded: Protected[];
   transferDelay: number; backupDelay: number; maxPriceAge: number; deployed: boolean;
 };
@@ -22,9 +25,14 @@ export type Notification = { id: number; kind: string; actor: string; payload: {
 export type Thread = { peer: string; body: string; sender: string; created_at: string };
 export type Profile = { wallet: string; display_name: string | null; bio: string | null; visibility: string };
 type Inbox = { notifications: Notification[]; threads: Thread[]; me: Profile | null };
-type Toast = { text: string; kind: "ok" | "error" | "busy"; sig?: string };
+type Toast = { text: string; kind: "ok" | "error" | "busy"; sig?: string; er?: boolean };
 
-const empty: Chain = { trader: null, agentSession: null, agentSol: 0, balance: 0, positions: [], incoming: [], guarded: [], transferDelay: 600, backupDelay: 600, maxPriceAge: DEFAULT_MAX_AGE, deployed: true };
+const empty: Chain = {
+  trader: null, agentSession: null, agentSol: 0,
+  erDelegated: false, erLedger: null, erFreeSlots: [], erSlotAddresses: [],
+  balance: 0, positions: [], incoming: [], guarded: [],
+  transferDelay: 600, backupDelay: 600, maxPriceAge: DEFAULT_MAX_AGE, deployed: true,
+};
 const AGENT_FUND_SOL = 0.02;
 const AGENT_MIN_SOL = 0.01;
 
@@ -33,6 +41,8 @@ function useAppState() {
   const { publicKey, signTransaction, signMessage } = useWallet();
   const me = publicKey?.toBase58() ?? null;
   const program = useMemo(() => perp.getProgram(connection), [connection]);
+  const erConn = useMemo(() => getErConnection(), []);
+  const erProgram = useMemo(() => perp.getProgram(erConn), [erConn]);
   const ix = useMemo(() => perp.instructions(program), [program]);
 
   const [market, setMarket] = useState<Market>(perp.MARKETS[0]);
@@ -40,6 +50,8 @@ function useAppState() {
   const [pendingPositions, setPendingPositions] = useState<PendingPosition[]>([]);
   const [closingIds, setClosingIds] = useState<Set<string>>(() => new Set());
   const [chain, setChain] = useState<Chain>(empty);
+  const [fastMode, setFastMode] = useState(true);
+  const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
   const [agentKey, setAgentKey] = useState<Keypair | null>(null);
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [session, setSession] = useState<string | null>(null);
@@ -48,6 +60,7 @@ function useAppState() {
   current.current = me;
   const signedPricesRef = useRef<Map<string, SignedPrice>>(new Map());
   const blockhashRef = useRef<{ blockhash: string; lastValidBlockHeight: number; at: number } | null>(null);
+  const erBlockhashRef = useRef<{ blockhash: string; lastValidBlockHeight: number; at: number } | null>(null);
 
   // ---- prefetch signed prices every 2s so pressing Trade needs no extra price round trip
   useEffect(() => {
@@ -80,11 +93,22 @@ function useAppState() {
     return blockhashRef.current;
   }, [connection]);
 
+  const fetchErBlockhash = useCallback(async (force = false) => {
+    if (!force && erBlockhashRef.current && Date.now() - erBlockhashRef.current.at < 15_000) return erBlockhashRef.current;
+    const latest = await erConn.getLatestBlockhash("confirmed");
+    erBlockhashRef.current = { ...latest, at: Date.now() };
+    return erBlockhashRef.current;
+  }, [erConn]);
+
   useEffect(() => {
     fetchBlockhash(true).catch(() => {});
-    const t = setInterval(() => { fetchBlockhash(true).catch(() => {}); }, 15_000);
+    fetchErBlockhash(true).catch(() => {});
+    const t = setInterval(() => {
+      fetchBlockhash(true).catch(() => {});
+      fetchErBlockhash(true).catch(() => {});
+    }, 15_000);
     return () => clearInterval(t);
-  }, [fetchBlockhash]);
+  }, [fetchBlockhash, fetchErBlockhash]);
 
   const refresh = useCallback(async () => {
     try {
@@ -92,22 +116,89 @@ function useAppState() {
       const delays = { transferDelay: protocol?.transferDelay.toNumber() ?? 600, backupDelay: protocol?.backupDelay.toNumber() ?? 600, maxPriceAge: oracle?.maxPriceAge.toNumber() ?? DEFAULT_MAX_AGE, deployed: !!protocol };
       if (!me || !protocol) return setChain({ ...empty, ...delays });
       const key = new PublicKey(me);
-      const [trader, agentSession, positions, incoming, traders, balance] = await Promise.all([
-        perp.fetchTrader(program, key), perp.fetchAgentSession(program, key),
-        perp.fetchPositions(program, { owner: key }), perp.fetchPositions(program, { incomingTo: key }),
-        perp.fetchProtected(program, key), connection.getTokenAccountBalance(perp.tokenAccount(key)).then((b) => b.value.uiAmount ?? 0, () => 0),
+      const tPda = perp.traderPda(key);
+      const slotKeys = ER_SLOT_IDS.map((id) => perp.positionPda(key, new BN(id)));
+      const [traderInfo, slotInfos, agentSession, l1Positions, l1Incoming, traders, balance] = await Promise.all([
+        connection.getAccountInfo(tPda, "confirmed").catch(() => null),
+        connection.getMultipleAccountsInfo(slotKeys, "confirmed").catch(() => slotKeys.map(() => null)),
+        perp.fetchAgentSession(program, key),
+        perp.fetchPositions(program, { owner: key }),
+        perp.fetchPositions(program, { incomingTo: key }),
+        perp.fetchProtected(program, key),
+        connection.getTokenAccountBalance(perp.tokenAccount(key)).then((b) => b.value.uiAmount ?? 0, () => 0),
       ]);
+      const erDelegated = !!traderInfo && traderInfo.owner.equals(DELEGATION_PROGRAM_ID);
+      const erSlotAddresses = slotKeys.filter((_, i) => slotInfos[i]?.owner.equals(DELEGATION_PROGRAM_ID)).map((k) => k.toBase58());
+      const readProg = erDelegated ? erProgram : program;
+      const [trader, erLedger, erPositions, erIncoming] = await Promise.all([
+        perp.fetchTrader(readProg, key).catch(() => perp.fetchTrader(program, key)),
+        perp.fetchErLedger(readProg, key).catch(() => perp.fetchErLedger(program, key)),
+        erDelegated ? perp.fetchPositions(erProgram, { owner: key }).catch(() => []) : Promise.resolve([]),
+        perp.fetchPositions(erProgram, { incomingTo: key }).catch(() => []),
+      ]);
+      // Determine which delegated ER slots are empty and owned by `me`
+      const erFreeSlots: number[] = [];
+      if (erDelegated && erSlotAddresses.length > 0) {
+        const erSlotInfos = await erConn.getMultipleAccountsInfo(slotKeys, "confirmed").catch(() => slotKeys.map(() => null));
+        for (let i = 0; i < ER_SLOT_IDS.length; i++) {
+          if (!slotInfos[i]?.owner.equals(DELEGATION_PROGRAM_ID)) continue;
+          const info = erSlotInfos[i];
+          if (!info) continue;
+          try {
+            const dec = erProgram.coder.accounts.decode("position", info.data);
+            if (dec.size.eqn(0) && (dec.owner.equals(key) || dec.owner.equals(PublicKey.default))) {
+              erFreeSlots.push(ER_SLOT_IDS[i]);
+            }
+          } catch { /* ignore */ }
+        }
+      }
+      // Merge L1 + ER positions (ER overrides L1 for delegated addresses)
+      const posMap = new Map<string, Position>();
+      for (const p of l1Positions) posMap.set(p.address, p);
+      for (const p of erPositions) posMap.set(p.address, p);
+      const positions = [...posMap.values()].sort((a, b) => b.openedAt - a.openedAt);
+
+      const incMap = new Map<string, Position>();
+      for (const p of l1Incoming) incMap.set(p.address, p);
+      for (const p of erIncoming) incMap.set(p.address, p);
+      const incoming = [...incMap.values()].sort((a, b) => b.openedAt - a.openedAt);
+
       const [guarded, agentSol] = await Promise.all([
-        Promise.all(traders.map(async (t) => ({ ...t, positions: await perp.fetchPositions(program, { owner: new PublicKey(t.wallet) }) }))),
+        Promise.all(traders.map(async (t) => {
+          const w = new PublicKey(t.wallet);
+          const gSlotKeys = ER_SLOT_IDS.map((id) => perp.positionPda(w, new BN(id)));
+          const [gInfo, gSlotInfos, gLedgerL1] = await Promise.all([
+            connection.getAccountInfo(perp.traderPda(w), "confirmed").catch(() => null),
+            connection.getMultipleAccountsInfo(gSlotKeys, "confirmed").catch(() => gSlotKeys.map(() => null)),
+            perp.fetchErLedger(program, w).catch(() => null),
+          ]);
+          const gDel = !!gInfo && gInfo.owner.equals(DELEGATION_PROGRAM_ID);
+          const gSlotAddrs = gSlotKeys.filter((_, i) => gSlotInfos[i]?.owner.equals(DELEGATION_PROGRAM_ID)).map((k) => k.toBase58());
+          const [gTrader, gPosL1, gPosEr] = await Promise.all([
+            gDel ? perp.fetchTrader(erProgram, w).catch(() => t) : Promise.resolve(t),
+            perp.fetchPositions(program, { owner: w }),
+            gDel ? perp.fetchPositions(erProgram, { owner: w }).catch(() => []) : Promise.resolve([]),
+          ]);
+          const gPosMap = new Map<string, Position>();
+          for (const p of gPosL1) gPosMap.set(p.address, p);
+          for (const p of gPosEr) gPosMap.set(p.address, p);
+          return {
+            ...(gTrader ?? t),
+            positions: [...gPosMap.values()],
+            erDelegated: gDel,
+            erSlotAddresses: gSlotAddrs,
+            pendingErRescue: gLedgerL1?.pendingRescueCollateral ?? 0,
+          };
+        })),
         agentSession ? connection.getBalance(new PublicKey(agentSession.delegate)).then((l) => l / LAMPORTS_PER_SOL, () => 0) : Promise.resolve(0),
       ]);
       if (current.current === me) {
-        setChain({ trader, agentSession, agentSol, balance, positions, incoming, guarded, ...delays });
+        setChain({ trader, agentSession, agentSol, erDelegated, erLedger, erFreeSlots, erSlotAddresses, balance, positions, incoming, guarded, ...delays });
         const onChain = new Set(positions.map((p) => p.address));
         setPendingPositions((prev) => prev.filter((p) => !(p.status === "confirmed" && onChain.has(p.address))));
       }
     } catch { /* devnet RPC hiccup: keep the last good state */ }
-  }, [program, connection, me]);
+  }, [program, erProgram, erConn, connection, me]);
 
   useEffect(() => {
     setChain(empty);
@@ -179,8 +270,10 @@ function useAppState() {
         if (tries === 3) throw new Error("The price expired before the wallet signed. Please try again.");
         setToast({ text: "The price expired while you were signing. Please sign again with the new one.", kind: "busy" });
       }
+      const t0 = performance.now();
       const sig = await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 3 });
       await confirmFast(sig, lastValidBlockHeight, raw);
+      setLastLatencyMs(Math.round(performance.now() - t0));
       if (opt) setPendingPositions((prev) => prev.map((p) => (p.address === opt.address ? { ...p, status: "confirmed" } : p)));
       setToast({ text: `${label}: done`, kind: "ok", sig });
       void refresh().finally(() => {
@@ -215,6 +308,154 @@ function useAppState() {
     if (!agentKey) return false;
     return sendWith(label, agentKey.publicKey, async (tx) => { tx.sign(agentKey); return tx; }, ixs, priced, opts);
   }, [agentKey, sendWith]);
+
+  /** Shared ER fast-send pipeline: sends directly to MagicBlock Asia ER (0 base fee, ~10ms blocks), confirms via ER WS, and notifies server. */
+  const sendErWith = useCallback(async (
+    label: string,
+    feePayer: PublicKey,
+    signTx: (tx: Transaction) => Promise<Transaction>,
+    ixs: (Promise<TransactionInstruction> | TransactionInstruction)[],
+    priced: string[] = [],
+    opts?: SendOpts,
+  ) => {
+    const t0 = performance.now();
+    setToast({ text: `${label} (ER)…`, kind: "busy" });
+    const opt = opts?.optimistic;
+    if (opt) setPendingPositions((prev) => [{ ...opt, status: "pending" }, ...prev.filter((p) => p.address !== opt.address)]);
+    if (opts?.closing) setClosingIds((prev) => new Set(prev).add(opts.closing!));
+    try {
+      const all = await Promise.all(ixs);
+      let raw: Buffer;
+      for (let tries = 1; ; tries++) {
+        const onWait = () => setToast({ text: `${label}: waiting for the next Pyth price…`, kind: "busy" });
+        const resolvePrice = (marketAddr: string) => {
+          if (tries === 1) {
+            const cached = pickFreshCached(signedPricesRef.current.get(marketAddr), chain.maxPriceAge, 10);
+            if (cached) return Promise.resolve(cached);
+          }
+          return freshPrice(perp.marketOf({ market: marketAddr }).symbol, { maxAge: chain.maxPriceAge, onWait });
+        };
+        const [signed, latest] = await Promise.all([Promise.all(priced.map(resolvePrice)), fetchErBlockhash(tries > 1)]);
+        raw = (await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...signed.map(priceInstruction), ...all))).serialize();
+        if (!signed.some((p) => ageOf(p) > chain.maxPriceAge - 3)) break;
+        if (tries === 3) throw new Error("The price expired before the wallet signed. Please try again.");
+      }
+      const sig = await erConn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 2 });
+      await confirmErFast(erConn, sig);
+      const ms = Math.round(performance.now() - t0);
+      setLastLatencyMs(ms);
+      if (opt) setPendingPositions((prev) => prev.map((p) => (p.address === opt.address ? { ...p, status: "confirmed" } : p)));
+      setToast({ text: `${label}: done (${ms} ms ER)`, kind: "ok", sig, er: true });
+      // Fire-and-forget server-side ER notification ingestion (no secrets in browser)
+      void fetch("/api/er/notify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig }) }).catch(() => {});
+      void refresh().finally(() => {
+        if (opt) setPendingPositions((prev) => prev.filter((p) => p.address !== opt.address));
+        if (opts?.closing) setClosingIds((prev) => { const next = new Set(prev); next.delete(opts.closing!); return next; });
+      });
+      return true;
+    } catch (e) {
+      const msg = explain(e);
+      setToast({ text: msg, kind: "error" });
+      if (opt) {
+        if (msg === "Cancelled in wallet") {
+          setPendingPositions((prev) => prev.filter((p) => p.address !== opt.address));
+        } else {
+          setPendingPositions((prev) => prev.map((p) => (p.address === opt.address ? { ...p, status: "failed", error: msg } : p)));
+          setTimeout(() => setPendingPositions((prev) => prev.filter((p) => !(p.address === opt.address && p.status === "failed"))), 7000);
+        }
+      }
+      if (opts?.closing) setClosingIds((prev) => { const next = new Set(prev); next.delete(opts.closing!); return next; });
+      return false;
+    }
+  }, [erConn, refresh, chain.maxPriceAge, fetchErBlockhash]);
+
+  const sendEr = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = [], opts?: SendOpts) => {
+    if (!publicKey || !signTransaction) return false;
+    return sendErWith(label, publicKey, signTransaction, ixs, priced, opts);
+  }, [publicKey, signTransaction, sendErWith]);
+
+  const sendErAsAgent = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = [], opts?: SendOpts) => {
+    if (!agentKey) return false;
+    return sendErWith(label, agentKey.publicKey, async (tx) => { tx.sign(agentKey); return tx; }, ixs, priced, opts);
+  }, [agentKey, sendErWith]);
+
+  /** Initializes per-user ER ledger + reusable position slots on L1 and delegates them to MagicBlock Asia ER. */
+  const startErSession = useCallback(async () => {
+    if (!publicKey) return false;
+    const tPda = perp.traderPda(publicKey);
+    const lPda = perp.erLedgerPda(publicKey);
+    const slotKeys = ER_SLOT_IDS.map((id) => perp.positionPda(publicKey, new BN(id)));
+    const infos = await connection.getMultipleAccountsInfo([tPda, lPda, ...slotKeys], "confirmed");
+    const initIxs: Promise<TransactionInstruction>[] = [];
+    if (!infos[0]) initIxs.push(ix.initTrader(publicKey, publicKey));
+    if (!infos[1]) initIxs.push(ix.initErLedger(publicKey));
+    for (let i = 0; i < ER_SLOT_IDS.length; i++) {
+      if (!infos[2 + i]) initIxs.push(ix.initPositionSlot(publicKey, new BN(ER_SLOT_IDS[i])));
+    }
+    if (initIxs.length > 0) {
+      const ok = await send("Prepare Fast Mode slots", initIxs);
+      if (!ok) return false;
+    }
+    // Delegate Trader + ErLedger + 6 slots in batches of 3 to stay comfortably within L1 tx size limits
+    const delIxs: Promise<TransactionInstruction>[] = [];
+    if (!infos[0]?.owner.equals(DELEGATION_PROGRAM_ID)) delIxs.push(ix.delegateAccount(publicKey, 0, tPda, ER_VALIDATOR));
+    if (!infos[1]?.owner.equals(DELEGATION_PROGRAM_ID)) delIxs.push(ix.delegateAccount(publicKey, 1, lPda, ER_VALIDATOR));
+    for (let i = 0; i < ER_SLOT_IDS.length; i++) {
+      if (!infos[2 + i]?.owner.equals(DELEGATION_PROGRAM_ID)) {
+        delIxs.push(ix.delegateAccount(publicKey, 2, slotKeys[i], ER_VALIDATOR, new BN(ER_SLOT_IDS[i])));
+      }
+    }
+    for (let i = 0; i < delIxs.length; i += 3) {
+      const ok = await send("Enable Fast Mode (ER)", delIxs.slice(i, i + 3));
+      if (!ok) return false;
+    }
+    await waitForOwner(connection, tPda, DELEGATION_PROGRAM_ID, 20_000);
+    setFastMode(true);
+    await refresh();
+    return true;
+  }, [publicKey, connection, ix, send, refresh]);
+
+  /** Commits ER state to L1, optionally undelegating and settling market deltas back into L1 Markets. */
+  const commitErSession = useCallback(async (undelegate: boolean) => {
+    if (!publicKey) return false;
+    const refs = chain.erSlotAddresses.map((address) => ({ address, market: "" }));
+    const ok = await sendEr(undelegate ? "Settle & exit Fast Mode" : "Commit ER state to L1", [
+      ix.commitEr(publicKey, publicKey, refs, undelegate, false),
+    ]);
+    if (!ok) return false;
+    if (undelegate) {
+      setToast({ text: "Waiting for L1 settlement…", kind: "busy" });
+      await waitForOwner(connection, perp.traderPda(publicKey), perp.PROGRAM_ID, 30_000);
+      const ledger = await perp.fetchErLedger(program, publicKey).catch(() => null);
+      if (ledger && ledger.deltas.length > 0) {
+        await send("Settle ER market deltas", ledger.deltas.map((d) => ix.settleErMarket(publicKey, d.market)));
+      } else {
+        setToast({ text: "Settled to Solana L1: done", kind: "ok" });
+      }
+      await refresh();
+    }
+    return true;
+  }, [publicKey, chain.erSlotAddresses, sendEr, ix, connection, program, send, refresh]);
+
+  /** Mid-session backup rescue in ER: reassigns positions & locks collateral in ER, undelegates, then claims on L1. */
+  const rescueInErFlow = useCallback(async (wallet: PublicKey, backup: PublicKey, slotAddresses: string[]) => {
+    if (!publicKey) return false;
+    const refs = slotAddresses.map((address) => ({ address, market: "" }));
+    const ok = await sendEr("Emergency rescue (ER)", [ix.rescueInEr(publicKey, wallet, refs, true)]);
+    if (!ok) return false;
+    setToast({ text: "Waiting for L1 undelegation to claim collateral…", kind: "busy" });
+    await waitForOwner(connection, perp.erLedgerPda(wallet), perp.PROGRAM_ID, 30_000);
+    const l1Ledger = await perp.fetchErLedger(program, wallet).catch(() => null);
+    if (l1Ledger && l1Ledger.pendingRescueCollateral > 0) {
+      const backupExists = !!(await connection.getAccountInfo(perp.traderPda(backup), "confirmed"));
+      await send("Claim rescued collateral on L1", [
+        ...(backupExists ? [] : [ix.initTrader(publicKey, backup)]),
+        ix.claimErRescue(wallet, backup),
+      ]);
+    }
+    await refresh();
+    return true;
+  }, [publicKey, sendEr, ix, connection, program, send, refresh]);
 
   /** One main-wallet approval: registers the browser's delegate key on-chain and tops up a tiny gas balance if needed. */
   const approveSession = useCallback(async (durationSecs: number, maxMarginUsd = 0) => {
@@ -305,6 +546,7 @@ function useAppState() {
 
   return {
     me, publicKey, market, setMarket, prices, pendingPositions, closingIds, ...chain,
+    fastMode, setFastMode, lastLatencyMs, startErSession, commitErSession, rescueInErFlow, sendEr, sendErAsAgent,
     agentKey, agentReady, approveSession, revokeSession, sendAsAgent,
     ix, send, refresh, act, get, session, signIn, inbox, refreshInbox, toast, setToast,
   };
