@@ -17,13 +17,13 @@ export function Shell({ children }: { children: ReactNode }) {
   const unread = inbox?.notifications.filter((n) => !n.read).length ?? 0;
   const threats = guarded.filter(underThreat);
   const nav: [string, string, number?][] = [
-    ["/", "Trade", incoming.length], ["/people", "People"], ["/messages", "Messages"], ["/notifications", "Notifications", unread], ["/security", "Security", threats.length], ["/private", "Private"], ["/profile", "Profile"],
+    ["/trade", "Trade", incoming.length], ["/people", "People"], ["/messages", "Messages"], ["/notifications", "Notifications", unread], ["/security", "Security", threats.length], ["/private", "Private"], ["/profile", "Profile"],
   ];
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b border-line">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3">
-          <Link href="/" className="text-lg font-semibold tracking-tight">{APP_NAME}</Link>
+          <Link href="/trade" className="text-lg font-semibold tracking-tight">{APP_NAME}</Link>
           <span className="flex items-center gap-1.5">
             <Net on="devnet" /><Net on="mainnet" />
             {erDelegated && fastMode ? (
@@ -38,7 +38,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </span>
           <nav className="order-last flex w-full gap-5 overflow-x-auto text-sm lg:order-none lg:w-auto">
             {nav.map(([href, label, n]) => (
-              <Link key={href} href={href} className={`whitespace-nowrap py-1 ${(href === "/" ? path === "/" : path.startsWith(href)) ? "text-ink" : "text-dim hover:text-ink"}`}>
+              <Link key={href} href={href} className={`whitespace-nowrap py-1 ${path.startsWith(href) ? "text-ink" : "text-dim hover:text-ink"}`}>
                 {label}{!!n && <span className="ml-1.5 rounded-full bg-accent px-1.5 text-xs font-semibold text-bg">{n}</span>}
               </Link>
             ))}

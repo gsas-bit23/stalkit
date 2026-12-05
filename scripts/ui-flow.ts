@@ -20,7 +20,7 @@ async function open(who: keyof typeof keys) {
   await ctx.addInitScript(([w, k]: [string, string]) => localStorage.setItem(`burner:${w}`, k), [who, JSON.stringify([...keys[who].secretKey])]);
   const page = await ctx.newPage();
   page.on("pageerror", (e: Error) => errors.push(`${who}: ${e.message}`));
-  await page.goto(`${APP}/?burner=${who}`);
+  await page.goto(`${APP}/trade?burner=${who}`);
   await page.getByText(keys[who].publicKey.toBase58().slice(0, 4)).first().waitFor({ timeout: 30_000 });
   const click = (name: string | RegExp) => page.getByRole("button", { name }).first().click({ timeout: 30_000 });
   return {
