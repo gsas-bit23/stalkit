@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
+import { useConnection } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
+import { isDelegated } from "@/lib/er";
 import { liquidationPrice, marketOf, pnl, usd, type Position } from "@/lib/perp";
 import { useApp, type PendingPosition } from "./app-state";
 import { Button, Card, Countdown, Empty, Field, Modal, money, price$, amount, short, useNow, Wallet } from "./ui";
@@ -28,18 +30,29 @@ export function PositionTable({ positions, actions }: { positions: DisplayPositi
 }
 
 export function Positions() {
-  const { me, publicKey, market, positions, pendingPositions, closingIds, agentSession, agentKey, agentReady, ix, send, sendAsAgent } = useApp();
+  const { me, publicKey, market, positions, pendingPositions, closingIds, erSlotAddresses, agentSession, agentKey, agentReady, ix, send, sendAsAgent, sendEr, sendErAsAgent } = useApp();
   const now = useNow();
   const [all, setAll] = useState(false);
+  const erSet = new Set(erSlotAddresses);
   const onChain = new Set(positions.map((p) => p.address));
   const merged: DisplayPosition[] = [...pendingPositions.filter((p) => !onChain.has(p.address)), ...positions];
   const here = merged.filter((p) => p.market === market.address), shown = all ? merged : here;
   const [sending, setSending] = useState<Position | null>(null);
   const [editing, setEditing] = useState<Position | null>(null);
   const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
-  const closePos = (p: Position) => sessionLive
-    ? sendAsAgent("Close position", [ix.agentClose(agentKey!.publicKey, publicKey!, p)], [p.market], { closing: p.address })
-    : send("Close position", [ix.close(publicKey!, p)], [p.market], { closing: p.address });
+  const closePos = (p: Position) => {
+    if (erSet.has(p.address)) {
+      return sessionLive
+        ? sendErAsAgent("Close position", [ix.erClose(agentKey!.publicKey, publicKey!, p, true)], [p.market], { closing: p.address })
+        : sendEr("Close position", [ix.erClose(publicKey!, publicKey!, p, false)], [p.market], { closing: p.address });
+    }
+    return sessionLive
+      ? sendAsAgent("Close position", [ix.agentClose(agentKey!.publicKey, publicKey!, p)], [p.market], { closing: p.address })
+      : send("Close position", [ix.close(publicKey!, p)], [p.market], { closing: p.address });
+  };
+  const cancelXfer = (p: Position) => erSet.has(p.address)
+    ? sendEr("Cancel transfer", [ix.cancelTransfer(publicKey!, p, publicKey!)])
+    : send("Cancel transfer", [ix.cancelTransfer(publicKey!, p, publicKey!)]);
   return (
     <Card title="Your positions" aside={merged.length > 0 && (
       <div className="flex gap-4 text-sm">{[false, true].map((a) => <button key={String(a)} aria-pressed={all === a} onClick={() => setAll(a)} className={all === a ? "font-medium text-ink" : "text-dim hover:text-ink"}>{a ? `All pairs (${merged.length})` : `${market.symbol} (${here.length})`}</button>)}</div>
@@ -53,7 +66,7 @@ export function Positions() {
             : (
               <div className="flex items-center justify-end gap-2">
                 {p.pendingOwner
-                  ? <><span className="text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => send("Cancel transfer", [ix.cancelTransfer(publicKey!, p, publicKey!)])}>Cancel</Button></>
+                  ? <><span className="text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => cancelXfer(p)}>Cancel</Button></>
                   : <Button onClick={() => setSending(p)}>Send</Button>}
                 <Button onClick={() => setEditing(p)}>Margin</Button>
                 <Button onClick={() => closePos(p)}>Close</Button>
@@ -71,9 +84,10 @@ const parseKey = (s: string) => { try { return new PublicKey(s.trim()); } catch 
 export { parseKey };
 
 function SendModal({ p, onClose }: { p: Position; onClose: () => void }) {
-  const { publicKey, trader, transferDelay, ix, send } = useApp();
+  const { publicKey, trader, transferDelay, erSlotAddresses, ix, send, sendEr } = useApp();
   const [to, setTo] = useState("");
   const key = parseKey(to), instant = !!key && key.toBase58() === trader?.backup;
+  const inEr = erSlotAddresses.includes(p.address);
   return (
     <Modal title={`Send ${label(p)}`} onClose={onClose}>
       <p className="mb-4 text-sm text-dim">The position stays open. It moves with its {money(p.margin)} mUSDC margin, entry price and profit.</p>
@@ -82,29 +96,33 @@ function SendModal({ p, onClose }: { p: Position; onClose: () => void }) {
       <p className="my-4 rounded-lg bg-bg p-3 text-sm">{instant ? "This is your backup wallet, so the position moves instantly." : `There is a ${Math.round(transferDelay / 60) || 1} minute timelock, then the recipient has to accept. You or your backup wallet can cancel until then.`}</p>
       <div className="flex justify-end gap-2">
         <Button tone="ghost" onClick={onClose}>Back</Button>
-        <Button tone="primary" disabled={!key || key.equals(publicKey!)} onClick={async () => { if (await send("Send position", [ix.proposeTransfer(publicKey!, p, key!)], instant ? [] : [p.market])) onClose(); }}>Send position</Button>
+        <Button tone="primary" disabled={!key || key.equals(publicKey!)} onClick={async () => {
+          const fn = inEr ? sendEr : send;
+          if (await fn("Send position", [ix.proposeTransfer(publicKey!, p, key!)], instant ? [] : [p.market])) onClose();
+        }}>Send position</Button>
       </div>
     </Modal>
   );
 }
 
 function MarginModal({ p, onClose }: { p: Position; onClose: () => void }) {
-  const { publicKey, trader, agentSession, agentKey, agentReady, ix, send, sendAsAgent } = useApp();
+  const { publicKey, trader, erSlotAddresses, agentSession, agentKey, agentReady, ix, send, sendAsAgent, sendEr, sendErAsAgent } = useApp();
   const now = useNow();
   const [value, setValue] = useState("");
   const n = Number(value) || 0;
+  const inEr = erSlotAddresses.includes(p.address);
   const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
   const canAddWithSession = sessionLive && (agentSession!.maxMargin === 0 || n <= agentSession!.maxMargin);
   const add = async () => {
     const ok = canAddWithSession
-      ? await sendAsAgent("Add margin", [ix.agentAddMargin(agentKey!.publicKey, publicKey!, p, usd(n))])
-      : await send("Add margin", [ix.addMargin(publicKey!, p, usd(n))]);
+      ? await (inEr ? sendErAsAgent : sendAsAgent)("Add margin", [ix.agentAddMargin(agentKey!.publicKey, publicKey!, p, usd(n))])
+      : await (inEr ? sendEr : send)("Add margin", [ix.addMargin(publicKey!, p, usd(n))]);
     if (ok) onClose();
   };
   const remove = async () => {
     const ok = sessionLive
-      ? await sendAsAgent("Remove margin", [ix.agentRemoveMargin(agentKey!.publicKey, publicKey!, p, usd(n))], [p.market])
-      : await send("Remove margin", [ix.removeMargin(publicKey!, p, usd(n))], [p.market]);
+      ? await (inEr ? sendErAsAgent : sendAsAgent)("Remove margin", [ix.agentRemoveMargin(agentKey!.publicKey, publicKey!, p, usd(n))], [p.market])
+      : await (inEr ? sendEr : send)("Remove margin", [ix.removeMargin(publicKey!, p, usd(n))], [p.market]);
     if (ok) onClose();
   };
   return (
@@ -120,8 +138,24 @@ function MarginModal({ p, onClose }: { p: Position; onClose: () => void }) {
 }
 
 export function Incoming() {
-  const { publicKey, incoming, trader, ix, send } = useApp();
+  const { connection } = useConnection();
+  const { publicKey, incoming, trader, ix, send, sendEr } = useApp();
   const now = useNow();
+  const accept = async (p: Position) => {
+    const del = await isDelegated(connection, new PublicKey(p.address));
+    if (del) {
+      if (!trader) {
+        const ok = await send("Init trader account", [ix.initTrader(publicKey!, publicKey!)]);
+        if (!ok) return;
+      }
+      return sendEr("Accept position", [ix.acceptTransfer(publicKey!, p), ix.undelegatePosition(publicKey!, p)], [p.market]);
+    }
+    return send("Accept position", [...(trader ? [] : [ix.initTrader(publicKey!, publicKey!)]), ix.acceptTransfer(publicKey!, p)], [p.market]);
+  };
+  const decline = async (p: Position) => {
+    const del = await isDelegated(connection, new PublicKey(p.address));
+    return (del ? sendEr : send)("Decline position", [ix.cancelTransfer(publicKey!, p, new PublicKey(p.owner))]);
+  };
   return (
     <Card title="Positions sent to you" className="!border-accent/60">
       <PositionTable positions={incoming} actions={(p) => {
@@ -129,8 +163,8 @@ export function Incoming() {
         return (
           <div className="flex items-center justify-end gap-2">
             <span className="text-dim">From <Wallet a={p.owner} /></span>
-            <Button tone="primary" disabled={locked} onClick={() => send("Accept position", [...(trader ? [] : [ix.initTrader(publicKey!, publicKey!)]), ix.acceptTransfer(publicKey!, p)], [p.market])}>{locked ? <>Accept in <Countdown until={p.transferReadyAt} /></> : "Accept"}</Button>
-            <Button onClick={() => send("Decline position", [ix.cancelTransfer(publicKey!, p, new PublicKey(p.owner))])}>Decline</Button>
+            <Button tone="primary" disabled={locked} onClick={() => accept(p)}>{locked ? <>Accept in <Countdown until={p.transferReadyAt} /></> : "Accept"}</Button>
+            <Button onClick={() => decline(p)}>Decline</Button>
           </div>
         );
       }} />

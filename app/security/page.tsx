@@ -19,8 +19,8 @@ export default function Security() {
 }
 
 function Content() {
-  const { me, trader, positions, guarded } = useApp();
-  const self: Protected | null = trader && { ...trader, positions };
+  const { me, trader, positions, guarded, erDelegated, erSlotAddresses, erLedger } = useApp();
+  const self: Protected | null = trader && { ...trader, positions, erDelegated, erSlotAddresses, pendingErRescue: erLedger?.pendingRescueCollateral ?? 0 };
   return (
     <>
       {[...guarded].sort((a, b) => Number(underThreat(b)) - Number(underThreat(a))).map((t) => <Guarded key={t.wallet} t={t} />)}
@@ -33,26 +33,45 @@ function Content() {
 
 /** One protected wallet: what is leaving it, how long is left, and the two ways to stop it. */
 function Guarded({ t, mine }: { t: Protected; mine?: boolean }) {
-  const { publicKey, trader, transferDelay, backupDelay, ix, send } = useApp();
+  const { publicKey, trader, transferDelay, backupDelay, ix, send, sendEr, rescueInErFlow } = useApp();
   const me = publicKey!, wallet = new PublicKey(t.wallet), backup = new PublicKey(t.backup!);
   const leaving = t.positions.filter((p) => p.pendingOwner), threat = underThreat(t);
-  const rescue = () => send(mine ? "Move everything to backup" : "Rescue everything", [
-    // Create the backup's trader account on the fly if it never used the app.
+  const rescue = () => {
+    if (t.erDelegated) {
+      return rescueInErFlow(wallet, backup, t.erSlotAddresses ?? []);
+    }
+    return send(mine ? "Move everything to backup" : "Rescue everything", [
+      // Create the backup's trader account on the fly if it never used the app.
+      ...(!mine && !trader ? [ix.initTrader(me, backup)] : []),
+      ix.rescue(me, wallet, backup, t.positions, true),
+    ]);
+  };
+  const claimRescue = () => send("Claim rescued collateral", [
     ...(!mine && !trader ? [ix.initTrader(me, backup)] : []),
-    ix.rescue(me, wallet, backup, t.positions, true),
+    ix.claimErRescue(wallet, backup),
   ]);
   return (
     <section className={`rounded-xl border bg-panel p-6 ${threat && !mine ? "border-warn" : "border-line"}`}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold">{mine ? "This wallet" : <>{short(t.wallet)}{threat ? ": funds are leaving" : " is safe"}</>}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            {mine ? "This wallet" : <>{short(t.wallet)}{threat ? ": funds are leaving" : " is safe"}</>}
+            {t.erDelegated && <span className="rounded bg-up/15 px-2 py-0.5 text-xs font-medium text-up">Fast Session (ER)</span>}
+          </h2>
           <p className="mt-1 text-sm text-dim">{mine ? <>Protected by {short(t.backup!)}</> : "You are the backup for this wallet"}. {t.positions.length} open position{t.positions.length === 1 ? "" : "s"}, {money(t.collateral)} mUSDC free.</p>
         </div>
-        <Button tone={threat && !mine ? "primary" : "plain"} className={threat && !mine ? "!px-6 !py-3 !text-base" : ""} disabled={!t.positions.length && !t.collateral} onClick={rescue}>{mine ? "Move everything to backup" : "Rescue everything to me"}</Button>
+        <div className="flex flex-wrap gap-2">
+          {!!t.pendingErRescue && t.pendingErRescue > 0 && !t.erDelegated && (
+            <Button tone="primary" onClick={claimRescue}>Claim {money(t.pendingErRescue)} mUSDC</Button>
+          )}
+          <Button tone={threat && !mine ? "primary" : "plain"} className={threat && !mine ? "!px-6 !py-3 !text-base" : ""} disabled={!t.positions.length && !t.collateral && !t.erDelegated} onClick={rescue}>
+            {mine ? "Move everything to backup" : t.erDelegated ? "Emergency rescue from ER" : "Rescue everything to me"}
+          </Button>
+        </div>
       </div>
       <div className="mt-5 grid gap-3 empty:hidden sm:grid-cols-2">
         {leaving.map((p) => (
-          <Leaving key={p.address} title={label(p)} until={p.transferReadyAt} total={transferDelay} to={p.pendingOwner!} cancel={() => send("Cancel transfer", [ix.cancelTransfer(me, p, wallet)])} />
+          <Leaving key={p.address} title={label(p)} until={p.transferReadyAt} total={transferDelay} to={p.pendingOwner!} cancel={() => (t.erDelegated ? sendEr : send)("Cancel transfer", [ix.cancelTransfer(me, p, wallet)])} />
         ))}
         {t.withdrawReadyAt > 0 && <Leaving title={`Withdrawal of ${money(t.withdrawAmount)} mUSDC`} until={t.withdrawReadyAt} total={transferDelay} cancel={() => send("Cancel withdrawal", [ix.cancelWithdraw(me, wallet)])} />}
         {t.backupReadyAt > 0 && (

@@ -32,7 +32,7 @@ export default function Trade() {
         {incoming.length > 0 && <Incoming />}
         <Positions />
       </div>
-      <div className="space-y-5"><Ticket key={market.address} />{me && <SessionKeyCard />}{me && <Account />}</div>
+      <div className="space-y-5"><Ticket key={market.address} />{me && <FastModeCard />}{me && <SessionKeyCard />}{me && <Account />}</div>
     </div>
   );
 }
@@ -71,7 +71,12 @@ function useDayChange(product: string | null) {
 }
 
 function Ticket() {
-  const { me, publicKey, market, prices, trader, maxPriceAge, agentSession, agentKey, agentReady, ix, send, sendAsAgent } = useApp();
+  const {
+    me, publicKey, market, prices, trader, maxPriceAge,
+    agentSession, agentKey, agentReady,
+    fastMode, erDelegated, erFreeSlots,
+    ix, send, sendAsAgent, sendEr, sendErAsAgent,
+  } = useApp();
   const [long, setLong] = useState(true);
   const [margin, setMargin] = useState("100");
   const [lev, setLev] = useState(Math.min(5, market.maxLeverage));
@@ -81,15 +86,23 @@ function Ticket() {
   const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
   const overSessionCap = sessionLive && agentSession!.maxMargin > 0 && m > agentSession!.maxMargin;
   const useSession = sessionLive && !overSessionCap;
+  const useEr = fastMode && erDelegated && erFreeSlots.length > 0;
+  const erBlockedForL1 = !fastMode && erDelegated;
   // Entry pays the confidence spread, so size a hair under the cap instead of failing at full leverage.
   const submit = () => {
-    const id = new BN(Date.now());
+    const id = useEr ? new BN(erFreeSlots[0]) : new BN(Date.now());
     const adjSize = size * 0.995;
     const optimistic: Position = {
       address: positionPda(publicKey!, id).toBase58(), market: market.address, owner: publicKey!.toBase58(),
       pendingOwner: null, transferReadyAt: 0, long, size: adjSize, entry: p, margin: m, openedAt: Math.floor(Date.now() / 1000),
     };
     const order = { id, long, size: qty(adjSize), margin: usd(m), limit: px(p * (long ? 1.01 : 0.99)) };
+    if (useEr) {
+      if (useSession) {
+        return sendErAsAgent(`Open ${long ? "long" : "short"}`, [ix.erOpen(agentKey!.publicKey, publicKey!, market, order, true)], [market.address], { optimistic });
+      }
+      return sendEr(`Open ${long ? "long" : "short"}`, [ix.erOpen(publicKey!, publicKey!, market, order, false)], [market.address], { optimistic });
+    }
     if (useSession) {
       return sendAsAgent(`Open ${long ? "long" : "short"}`, [ix.agentOpen(agentKey!.publicKey, publicKey!, market, order)], [market.address], { optimistic });
     }
@@ -104,6 +117,11 @@ function Ticket() {
       <label className="mt-4 block text-sm text-dim"><span className="flex justify-between">Leverage <b className="text-ink">{lev}x</b></span>
         <input type="range" min={1} max={market.maxLeverage} value={lev} onChange={(e) => setLev(Number(e.target.value))} className="mt-2 w-full accent-accent" /></label>
       <div className="my-4 border-t border-line pt-3">
+        <Row k="Execution">
+          <span className={useEr ? "font-medium text-up" : "text-dim"}>
+            {useEr ? `Fast · MagicBlock ER${useSession ? " + 1-click" : ""}` : `Base layer · L1${useSession ? " + 1-click" : ""}`}
+          </span>
+        </Row>
         <Row k="Mainnet Pyth price"><span suppressHydrationWarning>{price ? price$(p) : "—"}</span></Row>
         <Row k="Price age"><span suppressHydrationWarning className={price ? (old <= 15 ? "text-up" : old <= maxPriceAge - 10 ? "text-ink" : "text-down") : "text-dim"}>{price ? `${old}s` : "—"}</span></Row>
         <Row k="Position size">{amount(size)} {market.symbol}</Row>
@@ -111,8 +129,12 @@ function Ticket() {
         <Row k="Fee">{money(fee)} mUSDC</Row>
       </div>
       {!me ? <ConnectButton className="w-full" /> : (
-        <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p || stale} onClick={submit}>
-          {stale ? "Waiting for a Pyth price" : cost > free ? "Not enough collateral" : `Open ${long ? "long" : "short"}${useSession ? " (1-click)" : ""}`}
+        <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p || stale || erBlockedForL1 || (fastMode && erDelegated && erFreeSlots.length === 0)} onClick={submit}>
+          {stale ? "Waiting for a Pyth price"
+            : erBlockedForL1 ? "Settle Fast Mode to trade on L1"
+            : (fastMode && erDelegated && erFreeSlots.length === 0) ? "All 6 ER slots open (close one)"
+            : cost > free ? "Not enough collateral"
+            : `Open ${long ? "long" : "short"}${useEr ? " (ER)" : ""}${useSession ? " · 1-click" : ""}`}
         </Button>
       )}
       {overSessionCap && <p className="mt-2 text-xs text-dim">Over session limit ({money(agentSession!.maxMargin)} mUSDC): this order will ask your main wallet to sign.</p>}
@@ -122,27 +144,89 @@ function Ticket() {
   );
 }
 
+function FastModeCard() {
+  const { fastMode, setFastMode, erDelegated, erFreeSlots, lastLatencyMs, startErSession, commitErSession } = useApp();
+  return (
+    <Card
+      title="Fast mode (MagicBlock ER)"
+      aside={
+        erDelegated && fastMode ? <span className="rounded bg-up/15 px-2 py-0.5 text-xs font-medium text-up">ER active</span>
+          : erDelegated ? <span className="rounded bg-warn/15 px-2 py-0.5 text-xs font-medium text-warn">Delegated</span>
+          : <span className="text-xs text-dim">Base L1</span>
+      }
+    >
+      <div className="space-y-3 text-sm">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-bg p-1" role="tablist" aria-label="Execution mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={fastMode}
+            onClick={() => setFastMode(true)}
+            className={`rounded-md py-1.5 text-xs font-medium ${fastMode ? "bg-raised text-up" : "text-dim hover:text-ink"}`}
+          >
+            Fast mode (ER)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!fastMode}
+            onClick={() => setFastMode(false)}
+            className={`rounded-md py-1.5 text-xs font-medium ${!fastMode ? "bg-raised text-ink" : "text-dim hover:text-ink"}`}
+          >
+            Base layer (L1)
+          </button>
+        </div>
+        <p className="text-xs text-dim">
+          {erDelegated
+            ? "Your trader account & 6 position slots are delegated to MagicBlock Asia ER (~10 ms blocks, 0 base fee). Shared markets stay on L1; backup rescue works anytime."
+            : "Enable Fast Mode to delegate only your personal trader state & 6 reusable position slots to MagicBlock ER. Shared markets stay on Solana L1."}
+        </p>
+        {lastLatencyMs !== null && <Row k="Last confirm"><span className="font-mono text-xs">{lastLatencyMs} ms</span></Row>}
+        {erDelegated ? (
+          <>
+            <Row k="Free ER slots">{erFreeSlots.length} / 6</Row>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <Button tone="ghost" onClick={() => commitErSession(false)}>Commit to L1</Button>
+              <Button tone="plain" onClick={() => commitErSession(true)}>Exit &amp; settle</Button>
+            </div>
+          </>
+        ) : fastMode ? (
+          <Button tone="primary" className="w-full" onClick={startErSession}>Start Fast Mode session</Button>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
 function Account() {
-  const { publicKey, trader, balance, ix, send } = useApp();
+  const { publicKey, trader, balance, erDelegated, commitErSession, ix, send } = useApp();
   const [value, setValue] = useState("");
   const now = useNow(), me = publicKey!, n = Number(value) || 0;
   const wait = trader ? trader.lastFaucet + 600 : 0, pending = trader?.withdrawReadyAt ?? 0;
   const setup = trader ? [] : [ix.initTrader(me, me)];
+  const onL1 = async (label: string, ixs: Parameters<typeof send>[1]) => {
+    if (erDelegated) {
+      const settled = await commitErSession(true);
+      if (!settled) return false;
+    }
+    return send(label, ixs);
+  };
   return (
     <Card title="Account">
       <Row k="Free collateral">{money(trader?.collateral ?? 0)} mUSDC</Row>
       <Row k="In wallet">{money(balance)} mUSDC</Row>
-      <Button tone="primary" className="mt-3 w-full" disabled={wait > now} onClick={() => send("Get test money", [...setup, ix.createTokenAccount(me), ix.faucet(me), ix.deposit(me, usd(1000))])}>
+      <Button tone="primary" className="mt-3 w-full" disabled={wait > now} onClick={() => onL1("Get test money", [...setup, ix.createTokenAccount(me), ix.faucet(me), ix.deposit(me, usd(1000))])}>
         {wait > now ? <>More test money in <Countdown until={wait} /></> : "Get 1,000 test mUSDC"}
       </Button>
       <details className="mt-4 text-sm"><summary className="text-dim hover:text-ink">Deposit or withdraw</summary>
         <div className="mt-3 space-y-3">
+          {erDelegated && <p className="text-xs text-dim">Deposits &amp; withdrawals run on Solana L1 and will settle your Fast Mode session first.</p>}
           <Field label="Amount" unit="mUSDC" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
           <div className="grid grid-cols-2 gap-2">
-            <Button disabled={!n || n > balance} onClick={() => send("Deposit", [...setup, ix.deposit(me, usd(n))])}>Deposit</Button>
+            <Button disabled={!n || n > balance} onClick={() => onL1("Deposit", [...setup, ix.deposit(me, usd(n))])}>Deposit</Button>
             {trader?.backup
-              ? <Button disabled={!n || n > trader.collateral} onClick={() => send("Request withdrawal", [ix.requestWithdraw(me, usd(n))])}>Request withdrawal</Button>
-              : <Button disabled={!n || n > (trader?.collateral ?? 0)} onClick={() => send("Withdraw", [ix.createTokenAccount(me), ix.withdraw(me, usd(n))])}>Withdraw</Button>}
+              ? <Button disabled={!n || n > trader.collateral} onClick={() => onL1("Request withdrawal", [ix.requestWithdraw(me, usd(n))])}>Request withdrawal</Button>
+              : <Button disabled={!n || n > (trader?.collateral ?? 0)} onClick={() => onL1("Withdraw", [ix.createTokenAccount(me), ix.withdraw(me, usd(n))])}>Withdraw</Button>}
           </div>
           {trader?.backup && <p className="text-xs text-dim">You have a backup wallet, so withdrawals wait out a timelock. Your backup can cancel them.</p>}
         </div>
@@ -151,8 +235,8 @@ function Account() {
         <div className="mt-4 rounded-lg border border-line p-3 text-sm">
           <Row k={`Withdrawing ${money(trader!.withdrawAmount)}`}><Countdown until={pending} /></Row>
           <div className="mt-2 flex gap-2">
-            <Button disabled={pending > now} onClick={() => send("Withdraw", [ix.createTokenAccount(me), ix.withdraw(me, usd(trader!.withdrawAmount))])}>Complete</Button>
-            <Button tone="ghost" onClick={() => send("Cancel withdrawal", [ix.cancelWithdraw(me, me)])}>Cancel</Button>
+            <Button disabled={pending > now} onClick={() => onL1("Withdraw", [ix.createTokenAccount(me), ix.withdraw(me, usd(trader!.withdrawAmount))])}>Complete</Button>
+            <Button tone="ghost" onClick={() => onL1("Cancel withdrawal", [ix.cancelWithdraw(me, me)])}>Cancel</Button>
           </div>
         </div>
       )}

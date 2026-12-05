@@ -419,6 +419,8 @@ describe("agent wallet / session key", () => {
   beforeEach(() => {
     agent = Keypair.generate();
     svm.airdrop(address(agent.publicKey.toBase58()), lamports(1_000_000_000n));
+    // Register an executable dummy at Magic program address so #[commit] account validation reaches our auth checks.
+    svm.addProgramFromFile(address("Magic11111111111111111111111111111111111111"), SO);
   });
 
   async function agentOpen(delegate: Keypair, owner: Keypair, long: boolean, size: number, margin: number, m = SOL): Promise<PositionRef> {
@@ -562,5 +564,152 @@ describe("agent wallet / session key", () => {
     // Owner can still close the position directly
     await send([ix.close(alice.publicKey, p)], alice);
     expect(data(new PublicKey(p.address))).toBeNull();
+  });
+});
+
+describe("ephemeral rollups (ER)", () => {
+  let agent: Keypair;
+  const SLOT_1 = new BN(1_000_000);
+  const SLOT_2 = new BN(1_000_001);
+
+  beforeEach(() => {
+    agent = Keypair.generate();
+    svm.airdrop(address(agent.publicKey.toBase58()), lamports(1_000_000_000n));
+    // Register an executable dummy at Magic program address so #[commit] account validation reaches our auth checks.
+    svm.addProgramFromFile(address("Magic11111111111111111111111111111111111111"), SO);
+  });
+
+  const ledgerOf = (w: Keypair) => program.coder.accounts.decode("erLedger", data(perp.erLedgerPda(w.publicKey))!);
+
+  it("opens, edits margin, closes, reuses slot, and settles deltas into Market with exact solvency", async () => {
+    await send([
+      ix.initErLedger(alice.publicKey),
+      ix.initPositionSlot(alice.publicKey, SLOT_1),
+    ], alice);
+    const slotRef: PositionRef = { address: perp.positionPda(alice.publicKey, SLOT_1).toBase58(), market: SOL.address };
+
+    // Shared Market is read-only during ER open; Bob can trade on L1 concurrently with zero contention
+    const marketBefore = market(SOL);
+    await send([ix.erOpen(alice.publicKey, alice.publicKey, SOL, { id: SLOT_1, long: true, size: qty(10), margin: usd(200) })], alice);
+    expect(market(SOL).pool.toNumber()).toBe(marketBefore.pool.toNumber()); // Market untouched in ER!
+    expect(free(alice)).toBe(799); // 200 margin + 1 fee
+
+    // Concurrent L1 trade by Bob on the same Market works seamlessly
+    const bobPos = await open(bob, false, 5, 100, SOL);
+    expect(positionOf(bobPos).size.toNumber()).toBe(5e9);
+
+    // Slot in use rejects duplicate open
+    await fails(
+      send([ix.erOpen(alice.publicKey, alice.publicKey, SOL, { id: SLOT_1, long: true, size: qty(1), margin: usd(50) })], alice),
+      "SlotInUse",
+    );
+
+    // Margin edits work with read-only Market
+    await send([ix.addMargin(alice.publicKey, slotRef, usd(50))], alice);
+    expect(positionOf(slotRef).margin.toNumber()).toBe(250_000_000);
+    await send([ix.removeMargin(alice.publicKey, slotRef, usd(50))], alice);
+    expect(positionOf(slotRef).margin.toNumber()).toBe(200_000_000);
+
+    // Close in ER at +$100 profit ($110 price) -> slot is cleared (size=0) and immediately reusable
+    setPrice(110);
+    await send([ix.erClose(alice.publicKey, alice.publicKey, slotRef)], alice);
+    expect(positionOf(slotRef).size.toNumber()).toBe(0);
+    expect(free(alice)).toBeCloseTo(1097.9, 1);
+
+    // Reuse the same slot immediately on BTC
+    const slotBtc: PositionRef = { address: slotRef.address, market: BTC.address };
+    await send([ix.erOpen(alice.publicKey, alice.publicKey, BTC, { id: SLOT_1, long: false, size: qty(0.01), margin: usd(100) })], alice);
+    expect(positionOf(slotBtc).size.toNumber()).toBe(10_000_000);
+    await send([ix.erClose(alice.publicKey, alice.publicKey, slotBtc)], alice);
+    expect(positionOf(slotBtc).size.toNumber()).toBe(0);
+
+    // Settle both markets on L1 and verify exact vault solvency!
+    await send([ix.settleErMarket(alice.publicKey, SOL.address), ix.settleErMarket(alice.publicKey, BTC.address)], bob); // permissionless
+    const l = ledgerOf(alice);
+    expect(l.deltas.every((d: { poolDelta: BN }) => d.poolDelta.eqn(0))).toBe(true);
+    checkSolvent([alice, bob], [bobPos]);
+  });
+
+  it("supports session-key (agent) trading in ER while still blocking privileged actions", async () => {
+    await send([
+      ix.initErLedger(alice.publicKey),
+      ix.initPositionSlot(alice.publicKey, SLOT_1),
+      ix.approveAgent(alice.publicKey, agent.publicKey, time() + 3600, usd(150)),
+      ix.setBackup(alice.publicKey, backup.publicKey),
+    ], alice);
+    const slotRef: PositionRef = { address: perp.positionPda(alice.publicKey, SLOT_1).toBase58(), market: SOL.address };
+
+    // Over max_margin cap rejected
+    await fails(
+      send([ix.erOpen(agent.publicKey, alice.publicKey, SOL, { id: SLOT_1, long: true, size: qty(5), margin: usd(200) }, true)], agent),
+      "OverSessionLimit",
+    );
+
+    // Within cap succeeds with ONLY delegate signature
+    await send([ix.erOpen(agent.publicKey, alice.publicKey, SOL, { id: SLOT_1, long: true, size: qty(5), margin: usd(100) }, true)], agent);
+    await send([ix.agentAddMargin(agent.publicKey, alice.publicKey, slotRef, usd(25))], agent);
+    await send([ix.agentRemoveMargin(agent.publicKey, alice.publicKey, slotRef, usd(25))], agent);
+
+    // Delegate STILL forbidden from privileged actions (rescue_in_er, commit_er undelegate, propose_transfer)
+    await fails(send([ix.rescueInEr(agent.publicKey, alice.publicKey, [slotRef], true)], agent), "Unauthorized");
+    await fails(send([ix.commitEr(agent.publicKey, alice.publicKey, [slotRef], true, true)], agent), "Unauthorized");
+    await fails(send([ix.proposeTransfer(agent.publicKey, slotRef, bob.publicKey)], agent), "AccountNotInitialized");
+
+    // Delegate can close in ER
+    await send([ix.erClose(agent.publicKey, alice.publicKey, slotRef, true)], agent);
+    expect(positionOf(slotRef).size.toNumber()).toBe(0);
+    await send([ix.settleErMarket(alice.publicKey, SOL.address)], alice);
+    checkSolvent([alice, bob]);
+  });
+
+  it("supports transfer propose, cancel, and accept on ER-opened positions", async () => {
+    await send([
+      ix.initErLedger(alice.publicKey),
+      ix.initPositionSlot(alice.publicKey, SLOT_1),
+      ix.initPositionSlot(alice.publicKey, SLOT_2),
+      ix.setBackup(alice.publicKey, backup.publicKey),
+    ], alice);
+    const slot1: PositionRef = { address: perp.positionPda(alice.publicKey, SLOT_1).toBase58(), market: SOL.address };
+    const slot2: PositionRef = { address: perp.positionPda(alice.publicKey, SLOT_2).toBase58(), market: SOL.address };
+
+    // Empty slot cannot be transferred
+    await fails(send([ix.proposeTransfer(alice.publicKey, slot1, bob.publicKey)], alice), "ConstraintHasOne");
+
+    await send([
+      ix.erOpen(alice.publicKey, alice.publicKey, SOL, { id: SLOT_1, long: true, size: qty(5), margin: usd(100) }),
+      ix.erOpen(alice.publicKey, alice.publicKey, SOL, { id: SLOT_2, long: false, size: qty(5), margin: usd(100) }),
+    ], alice);
+
+    // Propose and cancel (by backup)
+    await send([ix.proposeTransfer(alice.publicKey, slot1, bob.publicKey)], alice);
+    expect(positionOf(slot1).pendingOwner.equals(bob.publicKey)).toBe(true);
+    await send([ix.cancelTransfer(backup.publicKey, slot1, alice.publicKey)], backup);
+    expect(positionOf(slot1).pendingOwner.equals(PublicKey.default)).toBe(true);
+
+    // Propose and accept by Bob after timelock
+    await send([ix.proposeTransfer(alice.publicKey, slot2, bob.publicKey)], alice);
+    warp(DELAY); setPrice(100);
+    await send([ix.acceptTransfer(bob.publicKey, slot2)], bob);
+    expect(positionOf(slot2).owner.equals(bob.publicKey)).toBe(true);
+
+    // Settle and verify solvency
+    await send([ix.settleErMarket(alice.publicKey, SOL.address)], alice);
+    checkSolvent([alice, bob], [slot1, slot2]);
+  });
+
+  it("rejects unauthorized rescue_in_er and empty claim_er_rescue", async () => {
+    await send([
+      ix.initErLedger(alice.publicKey),
+      ix.initPositionSlot(alice.publicKey, SLOT_1),
+      ix.initTrader(alice.publicKey, backup.publicKey),
+      ix.setBackup(alice.publicKey, backup.publicKey),
+    ], alice);
+    const slot1: PositionRef = { address: perp.positionPda(alice.publicKey, SLOT_1).toBase58(), market: SOL.address };
+    await send([ix.erOpen(alice.publicKey, alice.publicKey, SOL, { id: SLOT_1, long: true, size: qty(5), margin: usd(100) })], alice);
+
+    // Stranger (bob) cannot call rescue_in_er
+    await fails(send([ix.rescueInEr(bob.publicKey, alice.publicKey, [slot1], true)], bob), "Unauthorized");
+    // claim_er_rescue fails when nothing is pending
+    await fails(send([ix.claimErRescue(alice.publicKey, backup.publicKey)], backup), "NothingToClaim");
   });
 });

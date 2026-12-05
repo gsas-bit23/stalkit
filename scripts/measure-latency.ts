@@ -1,6 +1,6 @@
 /** Measures click-to-confirmed trade latency on live devnet trades through the real UI.
  *  Reuses ../solperp-notes/secrets/ui-burner.json so deployer SOL is not wasted.
- *  APP_URL=https://stalkit.vercel.app pnpm tsx scripts/measure-latency.ts BTC ETH SOL BTC ETH */
+ *  APP_URL=https://stalkit.vercel.app pnpm tsx scripts/measure-latency.ts [--er] BTC ETH SOL BTC ETH */
 import { createRequire } from "node:module";
 import { existsSync, writeFileSync } from "node:fs";
 import { Keypair, LAMPORTS_PER_SOL } from "@solana/web3.js";
@@ -8,7 +8,10 @@ import { connection, deployer, fund, loadKey, send } from "./lib";
 
 const { chromium } = createRequire("/workspace/node_modules/")("playwright");
 const APP = process.env.APP_URL || "https://stalkit.vercel.app";
-const pairs = process.argv.length > 2 ? process.argv.slice(2) : ["BTC", "ETH", "SOL", "BTC", "ETH"];
+const args = process.argv.slice(2);
+const useEr = args.includes("--er");
+const pairs = args.filter((a) => a !== "--er");
+if (!pairs.length) pairs.push("BTC", "ETH", "SOL", "BTC", "ETH");
 
 const file = "../solperp-notes/secrets/ui-burner.json";
 if (!existsSync(file)) writeFileSync(file, JSON.stringify([...Keypair.generate().secretKey]), { mode: 0o600 });
@@ -66,6 +69,19 @@ if (await faucet.isEnabled().catch(() => false)) {
   await page.waitForTimeout(1500);
 }
 
+if (useEr) {
+  const startErBtn = page.getByRole("button", { name: "Start Fast Mode session" });
+  if (await startErBtn.isVisible().catch(() => false)) {
+    await startErBtn.click();
+    await page.getByText("ER active").waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Dismiss" }).click().catch(() => {});
+    await page.waitForTimeout(1000);
+  }
+} else {
+  const baseTab = page.getByRole("tab", { name: "Base layer (L1)" });
+  if (await baseTab.isVisible().catch(() => false)) await baseTab.click();
+}
+
 type Result = { pair: string; latencyMs: number; priceAgeSec: number; optimisticSeen: boolean; tx: string; account?: string };
 const results: Result[] = [];
 
@@ -76,7 +92,7 @@ for (const pair of pairs) {
 
   const snap = latestPrice.get(pair);
   const priceAgeSec = snap ? Math.max(0, Math.round(Date.now() / 1000 - snap.publish_time)) : -1;
-  const openBtn = page.getByRole("button", { name: "Open long" }).first();
+  const openBtn = page.getByRole("button", { name: /^Open long/ }).first();
 
   const t0 = performance.now();
   await openBtn.click({ timeout: 30_000 });

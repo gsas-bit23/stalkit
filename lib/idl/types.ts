@@ -96,7 +96,6 @@ export type Solperp = {
         },
         {
           "name": "market",
-          "writable": true,
           "relations": [
             "position"
           ]
@@ -325,7 +324,6 @@ export type Solperp = {
         },
         {
           "name": "market",
-          "writable": true,
           "relations": [
             "position"
           ]
@@ -658,7 +656,6 @@ export type Solperp = {
         },
         {
           "name": "market",
-          "writable": true,
           "relations": [
             "position"
           ]
@@ -867,6 +864,76 @@ export type Solperp = {
       "args": []
     },
     {
+      "name": "claimErRescue",
+      "docs": [
+        "Permissionless on L1 once `er_ledger` is undelegated: credits `pending_rescue_collateral` to `backup_trader`."
+      ],
+      "discriminator": [
+        104,
+        32,
+        196,
+        142,
+        225,
+        248,
+        243,
+        63
+      ],
+      "accounts": [
+        {
+          "name": "erLedger",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  114,
+                  95,
+                  108,
+                  101,
+                  100,
+                  103,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "er_ledger.owner",
+                "account": "erLedger"
+              }
+            ]
+          }
+        },
+        {
+          "name": "backupTrader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "backup_trader.wallet",
+                "account": "trader"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "closePosition",
       "discriminator": [
         123,
@@ -929,6 +996,268 @@ export type Solperp = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "commitEr",
+      "docs": [
+        "Commits (and optionally undelegates) `trader`, `er_ledger`, and any delegated `Position` PDAs",
+        "in `remaining_accounts`. Owner or backup may commit or undelegate; an approved session key may",
+        "commit snapshots only (`undelegate == false`)."
+      ],
+      "discriminator": [
+        214,
+        198,
+        63,
+        89,
+        210,
+        167,
+        255,
+        145
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "agentSession",
+          "optional": true
+        },
+        {
+          "name": "trader",
+          "writable": true
+        },
+        {
+          "name": "erLedger",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  114,
+                  95,
+                  108,
+                  101,
+                  100,
+                  103,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "trader.wallet",
+                "account": "trader"
+              }
+            ]
+          }
+        },
+        {
+          "name": "magicProgram",
+          "address": "Magic11111111111111111111111111111111111111"
+        },
+        {
+          "name": "magicContext",
+          "writable": true,
+          "address": "MagicContext1111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "undelegate",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "delegateAccount",
+      "docs": [
+        "Delegates a per-user PDA to a MagicBlock ER validator:",
+        "kind 0 = Trader, kind 1 = ErLedger, kind 2 = Position(id)."
+      ],
+      "discriminator": [
+        149,
+        150,
+        170,
+        9,
+        177,
+        52,
+        163,
+        180
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "bufferPda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                83,
+                82,
+                48,
+                68,
+                5,
+                113,
+                253,
+                18,
+                212,
+                136,
+                237,
+                181,
+                0,
+                77,
+                127,
+                31,
+                62,
+                98,
+                4,
+                184,
+                96,
+                130,
+                134,
+                169,
+                159,
+                240,
+                8,
+                35,
+                89,
+                182,
+                236,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegationRecordPda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegationProgram"
+            }
+          }
+        },
+        {
+          "name": "delegationMetadataPda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegationProgram"
+            }
+          }
+        },
+        {
+          "name": "pda",
+          "writable": true
+        },
+        {
+          "name": "ownerProgram",
+          "address": "6cFXZQPsovqiTkEpMmjmYS4zBVWZd5H2zAG2eF1koZH2"
+        },
+        {
+          "name": "delegationProgram",
+          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "kind",
+          "type": "u8"
+        },
+        {
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "name": "validator",
+          "type": {
+            "option": "pubkey"
+          }
+        }
+      ]
     },
     {
       "name": "deposit",
@@ -1038,6 +1367,272 @@ export type Solperp = {
       "args": [
         {
           "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "erClosePosition",
+      "docs": [
+        "Closes a position inside the ER (owner or approved session key) and clears the slot for reuse."
+      ],
+      "discriminator": [
+        114,
+        249,
+        188,
+        37,
+        55,
+        226,
+        28,
+        60
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner",
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "agentSession",
+          "optional": true
+        },
+        {
+          "name": "market",
+          "docs": [
+            "Read-only on L1 so base-layer trades are never blocked."
+          ],
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "erLedger",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  114,
+                  95,
+                  108,
+                  101,
+                  100,
+                  103,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "oracle"
+        },
+        {
+          "name": "instructions"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "erOpenPosition",
+      "docs": [
+        "Opens a position inside the ER using a pre-allocated delegated `Position` slot.",
+        "Supports both direct owner signing and approved session-key (`agent_session`) signing.",
+        "Shared `Market` stays read-only on L1; pool/OI deltas accumulate in per-user `ErLedger`."
+      ],
+      "discriminator": [
+        232,
+        60,
+        127,
+        131,
+        194,
+        239,
+        198,
+        171
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner"
+        },
+        {
+          "name": "agentSession",
+          "optional": true
+        },
+        {
+          "name": "market",
+          "docs": [
+            "Read-only on L1 so base-layer trades are never blocked."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.index",
+                "account": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "erLedger",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  114,
+                  95,
+                  108,
+                  101,
+                  100,
+                  103,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "arg",
+                "path": "id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "oracle"
+        },
+        {
+          "name": "instructions"
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "name": "isLong",
+          "type": "bool"
+        },
+        {
+          "name": "size",
+          "type": "u64"
+        },
+        {
+          "name": "margin",
+          "type": "u64"
+        },
+        {
+          "name": "limitPrice",
           "type": "u64"
         }
       ]
@@ -1197,6 +1792,124 @@ export type Solperp = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "initErLedger",
+      "docs": [
+        "Initializes the per-user ER ledger PDA (once per wallet, on L1).",
+        "Keeps shared `Market` accounts on L1 while tracking per-user pool/OI deltas during ER sessions."
+      ],
+      "discriminator": [
+        211,
+        3,
+        95,
+        101,
+        180,
+        108,
+        175,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "erLedger",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  114,
+                  95,
+                  108,
+                  101,
+                  100,
+                  103,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "initPositionSlot",
+      "docs": [
+        "Pre-allocates a reusable empty `Position` PDA slot on L1 so it can be delegated to the ER",
+        "and opened/closed repeatedly at ~10 ms without L1 account creation."
+      ],
+      "discriminator": [
+        155,
+        44,
+        117,
+        58,
+        36,
+        242,
+        209,
+        164
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "arg",
+                "path": "id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u64"
+        }
+      ]
     },
     {
       "name": "initProtocol",
@@ -1593,6 +2306,111 @@ export type Solperp = {
       ]
     },
     {
+      "name": "processUndelegation",
+      "discriminator": [
+        196,
+        28,
+        41,
+        206,
+        48,
+        37,
+        51,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "baseAccount",
+          "writable": true
+        },
+        {
+          "name": "buffer",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  101,
+                  45,
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "baseAccount"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                181,
+                183,
+                0,
+                225,
+                242,
+                87,
+                58,
+                192,
+                204,
+                6,
+                34,
+                1,
+                52,
+                74,
+                207,
+                151,
+                184,
+                53,
+                6,
+                235,
+                140,
+                229,
+                25,
+                152,
+                204,
+                98,
+                126,
+                24,
+                147,
+                128,
+                167,
+                62
+              ]
+            }
+          }
+        },
+        {
+          "name": "payer",
+          "writable": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "accountSeeds",
+          "type": {
+            "vec": "bytes"
+          }
+        }
+      ]
+    },
+    {
       "name": "proposeTransfer",
       "docs": [
         "To the registered backup: instant. To anyone else: timelock, then the receiver must accept."
@@ -1704,7 +2522,6 @@ export type Solperp = {
         },
         {
           "name": "market",
-          "writable": true,
           "relations": [
             "position"
           ]
@@ -1819,6 +2636,78 @@ export type Solperp = {
         {
           "name": "amount",
           "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "rescueInEr",
+      "docs": [
+        "Mid-session backup rescue inside the ER. Works even when `backup_trader` is NOT delegated (or not yet initialized).",
+        "Immediately reassigns all open positions to `backup`, locks/zeroes victim `trader.collateral` into",
+        "`er_ledger.pending_rescue_collateral`, and calls `commit_and_undelegate_accounts` on `[trader, er_ledger, ...positions]`",
+        "so the attacker is locked out immediately and `backup` can claim the collateral on L1 via `claim_er_rescue`."
+      ],
+      "discriminator": [
+        114,
+        211,
+        86,
+        40,
+        53,
+        105,
+        134,
+        17
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "trader",
+          "writable": true
+        },
+        {
+          "name": "erLedger",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  114,
+                  95,
+                  108,
+                  101,
+                  100,
+                  103,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "trader.wallet",
+                "account": "trader"
+              }
+            ]
+          }
+        },
+        {
+          "name": "magicProgram",
+          "address": "Magic11111111111111111111111111111111111111"
+        },
+        {
+          "name": "magicContext",
+          "writable": true,
+          "address": "MagicContext1111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "withCollateral",
+          "type": "bool"
         }
       ]
     },
@@ -2138,6 +3027,113 @@ export type Solperp = {
       ]
     },
     {
+      "name": "settleErMarket",
+      "docs": [
+        "Permissionless on L1 once `er_ledger` is undelegated: settles per-user ER pool/OI deltas into the shared `Market`."
+      ],
+      "discriminator": [
+        151,
+        205,
+        139,
+        173,
+        121,
+        159,
+        96,
+        173
+      ],
+      "accounts": [
+        {
+          "name": "erLedger",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  114,
+                  95,
+                  108,
+                  101,
+                  100,
+                  103,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "er_ledger.owner",
+                "account": "erLedger"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.index",
+                "account": "market"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "undelegatePosition",
+      "docs": [
+        "Commits and undelegates a single delegated `Position` owned by `caller` (e.g., after accepting a transfer in ER)."
+      ],
+      "discriminator": [
+        161,
+        150,
+        147,
+        126,
+        236,
+        24,
+        115,
+        164
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "magicProgram",
+          "address": "Magic11111111111111111111111111111111111111"
+        },
+        {
+          "name": "magicContext",
+          "writable": true,
+          "address": "MagicContext1111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "withdraw",
       "discriminator": [
         183,
@@ -2262,6 +3258,19 @@ export type Solperp = {
         110,
         56,
         102
+      ]
+    },
+    {
+      "name": "erLedger",
+      "discriminator": [
+        255,
+        89,
+        42,
+        192,
+        56,
+        249,
+        183,
+        113
       ]
     },
     {
@@ -2440,6 +3449,21 @@ export type Solperp = {
       "code": 6021,
       "name": "overSessionLimit",
       "msg": "Over session key margin limit"
+    },
+    {
+      "code": 6022,
+      "name": "slotInUse",
+      "msg": "ER position slot is already in use"
+    },
+    {
+      "code": 6023,
+      "name": "erLedgerFull",
+      "msg": "ER ledger market delta slots full; settle to L1 first"
+    },
+    {
+      "code": 6024,
+      "name": "nothingToClaim",
+      "msg": "No pending ER rescue collateral to claim"
     }
   ],
   "types": [
@@ -2470,6 +3494,46 @@ export type Solperp = {
           {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "erLedger",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "pendingRescueCollateral",
+            "docs": [
+              "Collateral locked by `rescue_in_er` while `backup_trader` was not delegated."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "pendingRescueTo",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "deltas",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "marketDelta"
+                  }
+                },
+                8
+              ]
+            }
           }
         ]
       }
@@ -2513,6 +3577,33 @@ export type Solperp = {
                 "name": "marketParams"
               }
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "marketDelta",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "poolDelta",
+            "docs": [
+              "Net change to `market.pool` from ER trades (+fees +losses -gains)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "oiLongDelta",
+            "type": "i64"
+          },
+          {
+            "name": "oiShortDelta",
+            "type": "i64"
           }
         ]
       }

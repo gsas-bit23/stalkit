@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { APP_NAME, REPO_URL, explorerTx } from "@/lib/config";
+import { erExplorerTx } from "@/lib/er";
 import { useApp, type Protected } from "./app-state";
 import { Button, ConnectButton, Net, short } from "./ui";
 
@@ -11,7 +12,7 @@ export const underThreat = (t: Protected) => t.positions.some((p) => p.pendingOw
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { me, inbox, incoming, guarded, toast, setToast, deployed } = useApp();
+  const { me, inbox, incoming, guarded, toast, setToast, deployed, erDelegated, fastMode, lastLatencyMs } = useApp();
   const { disconnect, wallet } = useWallet();
   const unread = inbox?.notifications.filter((n) => !n.read).length ?? 0;
   const threats = guarded.filter(underThreat);
@@ -23,7 +24,18 @@ export function Shell({ children }: { children: ReactNode }) {
       <header className="border-b border-line">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3">
           <Link href="/" className="text-lg font-semibold tracking-tight">{APP_NAME}</Link>
-          <span className="flex gap-1.5"><Net on="devnet" /><Net on="mainnet" /></span>
+          <span className="flex items-center gap-1.5">
+            <Net on="devnet" /><Net on="mainnet" />
+            {erDelegated && fastMode ? (
+              <span className="rounded bg-up/15 px-2 py-0.5 text-xs font-medium text-up">
+                Fast · ER{lastLatencyMs !== null ? ` ${lastLatencyMs}ms` : ""}
+              </span>
+            ) : (
+              <span className="rounded bg-raised px-2 py-0.5 text-xs text-dim">
+                Base · L1{lastLatencyMs !== null ? ` ${lastLatencyMs}ms` : ""}
+              </span>
+            )}
+          </span>
           <nav className="order-last flex w-full gap-5 overflow-x-auto text-sm lg:order-none lg:w-auto">
             {nav.map(([href, label, n]) => (
               <Link key={href} href={href} className={`whitespace-nowrap py-1 ${(href === "/" ? path === "/" : path.startsWith(href)) ? "text-ink" : "text-dim hover:text-ink"}`}>
@@ -53,7 +65,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div role="status" className="fixed right-5 bottom-5 z-50 flex max-w-sm items-center gap-3 rounded-lg border border-line bg-raised px-4 py-3 text-sm shadow-xl">
           <span className={`size-2 shrink-0 rounded-full ${toast.kind === "ok" ? "bg-up" : toast.kind === "error" ? "bg-down" : "animate-pulse bg-accent"}`} />
           <span>{toast.text}</span>
-          {toast.sig && <a className="text-accent underline" target="_blank" href={explorerTx(toast.sig)}>View</a>}
+          {toast.sig && <a className="text-accent underline" target="_blank" href={toast.er ? erExplorerTx(toast.sig) : explorerTx(toast.sig)}>View</a>}
           <button aria-label="Dismiss" className="text-dim" onClick={() => setToast(null)}>✕</button>
         </div>
       )}
