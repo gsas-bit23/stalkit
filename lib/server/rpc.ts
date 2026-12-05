@@ -6,6 +6,16 @@ const PUBLIC = "https://api.devnet.solana.com";
 export const serverRpcUrl = () =>
   process.env.RPC_URL || (process.env.HELIUS_API_KEY ? `https://devnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}` : PUBLIC);
 
+/** Helius-only methods (address history, DAS) for server routes. Errors never carry the URL. */
+export async function heliusRpc<T>(method: string, params: unknown): Promise<T> {
+  const r = await fetch(serverRpcUrl(), {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(8_000), cache: "no-store",
+  }).catch(() => null);
+  const j = await r?.json().catch(() => null);
+  if (!j?.result) throw new Error(`${method} failed (${j?.error?.code ?? r?.status ?? "network"})`);
+  return j.result;
+}
+
 const ALLOWED = new Set([
   "getAccountInfo", "getMultipleAccounts", "getProgramAccounts", "getLatestBlockhash", "getBlockHeight", "getSlot", "getHealth", "getBalance",
   "getTokenAccountBalance", "getMinimumBalanceForRentExemption", "getFeeForMessage", "simulateTransaction", "sendTransaction",

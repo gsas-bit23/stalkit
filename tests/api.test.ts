@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
+import { Connection, PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { buildMessage, type Action, type Signed } from "../lib/auth-message";
 
 const h = vi.hoisted(() => ({ db: null as unknown as PGlite }));
@@ -13,12 +14,24 @@ vi.mock("../lib/server/db", () => ({
   sql: async (q: string, p: object = {}) =>
     ((await h.db.query(`with t as (${q}) select coalesce(jsonb_agg(t),'[]') as r from t`.replaceAll("$1", "$1::jsonb"), [JSON.stringify(p)])).rows[0] as { r: unknown[] }).r,
 }));
-vi.mock("../lib/server/portfolio", () => ({ readPortfolio: async () => ({ positions: [{ size: 1 }], collateral: 5 }) }));
+vi.mock("../lib/server/portfolio", () => ({
+  readPortfolio: async () => ({ positions: [{ size: 1 }], collateral: 5 }), readHoldings: async () => ({ sol: 3, tokens: [] }), readActivity: async () => { throw new Error("rpc down"); },
+}));
+const traders = vi.hoisted(() => ({}) as Record<string, object>);
+vi.mock("../lib/perp", async (original) => {
+  const m = await original<typeof import("../lib/perp")>();
+  return { ...m, getProgram: (c: never) => { const p = m.getProgram(c); p.account.trader.fetch = (async (a: PublicKey) => { if (!traders[`${a}`]) throw new Error("no account"); return traders[`${a}`]; }) as never; return p; } };
+});
+const jobs = vi.hoisted(() => [] as Promise<unknown>[]);
+vi.mock("next/server", () => ({ after: (f: () => Promise<unknown>) => { jobs.push(f()); } }));
 
 const action = (await import("../app/api/action/route")).POST;
 const inboxRoute = await import("../app/api/inbox/route");
 const threadRoute = await import("../app/api/thread/route");
 const peopleRoute = await import("../app/api/people/route");
+const webhook = (await import("../app/api/helius-webhook/route")).POST;
+const { describe: describeEvent, decode } = await import("../lib/server/events");
+const perp = await import("../lib/perp");
 const HOST = "app.test";
 
 const wallet = () => { const k = nacl.sign.keyPair(); return { ...k, address: bs58.encode(k.publicKey) }; };
@@ -65,12 +78,12 @@ describe("profile visibility", () => {
   const set = (w: W, visibility: string) => post(sign(w, "update_profile", "", { visibility, bio: "secret bio", display_name: "Ann" }));
   const view = (w: W, o: W) => post(sign(w, "view_profile", o.address));
 
-  it("public: anyone", async () => { await set(a, "public"); expect(await view(b, a)).toMatchObject({ allowed: true, bio: "secret bio", portfolio: { collateral: 5 } }); });
+  it("public: anyone", async () => { await set(a, "public"); expect(await view(b, a)).toMatchObject({ allowed: true, bio: "secret bio", portfolio: { collateral: 5 }, holdings: { sol: 3 }, activity: null }); });
   it("followers: only wallets following the owner", async () => {
     await set(a, "followers");
     const denied = await view(b, a);
     expect(denied.allowed).toBe(false);
-    expect(JSON.stringify(denied)).not.toMatch(/secret|portfolio|Ann/);
+    expect(JSON.stringify(denied)).not.toMatch(/secret|portfolio|holdings|activity|Ann/);
     await post(sign(b, "follow", a.address));
     expect((await view(b, a)).allowed).toBe(true);
   });
@@ -127,5 +140,70 @@ describe("social", () => {
     await post(sign(b, "follow", a.address));
     await inboxRoute.POST(new Request("http://x/api/inbox", { method: "POST", headers }));
     expect((await inbox(a)).notifications[0].read).toBe(true);
+  });
+});
+
+describe("Helius webhook", () => {
+  const ix = perp.instructions(perp.getProgram(new Connection("http://localhost")));
+  const key = (w: W) => new PublicKey(w.address);
+  const sol = perp.MARKETS[0], position = { address: PublicKey.unique().toBase58(), market: sol.address };
+  /** The same JSON shape Helius sends. `inner` puts the instruction behind another program. */
+  const raw = (i: TransactionInstruction, { err = null as unknown, inner = false } = {}) => {
+    const accountKeys = [...new Set([...i.keys.map((k) => k.pubkey.toBase58()), i.programId.toBase58(), PublicKey.default.toBase58()])];
+    const at = (k: PublicKey) => accountKeys.indexOf(k.toBase58());
+    const ours = { programIdIndex: at(i.programId), accounts: i.keys.map((k) => at(k.pubkey)), data: bs58.encode(i.data) };
+    const other = { programIdIndex: at(PublicKey.default), accounts: [], data: "" };
+    return { blockTime: 1, transaction: { signatures: ["sig"], message: { accountKeys, instructions: [inner ? other : ours] } }, meta: { err, innerInstructions: inner ? [{ index: 0, instructions: [ours] }] : [] } };
+  };
+  const deliver = async (txs: unknown, authorization = "hook-secret") => {
+    const r = await webhook(new Request("http://x/api/helius-webhook", { method: "POST", headers: { authorization }, body: JSON.stringify(txs) }));
+    await Promise.all(jobs.splice(0));
+    return r.status;
+  };
+  const kinds = async (w: W) => (await inbox(w)).notifications.map((n: { kind: string; actor: string }) => [n.kind, n.actor]);
+  const open = (w: W) => ix.open(key(w), sol, { id: perp.usd(1), long: true, size: perp.qty(2), margin: perp.usd(20) });
+  const setTrader = (w: W, backup: PublicKey) => { traders[perp.traderPda(key(w)).toBase58()] = { wallet: key(w), backup }; };
+  beforeEach(() => { vi.stubEnv("HELIUS_WEBHOOK_SECRET", "hook-secret"); });
+
+  it("rejects a missing or wrong secret, also when none is configured", async () => {
+    const tx = raw(await open(a));
+    expect([await deliver([tx], ""), await deliver([tx], "wrong")]).toEqual([403, 403]);
+    vi.stubEnv("HELIUS_WEBHOOK_SECRET", "");
+    expect(await deliver([tx], "")).toBe(403);
+    expect(await kinds(a)).toEqual([]);
+  });
+  it("position opened: one notification, even when delivered twice; failed transactions are ignored", async () => {
+    expect(await deliver([raw(await open(a), { err: {} })])).toBe(200);
+    expect(await kinds(a)).toEqual([]);
+    await deliver([raw(await open(a))]); await deliver([raw(await open(a))]);
+    expect(await kinds(a)).toEqual([["position_opened", a.address]]);
+    expect((await inbox(a)).notifications[0].payload).toMatchObject({ sig: "sig", symbol: sol.symbol });
+  });
+  it("liquidation, also through another program", async () => {
+    await deliver([raw(await ix.liquidate(key(b), position, key(a)), { inner: true })]);
+    expect(await kinds(a)).toEqual([["liquidated", b.address]]);
+  });
+  it("sending: proposed to a stranger, instant to the backup", async () => {
+    const tx = raw(await ix.proposeTransfer(key(a), position, key(b)));
+    setTrader(a, PublicKey.default);
+    await deliver([tx]);
+    expect([await kinds(b), await kinds(a)]).toEqual([[["transfer_proposed", a.address]], [["transfer_started", b.address]]]);
+    setTrader(a, key(b));
+    await deliver([{ ...tx, transaction: { ...tx.transaction, signatures: ["sig2"] } }]);
+    expect([(await kinds(b))[0], (await kinds(a))[0]]).toEqual([["position_received", a.address], ["position_sent", b.address]]);
+  });
+  it("rescue tells both wallets", async () => {
+    setTrader(a, key(b)); setTrader(b, PublicKey.default);
+    await deliver([raw(await ix.rescue(key(b), key(a), key(b), [position], true))]);
+    expect([await kinds(a), await kinds(b)]).toEqual([[["rescued", b.address]], [["rescue_received", a.address]]]);
+  });
+  it("activity feed text depends on whose profile it is", async () => {
+    const text = async (i: Promise<TransactionInstruction>, w: W) => { const r = describeEvent(decode(raw(await i) as never)[0], w.address); return r && [r.text, r.wallet]; };
+    expect(await text(open(a), a)).toEqual([`Opened a long of 2 ${sol.symbol}`, undefined]);
+    const liq = () => ix.liquidate(key(b), position, key(a));
+    expect(await text(liq(), a)).toEqual([`${sol.symbol} position was liquidated by`, b.address]);
+    expect(await text(liq(), b)).toEqual([`Liquidated a ${sol.symbol} position of`, a.address]);
+    expect(await text(ix.deposit(key(a), perp.usd(1500)), a)).toEqual(["Deposited 1,500 mUSDC", undefined]);
+    expect(await text(ix.setBackup(key(a), key(b)), a)).toBeNull();
   });
 });

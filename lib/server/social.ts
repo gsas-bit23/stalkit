@@ -2,7 +2,7 @@ import "server-only";
 import type { Signed } from "../auth-message";
 import { ApiError, isWallet, issueSession } from "./auth";
 import { sql } from "./db";
-import { readPortfolio } from "./portfolio";
+import { readActivity, readHoldings, readPortfolio } from "./portfolio";
 
 export type Visibility = "public" | "followers" | "following" | "private";
 export type Profile = { wallet: string; display_name: string | null; bio: string | null; visibility: Visibility };
@@ -25,6 +25,8 @@ export function canView(visibility: Visibility, rel: { viewerFollows: boolean; o
   return false;
 }
 
+const orNull = <T,>(p: Promise<T>) => p.catch(() => null);
+
 async function viewProfile(viewer: string, owner: string, message: string, signature: string) {
   const [profile] = await sql<Profile>("select wallet, display_name, bio, visibility from profiles where wallet = $1->>'w'", { w: owner });
   const rel = await relation(viewer, owner);
@@ -38,8 +40,8 @@ async function viewProfile(viewer: string, owner: string, message: string, signa
   const base = { wallet: owner, allowed, self, ...rel };
   if (!allowed) return { ...base, visibility: profile!.visibility };
   // A flaky devnet RPC should not hide the profile itself.
-  const portfolio = await readPortfolio(owner).catch(() => null);
-  return { ...base, visibility: profile?.visibility ?? "public", display_name: profile?.display_name ?? null, bio: profile?.bio ?? null, portfolio };
+  const [portfolio, holdings, activity] = await Promise.all([orNull(readPortfolio(owner)), orNull(readHoldings(owner)), orNull(readActivity(owner))]);
+  return { ...base, visibility: profile?.visibility ?? "public", display_name: profile?.display_name ?? null, bio: profile?.bio ?? null, portfolio, holdings, activity };
 }
 
 function parseData(data: string): Record<string, unknown> {
@@ -94,7 +96,7 @@ export async function runAction(s: Signed & { wallet: string; message: string; s
 
 export async function inbox(wallet: string) {
   const [notifications, threads, me] = await Promise.all([
-    sql("select id, kind, actor, read, created_at from notifications where recipient = $1->>'w' order by id desc limit 50", { w: wallet }),
+    sql("select id, kind, actor, payload, read, created_at from notifications where recipient = $1->>'w' order by id desc limit 50", { w: wallet }),
     sql(`select distinct on (peer) peer, body, sender, created_at from (
            select case when sender = $1->>'w' then recipient else sender end as peer, * from messages
            where sender = $1->>'w' or recipient = $1->>'w') m order by peer, id desc`, { w: wallet }),

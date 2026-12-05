@@ -13,7 +13,7 @@ type Chain = {
   trader: Trader | null; balance: number; positions: Position[]; incoming: Position[]; guarded: Protected[];
   transferDelay: number; backupDelay: number; deployed: boolean;
 };
-export type Notification = { id: number; kind: string; actor: string; read: boolean; created_at: string };
+export type Notification = { id: number; kind: string; actor: string; payload: { sig?: string; symbol?: string | null } | null; read: boolean; created_at: string };
 export type Thread = { peer: string; body: string; sender: string; created_at: string };
 export type Profile = { wallet: string; display_name: string | null; bio: string | null; visibility: string };
 type Inbox = { notifications: Notification[]; threads: Thread[]; me: Profile | null };
