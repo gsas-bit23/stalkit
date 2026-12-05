@@ -40,6 +40,8 @@ export type MarketInfo = {
   maxLeverage: number; maintenanceBps: number; feeBps: number; oiCap: number;
   /** Coinbase product for the history chart */
   chart: string | null;
+  /** The token on MAINNET, for its name and logo */
+  mint?: string;
   /** On chain, but Pyth no longer updates its sponsored mainnet account, so no price is signed for it */
   paused?: boolean;
 };

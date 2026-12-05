@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:program": "vitest run tests/program.test.ts",
-    "test:api": "vitest run tests/api.test.ts tests/oracle-api.test.ts",
+    "test:api": "vitest run tests/api.test.ts tests/oracle-api.test.ts tests/mainnet.test.ts",
     "e2e:devnet": "tsx scripts/e2e-devnet.ts"
   },
   "dependencies": {

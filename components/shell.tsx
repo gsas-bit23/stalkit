@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { APP_NAME, REPO_URL, explorerTx } from "@/lib/config";
 import { useApp, type Protected } from "./app-state";
-import { Button, ConnectButton, short } from "./ui";
+import { Button, ConnectButton, Net, short } from "./ui";
 
 export const underThreat = (t: Protected) => t.positions.some((p) => p.pendingOwner) || t.withdrawReadyAt > 0 || t.backupReadyAt > 0;
 
@@ -23,7 +23,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <header className="border-b border-line">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3">
           <Link href="/" className="text-lg font-semibold tracking-tight">{APP_NAME}</Link>
-          <span className="rounded border border-warn/50 px-1.5 py-0.5 text-xs text-warn">Devnet</span>
+          <span className="flex gap-1.5"><Net on="devnet" /><Net on="mainnet" /></span>
           <nav className="order-last flex w-full gap-5 overflow-x-auto text-sm lg:order-none lg:w-auto">
             {nav.map(([href, label, n]) => (
               <Link key={href} href={href} className={`whitespace-nowrap py-1 ${(href === "/" ? path === "/" : path.startsWith(href)) ? "text-ink" : "text-dim hover:text-ink"}`}>
@@ -46,7 +46,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <main className="mx-auto w-full max-w-7xl flex-1 px-5 py-6">{children}</main>
       <footer className="border-t border-line">
         <div className="mx-auto max-w-7xl px-5 py-5 text-xs leading-relaxed text-dim">
-          Devnet test money only. Profile privacy is enforced by this app, not by the chain: Solana accounts are public, so anyone can read positions directly from the network. <a className="underline" href={`${REPO_URL}#what-is-and-is-not-private`}>How privacy works</a>
+          Trades are devnet test money only. Prices, portfolios and wallet history are read from mainnet. Profile privacy is enforced by this app, not by the chain: Solana accounts are public, so anyone can read positions directly from the network. <a className="underline" href={`${REPO_URL}#what-is-and-is-not-private`}>How privacy works</a>
         </div>
       </footer>
       {toast && (

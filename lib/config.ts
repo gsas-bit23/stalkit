@@ -10,4 +10,5 @@ const PUBLIC_RPC = "https://api.devnet.solana.com";
 export const PUBLIC_WS = "wss://api.devnet.solana.com";
 export const REPO_URL = "https://github.com/gsas-bit23/stalkit";
 export const explorerTx = (sig: string) => `https://explorer.solana.com/tx/${sig}?cluster=devnet`;
-export const explorerAddress = (a: string) => `https://explorer.solana.com/address/${a}?cluster=devnet`;
+export const mainnetTx = (sig: string) => `https://explorer.solana.com/tx/${sig}`;
+export const mainnetAddress = (a: string) => `https://explorer.solana.com/address/${a}`;

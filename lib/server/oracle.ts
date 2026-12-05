@@ -6,6 +6,7 @@ import nacl from "tweetnacl";
 import { encodePrice, type SignedPrice } from "../oracle";
 import { LIVE_MARKETS } from "../perp";
 import { ApiError } from "./auth";
+import { mainnetRpc } from "./rpc";
 
 const PYTH_RECEIVER = "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ";
 const DISCRIMINATOR = "22f123639d7ef4cd"; // sha256("account:PriceUpdateV2")[..8]
@@ -22,16 +23,9 @@ let signer: nacl.SignKeyPair | undefined;
 
 type Account = { owner: string; data: [string, string] } | null;
 
-/** Read-only, and only these accounts. Errors never carry the URL, which holds the key. */
-async function readMainnet(keys: string[]): Promise<Account[]> {
-  const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}`, {
-    method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(6_000), cache: "no-store",
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getMultipleAccounts", params: [keys, { encoding: "base64", commitment: "confirmed" }] }),
-  }).catch(() => null);
-  const j = await r?.json().catch(() => null);
-  if (!j?.result) throw new ApiError(502, "Mainnet prices are not available right now");
-  return j.result.value;
-}
+const readMainnet = (keys: string[]) =>
+  mainnetRpc<{ value: Account[] }>("getMultipleAccounts", [keys, { encoding: "base64", commitment: "confirmed" }])
+    .then((r) => r.value, () => { throw new ApiError(502, "Mainnet prices are not available right now"); });
 
 /** Same checks as Pyth's own SDK: owner, account type, full Wormhole verification, feed id. */
 export function signAccount(m: (typeof LIVE_MARKETS)[number], a: Account): SignedPrice | null {

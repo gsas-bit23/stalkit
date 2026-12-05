@@ -4,16 +4,16 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useApp } from "@/components/app-state";
 import { PositionTable } from "@/components/positions";
-import { ago, amount, Button, Card, ConnectButton, Empty, money, Row, short, Wallet } from "@/components/ui";
-import { explorerAddress, explorerTx } from "@/lib/config";
+import { ago, amount, Button, Card, ConnectButton, Empty, Logo, money, Net, short, Wallet } from "@/components/ui";
+import { explorerTx, mainnetAddress, mainnetTx } from "@/lib/config";
 import type { Position } from "@/lib/perp";
 import type { Activity } from "@/lib/server/events";
-import type { Holdings } from "@/lib/server/portfolio";
+import type { Mainnet } from "@/lib/server/mainnet";
 
 type View = {
   allowed: boolean; self: boolean; viewerFollows: boolean; visibility: string; display_name?: string | null; bio?: string | null;
   portfolio?: { positions: Position[]; collateral: number } | null;
-  holdings?: Holdings | null; activity?: Activity[] | null;
+  activity?: Activity[] | null; mainnet?: Mainnet;
 };
 const REASON: Record<string, string> = {
   followers: "Only this wallet's followers can see it. Follow them, then view again.", following: "Only people this wallet follows can see it.", private: "This profile is private.",
@@ -38,31 +38,60 @@ export default function ProfilePage() {
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div><h1 className="text-2xl font-semibold">{v.display_name || short(wallet)}</h1><p className="mt-1 text-xs break-all text-dim">{wallet}</p>{v.bio && <p className="mt-3 max-w-xl">{v.bio}</p>}</div>
+        <div><h1 className="text-2xl font-semibold">{v.display_name || short(wallet)}</h1><p className="mt-1 text-xs break-all text-dim">{wallet}</p><About m={v.mainnet} />{v.bio && <p className="mt-3 max-w-xl">{v.bio}</p>}</div>
         {!v.self && <div className="flex gap-2"><Button tone={v.viewerFollows ? "plain" : "primary"} onClick={follow}>{v.viewerFollows ? "Unfollow" : "Follow"}</Button><Link href={`/messages?with=${wallet}`} className="rounded-lg border border-line bg-raised px-3.5 py-2 text-sm font-medium hover:border-dim">Message</Link></div>}
       </div>
       {!v.allowed ? <Card className="py-10 text-center"><p className="mb-5 text-dim">{REASON[v.visibility]}</p><Button onClick={view}>View again</Button></Card> : <>
-        <Card title="Open positions" aside={v.portfolio && <span className="text-sm text-dim">{money(v.portfolio.collateral)} mUSDC free</span>}>
+        {v.mainnet && <Portfolio m={v.mainnet} />}
+        <Card title="Open positions" aside={<span className="flex items-center gap-3 text-sm text-dim">{v.portfolio && `${money(v.portfolio.collateral)} mUSDC free`}<Net on="devnet" /></span>}>
           {!v.portfolio ? <Empty>Positions could not be loaded from devnet. View again in a moment.</Empty> : v.portfolio.positions.length ? <PositionTable positions={v.portfolio.positions} /> : <Empty>No open positions.</Empty>}
         </Card>
-        <div className="grid items-start gap-5 md:grid-cols-[1fr_18rem]">
-          <Card title="Activity">
-            {!v.activity ? <Empty>Activity could not be loaded. View again in a moment.</Empty> : !v.activity.length ? <Empty>Nothing in the last two weeks.</Empty> : (
-              <ul>{v.activity.map((a) => (
-                <li key={a.key} className="flex gap-3 border-t border-line py-3 text-sm first:border-0">
-                  <span className="flex-1">{a.text} {a.wallet && <Wallet a={a.wallet} />}</span>
-                  <a className="whitespace-nowrap text-dim hover:text-accent" href={explorerTx(a.sig)} target="_blank" rel="noreferrer">{ago(new Date(a.time * 1000).toISOString())}</a>
-                </li>))}
-              </ul>)}
-          </Card>
-          <Card title="Wallet holdings">
-            {!v.holdings ? <Empty>Holdings could not be loaded. View again in a moment.</Empty> : <>
-              <Row k="SOL">{amount(v.holdings.sol)}</Row>
-              {v.holdings.tokens.map((t) => <Row key={t.mint} k={t.name || short(t.mint)}><a className="hover:text-accent" href={explorerAddress(t.mint)} target="_blank" rel="noreferrer">{amount(t.amount)}</a></Row>)}
-            </>}
-          </Card>
+        <div className="grid items-start gap-5 md:grid-cols-2">
+          <Feed title="Stalkit trades" on="devnet" items={v.activity?.map((a) => ({ ...a, id: a.key }))} link={explorerTx} none="Nothing in the last two weeks." />
+          <Feed title="Wallet history" on="mainnet" items={v.mainnet?.history?.map((a) => ({ ...a, id: a.sig }))} link={mainnetTx} none="Nothing recent. Spam and dust are hidden." />
         </div>
       </>}
     </div>
   );
 }
+
+/** Known name and age of the wallet on mainnet. */
+function About({ m }: { m?: Mainnet }) {
+  const facts = [m?.label && [m.label.name, m.label.category].filter(Boolean).join(", "), m?.since && `On mainnet since ${new Date(m.since * 1000).toLocaleDateString("en-US", { month: "long", year: "numeric" })}`].filter(Boolean);
+  return facts.length ? <p className="mt-2 text-sm text-dim">{facts.join(" · ")}</p> : null;
+}
+
+function Portfolio({ m }: { m: Mainnet }) {
+  const b = m.balances;
+  return (
+    <Card title="Portfolio" aside={<Net on="mainnet" />}>
+      {!b ? <Empty>The portfolio could not be loaded. View again in a moment.</Empty> : <>
+        <p className="text-3xl font-semibold">${money(b.usd)}</p>
+        <p className="mt-1 text-xs text-dim">Estimate. Tokens without a known price are left out.</p>
+        <ul className="mt-4 grid gap-x-8 sm:grid-cols-2">{b.tokens.map((t) => (
+          <li key={t.mint}><a className="flex items-center gap-3 py-2 text-sm hover:text-accent" href={mainnetAddress(t.mint)} target="_blank" rel="noreferrer">
+            <Logo src={t.logo} className="size-7 rounded-full" /><span className="flex-1">{t.symbol || short(t.mint)}<span className="block text-xs text-dim">{amount(t.amount)}</span></span>${money(t.usd)}
+          </a></li>))}
+        </ul>
+      </>}
+      {!!m.nfts?.length && <ul className="mt-5 grid grid-cols-4 gap-3 border-t border-line pt-5 sm:grid-cols-8">{m.nfts.map((n) => (
+        <li key={n.id}><a title={n.name} className="block text-xs text-dim hover:text-accent" href={mainnetAddress(n.id)} target="_blank" rel="noreferrer">
+          <Logo src={n.image} className="block aspect-square w-full rounded-lg" /><span className="mt-1.5 block truncate">{n.name}</span>
+        </a></li>))}
+      </ul>}
+    </Card>
+  );
+}
+
+type Item = { id: string; sig: string; time: number; text: string; wallet?: string };
+const Feed = ({ title, on, items, link, none }: { title: string; on: "mainnet" | "devnet"; items?: Item[]; link: (sig: string) => string; none: string }) => (
+  <Card title={title} aside={<Net on={on} />}>
+    {!items ? <Empty>This could not be loaded. View again in a moment.</Empty> : !items.length ? <Empty>{none}</Empty> : (
+      <ul>{items.map((a) => (
+        <li key={a.id} className="flex gap-3 border-t border-line py-3 text-sm first:border-0">
+          <span className="min-w-0 flex-1">{a.text} {a.wallet && <Wallet a={a.wallet} />}</span>
+          <a className="whitespace-nowrap text-dim hover:text-accent" href={link(a.sig)} target="_blank" rel="noreferrer">{ago(new Date(a.time * 1000).toISOString())}</a>
+        </li>))}
+      </ul>)}
+  </Card>
+);

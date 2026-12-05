@@ -15,8 +15,10 @@ vi.mock("../lib/server/db", () => ({
     ((await h.db.query(`with t as (${q}) select coalesce(jsonb_agg(t),'[]') as r from t`.replaceAll("$1", "$1::jsonb"), [JSON.stringify(p)])).rows[0] as { r: unknown[] }).r,
 }));
 vi.mock("../lib/server/portfolio", () => ({
-  readPortfolio: async () => ({ positions: [{ size: 1 }], collateral: 5 }), readHoldings: async () => ({ sol: 3, tokens: [] }), readActivity: async () => { throw new Error("rpc down"); },
+  readPortfolio: async () => ({ positions: [{ size: 1 }], collateral: 5 }), readActivity: async () => { throw new Error("rpc down"); },
 }));
+const readMainnet = vi.hoisted(() => vi.fn(async () => ({ balances: { usd: 3, tokens: [] } })));
+vi.mock("../lib/server/mainnet", () => ({ readMainnet }));
 const traders = vi.hoisted(() => ({}) as Record<string, object>);
 vi.mock("../lib/perp", async (original) => {
   const m = await original<typeof import("../lib/perp")>();
@@ -78,12 +80,14 @@ describe("profile visibility", () => {
   const set = (w: W, visibility: string) => post(sign(w, "update_profile", "", { visibility, bio: "secret bio", display_name: "Ann" }));
   const view = (w: W, o: W) => post(sign(w, "view_profile", o.address));
 
-  it("public: anyone", async () => { await set(a, "public"); expect(await view(b, a)).toMatchObject({ allowed: true, bio: "secret bio", portfolio: { collateral: 5 }, holdings: { sol: 3 }, activity: null }); });
+  it("public: anyone", async () => { await set(a, "public"); expect(await view(b, a)).toMatchObject({ allowed: true, bio: "secret bio", portfolio: { collateral: 5 }, mainnet: { balances: { usd: 3 } }, activity: null }); });
   it("followers: only wallets following the owner", async () => {
     await set(a, "followers");
+    readMainnet.mockClear();
     const denied = await view(b, a);
+    expect(readMainnet).not.toHaveBeenCalled();
     expect(denied.allowed).toBe(false);
-    expect(JSON.stringify(denied)).not.toMatch(/secret|portfolio|holdings|activity|Ann/);
+    expect(JSON.stringify(denied)).not.toMatch(/secret|portfolio|mainnet|activity|Ann/);
     await post(sign(b, "follow", a.address));
     expect((await view(b, a)).allowed).toBe(true);
   });
@@ -99,6 +103,11 @@ describe("profile visibility", () => {
     await post(sign(a, "follow", b.address)); await post(sign(b, "follow", a.address));
     expect((await view(b, a)).allowed).toBe(false);
     expect((await view(a, a)).allowed).toBe(true);
+  });
+  it("limits how many profiles one visitor can open per minute", async () => {
+    const from = (ip: string) => action(new Request("http://x/api/action", { method: "POST", headers: { host: HOST, "x-real-ip": ip }, body: JSON.stringify(sign(b, "view_profile", a.address)) })).then((r) => r.status);
+    for (let i = 0; i < 20; i++) expect(await from("1.1.1.1")).toBe(200);
+    expect([await from("1.1.1.1"), await from("2.2.2.2")]).toEqual([429, 200]);
   });
   it("notifies the owner of views and blocked attempts, and logs views", async () => {
     await view(b, a);

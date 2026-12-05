@@ -74,7 +74,7 @@ function useAppState() {
     if (!publicKey || !signTransaction) return false;
     setToast({ text: `${label}…`, kind: "busy" });
     try {
-      const all = await Promise.all(ixs), fee = await priorityFee(connection, all);
+      const all = await Promise.all(ixs), fee = await priorityFee();
       let raw: Buffer, lastValidBlockHeight: number;
       for (let tries = 1; ; tries++) {
         const onWait = () => setToast({ text: `${label}: waiting for the next Pyth price…`, kind: "busy" });

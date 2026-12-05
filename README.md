@@ -85,17 +85,35 @@ One command lists a Pyth feed. It takes the id from Pyth's own catalogue, and re
 pnpm tsx scripts/add-market.ts --symbol JTO --leverage 5 --oi-cap 250_000
 ```
 
-## RPC
+## Mainnet data, devnet trading
 
-Devnet RPC is provided by [Helius](https://www.helius.dev) (developer plan). The browser only talks to `/api/rpc`, a small proxy that allows the methods the app needs, limits requests per visitor and adds the API key on the server. Transactions carry a priority fee based on recent fees for the same accounts. Helius' own `getPriorityFeeEstimate` is tried first, but devnet does not support it yet.
+**Transactions only ever go to devnet. Everything that is only read comes from mainnet.** The site marks which is which. The one exception is this app's own state (positions, balances, trades), which lives in the devnet program.
 
-Other Helius features in use, all called from the server:
+| | Network | Source | Cached |
+|---|---|---|---|
+| Prices | Mainnet | Pyth accounts, signed by the server | 1.5 s |
+| Token names and logos | Mainnet | Helius DAS | 1 day |
+| Priority fee hint | Mainnet | Helius `getPriorityFeeEstimate` | 20 s |
+| Profile: portfolio and USD value | Mainnet | Helius Wallet API `balances` | 5 min |
+| Profile: NFTs | Mainnet | Helius DAS `searchAssets` | 10 min |
+| Profile: wallet history | Mainnet | Helius Parsed Events | 2 min |
+| Profile: known name, wallet age | Mainnet | Wallet API `identity`, `getTransactionsForAddress` | 1 day |
+| Profile: positions and Stalkit trades | **Devnet** | The program, `getTransactionsForAddress` | no |
+| Trades, transfers, rescue, private balance | **Devnet** | | no |
 
-- **Webhook.** Helius calls `/api/helius-webhook` for every transaction of the program. The route checks a shared secret and adds notifications when a position is opened, sent, offered to you, rescued or liquidated. `scripts/helius-webhook.ts` creates it.
-- **`getTransactionsForAddress`** gives the activity feed on profiles. Devnet keeps two weeks.
-- **DAS `getAssetsByOwner`** gives the wallet holdings on profiles.
+- **Privacy.** The portfolio and history follow the profile's visibility setting, like the rest of the profile. The server does not even fetch them for a viewer who is not allowed. The same data is public on the chain.
+- **Fees.** This app's accounts do not exist on mainnet, so the hint is Jupiter Perpetuals' medium fee. `lib/fees.ts` keeps it between 1,000 and 50,000 microlamports per compute unit: never the lowest tier, and at most 0.00007 SOL for the largest possible transaction.
+- **Spam.** Tokens without a known price, dust, compressed NFTs and NFTs with a call to action for a name are hidden. The filter is simple and will miss some.
+- **USD values** are Helius estimates, updated hourly.
+- **Pictures** go through `/api/image`, so whoever made an NFT cannot see who is looking at it.
 
-Activity and holdings follow the profile's visibility setting in this app. The same data is public on the chain. Not used: Parsed Events (not served on devnet), Sender (its tip accounts are mainnet only) and Parsed Streams (needs an always-open connection, which this serverless app does not have).
+### Helius
+
+All calls are made by the server, on the developer plan. The browser never contacts Helius. Devnet RPC goes through `/api/rpc`, a small proxy that allows the methods the app needs, limits requests per visitor and adds the API key. The mainnet client in `lib/server/rpc.ts` has no way to send a transaction.
+
+**Webhook:** Helius calls `/api/helius-webhook` for every transaction of the devnet program. The route checks a shared secret and adds notifications when a position is opened, sent, offered to you, rescued or liquidated. `scripts/helius-webhook.ts` creates it.
+
+Not used: Sender (it would send mainnet transactions) and Parsed Streams (needs an always-open connection, which this serverless app does not have).
 
 ## Signatures
 
@@ -109,7 +127,7 @@ cp .env.example .env.local      # fill in the database values
 pnpm dev
 
 anchor build                    # needed once before the program tests
-pnpm test                       # 34 program tests, 26 API tests
+pnpm test                       # 34 program tests, 34 API tests
 scripts/deploy-devnet.sh          # deploy, list the markets, run the rescue story on devnet
 ```
 
@@ -122,6 +140,7 @@ For demos, open the site with `?burner=alice` to get a throwaway wallet stored i
 | `programs/solperp` | The Anchor program (on-chain name is still `solperp`; program id unchanged) |
 | `lib/perp.ts` | Typed client, shared by app, API, tests and scripts |
 | `lib/oracle.ts`, `lib/server/oracle.ts` | Signed price format, and the server that signs |
+| `lib/server/mainnet.ts` | Everything read from mainnet except prices |
 | `lib/shielded.ts`, `app/private` | Private balance |
 | `lib/server`, `app/api` | Signature checks, visibility rules, social data |
 | `lib/config.ts` | `APP_NAME`, the only place the display name is set |

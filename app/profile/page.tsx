@@ -10,7 +10,10 @@ export default function Me() {
   return (
     <Gate social why="Sign in to edit your profile and choose who can see it.">
       <div className="mx-auto max-w-4xl space-y-5">
-        <h1 className="text-2xl font-semibold">{inbox?.me?.display_name || (me && short(me))}</h1>
+        <div className="flex items-baseline justify-between gap-4">
+          <h1 className="text-2xl font-semibold">{inbox?.me?.display_name || (me && short(me))}</h1>
+          <Link className="text-sm text-accent" href={`/profile/${me}`}>Portfolio and history</Link>
+        </div>
         {inbox?.me && <ProfileForm key={me} initial={inbox.me} />}
         <Card title="Backup wallet" aside={<Link className="text-sm text-accent" href="/security">{trader?.backup ? "Manage" : "Set one up"}</Link>}>
           <p className="text-sm break-all text-dim">{trader?.backup ?? "No backup wallet yet. If this key is stolen, nothing can stop the thief."}</p>

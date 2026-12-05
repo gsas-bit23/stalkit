@@ -16,7 +16,7 @@ export function ProfileForm({ initial }: { initial: Profile }) {
       <div className="space-y-4">
         <Field label="Name" maxLength={40} value={f.display_name} onChange={(e) => set({ ...f, display_name: e.target.value })} />
         <Field label="Bio" maxLength={280} value={f.bio} onChange={(e) => set({ ...f, bio: e.target.value })} />
-        <fieldset><legend className="mb-2 text-sm text-dim">Who can see your profile and positions in this app</legend>
+        <fieldset><legend className="mb-2 text-sm text-dim">Who can see your profile in this app, including your positions, mainnet portfolio and history</legend>
           <div className="grid gap-2 sm:grid-cols-2">{Object.entries(VISIBILITY).map(([k, [name, hint]]) => (
             <label key={k} className={`cursor-pointer rounded-lg border p-3 ${f.visibility === k ? "border-accent bg-raised" : "border-line"}`}>
               <input type="radio" name="visibility" className="sr-only" checked={f.visibility === k} onChange={() => set({ ...f, visibility: k })} />

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BN } from "@coral-xyz/anchor";
 import { useApp } from "@/components/app-state";
 import { Positions, Incoming } from "@/components/positions";
-import { amount, Button, Card, ConnectButton, Countdown, Field, money, price$, Row, useNow } from "@/components/ui";
+import { amount, Button, Card, ConnectButton, Countdown, Field, Logo, money, price$, Row, useNow } from "@/components/ui";
 import { liquidationPrice, LIVE_MARKETS, px, qty, usd, type PythPrice } from "@/lib/perp";
 
 const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), { ssr: false, loading: () => <div className="h-[448px]" /> });
@@ -38,13 +38,16 @@ export default function Trade() {
 
 function Pairs() {
   const { market, setMarket, prices } = useApp();
+  const [tokens, setTokens] = useState<Record<string, { name: string; logo: string | null }>>({});
+  useEffect(() => { fetch("/api/tokens").then((r) => (r.ok ? r.json() : {})).then(setTokens).catch(() => {}); }, []);
   return (
     <div role="tablist" aria-label="Trading pair" className="flex flex-wrap gap-2">
       {LIVE_MARKETS.map((m) => {
         const p = prices[m.address], on = m === market;
         return (
-          <button key={m.address} role="tab" aria-selected={on} onClick={() => setMarket(m)} className={`rounded-lg border px-3 py-1.5 text-left text-sm ${on ? "border-accent bg-raised" : "border-line hover:border-dim"}`}>
-            <span className="block font-medium">{m.symbol}</span><span className="block text-xs text-dim">{p ? price$(p.price) : "—"}</span>
+          <button key={m.address} role="tab" aria-selected={on} onClick={() => setMarket(m)} title={tokens[m.symbol]?.name} className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-sm ${on ? "border-accent bg-raised" : "border-line hover:border-dim"}`}>
+            <Logo key={tokens[m.symbol]?.logo} src={tokens[m.symbol]?.logo} />
+            <span><span className="block font-medium">{m.symbol}</span><span className="block text-xs text-dim">{p ? price$(p.price) : "—"}</span></span>
           </button>
         );
       })}

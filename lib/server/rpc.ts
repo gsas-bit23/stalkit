@@ -6,30 +6,41 @@ const PUBLIC = "https://api.devnet.solana.com";
 export const serverRpcUrl = () =>
   process.env.RPC_URL || (process.env.HELIUS_API_KEY ? `https://devnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}` : PUBLIC);
 
-/** Helius-only methods (address history, DAS) for server routes. Errors never carry the URL. */
-export async function heliusRpc<T>(method: string, params: unknown): Promise<T> {
-  const r = await fetch(serverRpcUrl(), {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(8_000), cache: "no-store",
+/** JSON in, JSON out, for server routes. Errors never carry the URL, which holds the key. */
+async function call<T>(label: string, url: string, body?: object): Promise<T> {
+  const r = await fetch(url, {
+    method: body ? "POST" : "GET", headers: { "content-type": "application/json" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(8_000), cache: "no-store",
   }).catch(() => null);
   const j = await r?.json().catch(() => null);
-  if (!j?.result) throw new Error(`${method} failed (${j?.error?.code ?? r?.status ?? "network"})`);
-  return j.result;
+  if (!r?.ok || !j || j.error) throw new Error(`${label} failed (${j?.error?.code ?? r?.status ?? "network"})`);
+  return j;
 }
+const rpc = <T>(url: string, method: string, params: unknown) => call<{ result: T }>(method, url, { jsonrpc: "2.0", id: 1, method, params }).then((j) => j.result);
+
+/** Devnet: this app's own program. */
+export const devnetRpc = <T>(method: string, params: unknown) => rpc<T>(serverRpcUrl(), method, params);
+
+// Mainnet is read only. These are the only ways to reach it, and none of them can send a transaction.
+type MainnetRead = "getMultipleAccounts" | "getPriorityFeeEstimate" | "getAssetBatch" | "searchAssets" | "getTransactionsForAddress";
+const key = () => `api-key=${process.env.HELIUS_API_KEY}`;
+export const mainnetRpc = <T>(method: MainnetRead, params: unknown) => rpc<T>(`https://mainnet.helius-rpc.com/?${key()}`, method, params);
+export const walletApi = <T>(wallet: string, what: "balances" | "identity") => call<T>(what, `https://api.helius.xyz/v1/wallet/${wallet}/${what}?${key()}`);
+export const parsedHistory = <T>(body: object) => call<{ data: T[] }>("history", `https://mainnet.helius-rpc.com/v1/parsed-events/transaction-history?${key()}`, body).then((j) => j.data);
 
 const ALLOWED = new Set([
   "getAccountInfo", "getMultipleAccounts", "getProgramAccounts", "getLatestBlockhash", "getBlockHeight", "getSlot", "getHealth", "getBalance",
   "getTokenAccountBalance", "getMinimumBalanceForRentExemption", "getFeeForMessage", "simulateTransaction", "sendTransaction",
-  "getSignatureStatuses", "getSignaturesForAddress", "getRecentPrioritizationFees", "getPriorityFeeEstimate",
+  "getSignatureStatuses", "getSignaturesForAddress",
 ]);
 
-const LIMIT = 400, WINDOW = 60_000;
+const WINDOW = 60_000;
 const hits = new Map<string, { n: number; until: number }>();
 /** Per server instance, which is enough to stop one visitor from burning the RPC quota. */
-function limited(ip: string) {
-  const now = Date.now(), h = hits.get(ip);
+export function limited(req: Request, limit = 400, kind = "rpc") {
+  const id = `${kind}:${ip(req)}`, now = Date.now(), h = hits.get(id);
   if (hits.size > 5000) for (const [k, v] of hits) if (v.until < now) hits.delete(k);
-  if (!h || h.until < now) { hits.set(ip, { n: 1, until: now + WINDOW }); return false; }
-  return ++h.n > LIMIT;
+  if (!h || h.until < now) { hits.set(id, { n: 1, until: now + WINDOW }); return false; }
+  return ++h.n > limit;
 }
 
 /** In case an upstream error message ever quotes the URL we called. */
@@ -39,7 +50,7 @@ const fail = (status: number, message: string, id: unknown = null) =>
   Response.json({ jsonrpc: "2.0", id, error: { code: -32600, message } }, { status });
 
 export async function proxyRpc(req: Request): Promise<Response> {
-  if (limited(ip(req))) return fail(429, "Too many requests, slow down");
+  if (limited(req)) return fail(429, "Too many requests, slow down");
   const text = await req.text();
   if (text.length > 20_000) return fail(413, "Request too large");
   let body: { id?: unknown; method?: string; params?: unknown[] };
@@ -63,7 +74,7 @@ export async function proxyRpc(req: Request): Promise<Response> {
 const RING_ROUTES = /^(attestation|get(EncryptedUtxosByTags|ShieldedTransactionsBy(Tags|Nullifiers|Signature)|MerkleProofs|NonInclusionProofs)|prove\/[\w/-]+)$/;
 
 export async function proxyRing(req: Request, path: string): Promise<Response> {
-  if (limited(ip(req))) return fail(429, "Too many requests, slow down");
+  if (limited(req)) return fail(429, "Too many requests, slow down");
   if (!RING_ROUTES.test(path) || !process.env.HELIUS_API_KEY) return fail(400, "Not available");
   const body = req.method === "POST" ? await req.arrayBuffer() : undefined;
   if (body && body.byteLength > 500_000) return fail(413, "Request too large");

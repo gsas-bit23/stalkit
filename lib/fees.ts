@@ -1,28 +1,13 @@
-import { ComputeBudgetProgram, type Connection, type TransactionInstruction } from "@solana/web3.js";
+import { ComputeBudgetProgram, type TransactionInstruction } from "@solana/web3.js";
 
-const MIN = 10, MAX = 200_000; // microlamports per compute unit
-let estimates = true;
+/** Microlamports per compute unit. Mainnet's fee market is only a hint for devnet, so it is kept inside this range:
+ *  at least 1,000, so a transaction is never in the bottom tier, and at most 50,000, which costs 0.00007 SOL
+ *  for the largest possible transaction (1.4M compute units). Mainnet peaks are hundreds of times higher. */
+export const MIN_FEE = 1_000, MAX_FEE = 50_000;
+export const clampFee = (n: unknown) => Math.round(Math.min(MAX_FEE, Math.max(MIN_FEE, Number(n) || 0)));
 
-async function rpc(c: Connection, method: string, params: unknown[]) {
-  const r = await fetch(c.rpcEndpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-  const j = await r.json();
-  if (j.error) throw new Error(String(j.error.code));
-  return j.result;
-}
-
-/** Priority fee for a transaction writing to these accounts. Never blocks a transaction.
- *  Helius' getPriorityFeeEstimate is mainnet-only today, so on devnet this ends up using recent fees. */
-export async function priorityFee(c: Connection, ixs: TransactionInstruction[]): Promise<TransactionInstruction> {
-  const accounts = [...new Set(ixs.flatMap((i) => i.keys.filter((k) => k.isWritable).map((k) => k.pubkey.toBase58())))].slice(0, 64);
-  let fee = MIN;
-  try {
-    if (estimates) {
-      fee = await rpc(c, "getPriorityFeeEstimate", [{ accountKeys: accounts, options: { priorityLevel: "Medium" } }]).then((r) => r.priorityFeeEstimate);
-    } else throw new Error();
-  } catch {
-    estimates = false;
-    const recent: { prioritizationFee: number }[] = await rpc(c, "getRecentPrioritizationFees", [accounts]).catch(() => []);
-    fee = recent.map((r) => r.prioritizationFee).sort((a, b) => a - b)[Math.floor(recent.length * 0.75)] ?? MIN;
-  }
-  return ComputeBudgetProgram.setComputeUnitPrice({ microLamports: Math.round(Math.min(MAX, Math.max(MIN, fee || MIN))) });
+/** Priority fee for a devnet transaction. Never blocks it: without an answer the minimum is used. */
+export async function priorityFee(base = ""): Promise<TransactionInstruction> {
+  const hint = await fetch(`${base}/api/fee`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.json()).catch(() => null);
+  return ComputeBudgetProgram.setComputeUnitPrice({ microLamports: clampFee(hint?.mainnet) });
 }

@@ -42,6 +42,15 @@ export const Field = ({ label, unit, ...p }: InputHTMLAttributes<HTMLInputElemen
 export const Row = ({ k, children }: { k: string; children: ReactNode }) => (
   <div className="flex justify-between gap-4 py-1 text-sm"><span className="text-dim">{k}</span><span className="text-right">{children}</span></div>
 );
+/** Which network something belongs to. Data is read from mainnet, transactions only go to devnet. */
+export const Net = ({ on }: { on: "mainnet" | "devnet" }) => (
+  <span className={`rounded border px-1.5 py-0.5 text-xs font-normal whitespace-nowrap ${on === "mainnet" ? "border-accent/50 text-accent" : "border-warn/50 text-warn"}`}>{on === "mainnet" ? "mainnet data" : "devnet trading"}</span>
+);
+/** Pictures come from our own server (app/api/image). A missing one leaves an empty circle. */
+export const Logo = ({ src, className = "size-5 rounded-full" }: { src?: string | null; className?: string }) => {
+  const [bad, setBad] = useState(false);
+  return src && !bad ? <img src={src} alt="" loading="lazy" onError={() => setBad(true)} className={`shrink-0 object-cover ${className}`} /> : <span className={`shrink-0 bg-line ${className}`} />;
+};
 export const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-dim">{children}</p>;
 export const Wallet = ({ a }: { a: string }) => <Link href={`/profile/${a}`} title={a} className="font-medium hover:text-accent">{short(a)}</Link>;
 

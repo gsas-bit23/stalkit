@@ -2,7 +2,8 @@ import "server-only";
 import type { Signed } from "../auth-message";
 import { ApiError, isWallet, issueSession } from "./auth";
 import { sql } from "./db";
-import { readActivity, readHoldings, readPortfolio } from "./portfolio";
+import { readMainnet } from "./mainnet";
+import { readActivity, readPortfolio } from "./portfolio";
 
 export type Visibility = "public" | "followers" | "following" | "private";
 export type Profile = { wallet: string; display_name: string | null; bio: string | null; visibility: Visibility };
@@ -39,9 +40,9 @@ async function viewProfile(viewer: string, owner: string, message: string, signa
   }
   const base = { wallet: owner, allowed, self, ...rel };
   if (!allowed) return { ...base, visibility: profile!.visibility };
-  // A flaky devnet RPC should not hide the profile itself.
-  const [portfolio, holdings, activity] = await Promise.all([orNull(readPortfolio(owner)), orNull(readHoldings(owner)), orNull(readActivity(owner))]);
-  return { ...base, visibility: profile?.visibility ?? "public", display_name: profile?.display_name ?? null, bio: profile?.bio ?? null, portfolio, holdings, activity };
+  // A flaky RPC should not hide the profile itself.
+  const [portfolio, activity, mainnet] = await Promise.all([orNull(readPortfolio(owner)), orNull(readActivity(owner)), readMainnet(owner)]);
+  return { ...base, visibility: profile?.visibility ?? "public", display_name: profile?.display_name ?? null, bio: profile?.bio ?? null, portfolio, activity, mainnet };
 }
 
 function parseData(data: string): Record<string, unknown> {

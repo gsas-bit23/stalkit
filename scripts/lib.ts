@@ -24,7 +24,7 @@ export const deployer = loadKey(process.env.DEPLOYER_KEYPAIR || "../solperp-note
 
 export async function send(label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], ...signers: Keypair[]) {
   const all = await Promise.all(ixs);
-  const sig = await sendAndConfirmTransaction(connection, new Transaction().add(await priorityFee(connection, all), ...all), signers, { commitment: "confirmed" });
+  const sig = await sendAndConfirmTransaction(connection, new Transaction().add(await priorityFee(APP_URL), ...all), signers, { commitment: "confirmed" });
   console.log(`✓ ${label}\n  ${isLocal ? `local tx ${sig}` : `https://explorer.solana.com/tx/${sig}?cluster=devnet`}`);
   return sig;
 }
