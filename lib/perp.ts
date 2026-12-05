@@ -35,14 +35,16 @@ export const px = (n: number) => scaled(n, 1e10);
 
 export type MarketInfo = {
   index: number; symbol: string; name: string; feedId: string;
-  /** Pyth's sponsored price account on MAINNET. Only the server reads it; trading is on devnet. */
+  /** Pyth price account on MAINNET, Pyth's sponsored one unless `community` is set. Only the server reads it; trading is on devnet. */
   priceFeed: string;
   maxLeverage: number; maintenanceBps: number; feeBps: number; oiCap: number;
   /** Coinbase product for the history chart */
   chart: string | null;
   /** The token on MAINNET, for its name and logo */
   mint?: string;
-  /** On chain, but Pyth no longer updates its sponsored mainnet account, so no price is signed for it */
+  /** priceFeed is kept up to date by someone other than Pyth. The prices in it are still Pyth's, with the same checks. */
+  community?: boolean;
+  /** On chain, but nobody keeps a mainnet price account fresh, so no price is signed for it */
   paused?: boolean;
 };
 export type Market = MarketInfo & { address: string };

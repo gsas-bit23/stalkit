@@ -65,16 +65,17 @@ Known limits: no funding rate, full closes only. The admin can change timelock l
 
 Mainnet Pyth prices are relayed to this devnet app by a signed oracle. On a mainnet deployment the program would read Pyth directly.
 
-1. The server (`/api/oracle/price`) reads Pyth's sponsored price account on Solana mainnet, checks it, and signs the numbers.
+1. The server (`/api/oracle/price`) reads a Pyth price account on Solana mainnet, checks it (owner, account type, full verification, feed id), and signs the numbers.
 2. The app puts that signature in the transaction, as an instruction of Solana's Ed25519 program.
-3. The program checks the signer, the market, the feed id, the age (30 seconds at most) and the confidence (1% at most). Entry and exit prices include the confidence interval, against the trader. `programs/solperp/src/oracle.rs` documents the signed bytes.
+3. The program checks the signer, the market, the feed id, the age (75 seconds at most) and the confidence (1% at most). Entry and exit prices include the confidence interval, against the trader. `programs/solperp/src/oracle.rs` documents the signed bytes.
 
 What to know:
 
 - **You trust the signer.** Whoever holds that key could sign a false price. The admin can replace the key or change the age limit (5 to 120 seconds) with `scripts/set-oracle.ts`, at once and without a timelock.
-- **Pyth refreshes these feeds about once a minute**, or on a 0.5% move. Right after an update you trade immediately. Otherwise the app waits for the next one, usually under 45 seconds.
-- **BTC, ETH, HYPE and RAY are paused.** They are on chain, but Pyth is not keeping their sponsored mainnet accounts up to date ([it dropped many Solana feeds](https://dev-forum.pyth.network/t/deprecation-notice-push-feeds-solana-november-15th-2026/863) in November 2026).
-- Any signed price under 30 seconds old is valid, so a trader can pick between two recent ones. Fine for devnet, not for real money.
+- **Pyth refreshes these feeds about once a minute**, or on a 0.5% move. With the 75 second limit you can nearly always trade at once. If the price is too old, the app waits for the next one.
+- **BTC and ETH use community-maintained Pyth price accounts** (push oracle shard 7), because Pyth [stopped updating its own](https://dev-forum.pyth.network/t/deprecation-notice-push-feeds-solana-november-15th-2026/863) in November 2026. They hold genuine Pyth prices and pass the same checks as the others. If whoever updates them stops, those positions cannot be closed until it resumes.
+- **HYPE and RAY are paused.** They are on chain, but nobody keeps a mainnet price account for them fresh. `scripts/scan-feeds.ts` finds and checks such accounts.
+- Any signed price under 75 seconds old is valid, so a trader can pick between two recent ones. Fine for devnet, not for real money.
 - **Liquidators** use the same public route. Put the signed price in the transaction with `priceInstruction` from `lib/oracle.ts`, before `liquidate`. Use one market per transaction, because feeds refresh at different moments.
 
 ### Add a market

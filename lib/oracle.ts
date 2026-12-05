@@ -5,7 +5,7 @@ import bs58 from "bs58";
 
 export const DOMAIN = "stalkit-devnet-v1";
 /** Oldest price the program accepts, in seconds. The live value is in the on-chain Oracle account. */
-export const DEFAULT_MAX_AGE = 30;
+export const DEFAULT_MAX_AGE = 75;
 
 /** What /api/oracle/price returns. price and conf are Pyth's integers: the real value is price * 10^expo. */
 export type SignedPrice = {
