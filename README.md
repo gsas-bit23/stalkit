@@ -1,6 +1,6 @@
 # Stalkit
 
-Crypto perpetuals on Solana **devnet** (SOL, BTC, ETH, HYPE and more), with two things other perp exchanges don't have:
+Crypto perpetuals on Solana **devnet** (SOL, JUP, JTO, PYTH and more), with two things other perp exchanges don't have:
 
 1. **You can send an open position to another wallet** without closing it.
 2. **A backup wallet can rescue your account** if your key is stolen.
@@ -53,26 +53,37 @@ Design choices worth knowing:
 
 ## Trading
 
-- Isolated margin, up to 10x on SOL, BTC and ETH and 5x elsewhere, 5% maintenance margin, 0.1% fee on open and close.
-- **Markets:** SOL, BTC, ETH, HYPE, JITOSOL, JUP, PYTH, RAY. Each has its own Pyth feed, leverage limit, open interest cap and pool, so a loss in one cannot drain another. The list is [`lib/markets.json`](lib/markets.json).
-- **Price:** Pyth's on-chain push feeds. The program checks the owner, the market's feed id, full verification, age and confidence (1% at most). Entry and exit prices include the confidence interval, against the trader. There is no admin price.
-- **Price age:** up to **15 minutes**. This is a devnet tradeoff, not real-time pricing. Devnet push feeds refresh about every 5 minutes (we measured one at 250 seconds old), and the first version's 2 minute limit kept rejecting trades.
-- **Hourly pairs:** Pyth refreshes JUP, PYTH and RAY only about once an hour on devnet. They can be traded for 15 minutes after each update, and the app says so.
+- Isolated margin, up to 10x on SOL and 3x to 5x elsewhere, 5% maintenance margin, 0.1% fee on open and close.
+- **Markets:** SOL, JITOSOL, JUP, PYTH, JTO, MSOL, INF, JLP, ORE. Each has its own Pyth feed, leverage limit, open interest cap and pool, so a loss in one cannot drain another. The list is [`lib/markets.json`](lib/markets.json).
 - **Counterparty:** each market has its own mock USDC pool. Open interest per side is capped by that pool and by the market's limit.
 - **Sending a position** moves its margin, entry price and profit with it. It must be healthy when sent and when accepted.
 - **Liquidation** is permissionless and pays the liquidator 0.5% of notional from the margin.
 
-Known limits: no funding rate, full closes only. Because prices can be minutes old, someone watching a faster source can trade ahead of the pool. A real deployment needs pull updates in the same transaction (Pyth Hermes plus the Solana receiver). That is on the roadmap: Hermes has needed a Pyth API key since August 2026 and this project does not have one. The admin can change timelock lengths (30 seconds to 7 days); transfers already in progress keep their deadline.
+Known limits: no funding rate, full closes only. The admin can change timelock lengths (30 seconds to 7 days); transfers already in progress keep their deadline.
+
+### Prices
+
+Mainnet Pyth prices are relayed to this devnet app by a signed oracle. On a mainnet deployment the program would read Pyth directly.
+
+1. The server (`/api/oracle/price`) reads Pyth's sponsored price account on Solana mainnet, checks it, and signs the numbers.
+2. The app puts that signature in the transaction, as an instruction of Solana's Ed25519 program.
+3. The program checks the signer, the market, the feed id, the age (30 seconds at most) and the confidence (1% at most). Entry and exit prices include the confidence interval, against the trader. `programs/solperp/src/oracle.rs` documents the signed bytes.
+
+What to know:
+
+- **You trust the signer.** Whoever holds that key could sign a false price. The admin can replace the key or change the age limit (5 to 120 seconds) with `scripts/set-oracle.ts`, at once and without a timelock.
+- **Pyth refreshes these feeds about once a minute**, or on a 0.5% move. Right after an update you trade immediately. Otherwise the app waits for the next one, usually under 45 seconds.
+- **BTC, ETH, HYPE and RAY are paused.** They are on chain, but Pyth is not keeping their sponsored mainnet accounts up to date ([it dropped many Solana feeds](https://dev-forum.pyth.network/t/deprecation-notice-push-feeds-solana-november-15th-2026/863) in November 2026).
+- Any signed price under 30 seconds old is valid, so a trader can pick between two recent ones. Fine for devnet, not for real money.
+- **Liquidators** use the same public route. Put the signed price in the transaction with `priceInstruction` from `lib/oracle.ts`, before `liquidate`. Use one market per transaction, because feeds refresh at different moments.
 
 ### Add a market
 
-One command lists any Pyth feed. It checks the id against Pyth's own catalogue, and refuses feeds that are not being updated on devnet.
+One command lists a Pyth feed. It takes the id from Pyth's own catalogue, and refuses feeds that are not being updated on mainnet.
 
 ```bash
-pnpm tsx scripts/add-market.ts --symbol ETH --feed-id 0xff61… --price-feed 42amVS4K… --leverage 10 --oi-cap 1_000_000
+pnpm tsx scripts/add-market.ts --symbol JTO --leverage 5 --oi-cap 250_000
 ```
-
-Most other tokens (XRP, DOGE, SUI and so on) have a Pyth account on devnet that nobody updates, so they are not listed.
 
 ## RPC
 
@@ -98,11 +109,11 @@ cp .env.example .env.local      # fill in the database values
 pnpm dev
 
 anchor build                    # needed once before the program tests
-pnpm test                       # 27 program tests, 22 API tests
+pnpm test                       # 34 program tests, 26 API tests
 scripts/deploy-devnet.sh          # deploy, list the markets, run the rescue story on devnet
 ```
 
-Program tests run the compiled program in LiteSVM with Pyth-format price accounts, so they use the same oracle code as devnet.
+Program tests run the compiled program in LiteSVM with signed prices, so they use the same oracle code as devnet.
 
 For demos, open the site with `?burner=alice` to get a throwaway wallet stored in the browser. Different names give different wallets. `?burner=off` turns it off. Devnet only.
 
@@ -110,6 +121,7 @@ For demos, open the site with `?burner=alice` to get a throwaway wallet stored i
 |---|---|
 | `programs/solperp` | The Anchor program (on-chain name is still `solperp`; program id unchanged) |
 | `lib/perp.ts` | Typed client, shared by app, API, tests and scripts |
+| `lib/oracle.ts`, `lib/server/oracle.ts` | Signed price format, and the server that signs |
 | `lib/shielded.ts`, `app/private` | Private balance |
 | `lib/server`, `app/api` | Signature checks, visibility rules, social data |
 | `lib/config.ts` | `APP_NAME`, the only place the display name is set |

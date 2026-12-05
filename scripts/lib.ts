@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, sendAndConfirmTransaction, SystemProgram, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import { priorityFee } from "../lib/fees";
+import { freshPrice, priceInstruction } from "../lib/oracle";
 import { getProgram, instructions, MARKETS, marketPda, type Market, type MarketInfo } from "../lib/perp";
 
 const helius = process.env.HELIUS_API_KEY && `https://devnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}`;
@@ -34,6 +35,10 @@ export async function listMarket(m: MarketInfo) {
   if (await program.account.market.fetchNullable(marketPda(m.index))) return console.log(`· ${m.symbol} already listed`);
   await send(`list ${m.symbol}-PERP (market ${m.index}, ${marketPda(m.index)})`, [ix.addMarket(deployer.publicKey, m)], deployer);
 }
+/** Where signed prices come from. Keepers and liquidators can use the same public route. */
+export const APP_URL = process.env.APP_URL || "https://stalkit.vercel.app";
+/** Put this in the transaction before any instruction that needs the price. */
+export const price = async (m: Market) => priceInstruction(await freshPrice(m.symbol, { base: APP_URL, headroom: 8 }));
 export const market = (symbol: string): Market => {
   const m = MARKETS.find((x) => x.symbol === symbol);
   if (!m) throw new Error(`${symbol} is not in lib/markets.json`);

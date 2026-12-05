@@ -42,7 +42,7 @@ export function Positions() {
               ? <><span className="text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => send("Cancel transfer", [ix.cancelTransfer(publicKey!, p, publicKey!)])}>Cancel</Button></>
               : <Button onClick={() => setSending(p)}>Send</Button>}
             <Button onClick={() => setEditing(p)}>Margin</Button>
-            <Button onClick={() => send("Close position", [ix.close(publicKey!, p)])}>Close</Button>
+            <Button onClick={() => send("Close position", [ix.close(publicKey!, p)], [p.market])}>Close</Button>
           </div>
         )} />
       )}
@@ -67,7 +67,7 @@ function SendModal({ p, onClose }: { p: Position; onClose: () => void }) {
       <p className="my-4 rounded-lg bg-bg p-3 text-sm">{instant ? "This is your backup wallet, so the position moves instantly." : `There is a ${Math.round(transferDelay / 60) || 1} minute timelock, then the recipient has to accept. You or your backup wallet can cancel until then.`}</p>
       <div className="flex justify-end gap-2">
         <Button tone="ghost" onClick={onClose}>Back</Button>
-        <Button tone="primary" disabled={!key || key.equals(publicKey!)} onClick={async () => { if (await send("Send position", [ix.proposeTransfer(publicKey!, p, key!)])) onClose(); }}>Send position</Button>
+        <Button tone="primary" disabled={!key || key.equals(publicKey!)} onClick={async () => { if (await send("Send position", [ix.proposeTransfer(publicKey!, p, key!)], instant ? [] : [p.market])) onClose(); }}>Send position</Button>
       </div>
     </Modal>
   );
@@ -77,13 +77,13 @@ function MarginModal({ p, onClose }: { p: Position; onClose: () => void }) {
   const { publicKey, trader, ix, send } = useApp();
   const [value, setValue] = useState("");
   const n = Number(value) || 0;
-  const go = async (text: string, i: ReturnType<typeof ix.addMargin>) => { if (await send(text, [i])) onClose(); };
+  const go = async (text: string, i: ReturnType<typeof ix.addMargin>, priced: string[] = []) => { if (await send(text, [i], priced)) onClose(); };
   return (
     <Modal title={`Margin for ${label(p)}`} onClose={onClose}>
       <p className="mb-4 text-sm text-dim">Margin {money(p.margin)} mUSDC. Free collateral {money(trader?.collateral ?? 0)} mUSDC.</p>
       <Field label="Amount" unit="mUSDC" autoFocus inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
       <div className="mt-4 flex justify-end gap-2">
-        <Button disabled={!n || !!p.pendingOwner} onClick={() => go("Remove margin", ix.removeMargin(publicKey!, p, usd(n)))}>Remove</Button>
+        <Button disabled={!n || !!p.pendingOwner} onClick={() => go("Remove margin", ix.removeMargin(publicKey!, p, usd(n)), [p.market])}>Remove</Button>
         <Button tone="primary" disabled={!n || n > (trader?.collateral ?? 0)} onClick={() => go("Add margin", ix.addMargin(publicKey!, p, usd(n)))}>Add</Button>
       </div>
     </Modal>
@@ -100,7 +100,7 @@ export function Incoming() {
         return (
           <div className="flex items-center justify-end gap-2">
             <span className="text-dim">From <Wallet a={p.owner} /></span>
-            <Button tone="primary" disabled={locked} onClick={() => send("Accept position", [...(trader ? [] : [ix.initTrader(publicKey!, publicKey!)]), ix.acceptTransfer(publicKey!, p)])}>{locked ? <>Accept in <Countdown until={p.transferReadyAt} /></> : "Accept"}</Button>
+            <Button tone="primary" disabled={locked} onClick={() => send("Accept position", [...(trader ? [] : [ix.initTrader(publicKey!, publicKey!)]), ix.acceptTransfer(publicKey!, p)], [p.market])}>{locked ? <>Accept in <Countdown until={p.transferReadyAt} /></> : "Accept"}</Button>
             <Button onClick={() => send("Decline position", [ix.cancelTransfer(publicKey!, p, new PublicKey(p.owner))])}>Decline</Button>
           </div>
         );

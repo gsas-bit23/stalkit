@@ -6,12 +6,13 @@ import bs58 from "bs58";
 import { buildMessage, type Action } from "@/lib/auth-message";
 import * as perp from "@/lib/perp";
 import { priorityFee } from "@/lib/fees";
+import { ageOf, DEFAULT_MAX_AGE, freshPrice, priceInstruction } from "@/lib/oracle";
 import type { Market, Position, Prices, Trader } from "@/lib/perp";
 
 export type Protected = Trader & { positions: Position[] };
 type Chain = {
   trader: Trader | null; balance: number; positions: Position[]; incoming: Position[]; guarded: Protected[];
-  transferDelay: number; backupDelay: number; deployed: boolean;
+  transferDelay: number; backupDelay: number; maxPriceAge: number; deployed: boolean;
 };
 export type Notification = { id: number; kind: string; actor: string; payload: { sig?: string; symbol?: string | null } | null; read: boolean; created_at: string };
 export type Thread = { peer: string; body: string; sender: string; created_at: string };
@@ -19,7 +20,7 @@ export type Profile = { wallet: string; display_name: string | null; bio: string
 type Inbox = { notifications: Notification[]; threads: Thread[]; me: Profile | null };
 type Toast = { text: string; kind: "ok" | "error" | "busy"; sig?: string };
 
-const empty: Chain = { trader: null, balance: 0, positions: [], incoming: [], guarded: [], transferDelay: 600, backupDelay: 600, deployed: true };
+const empty: Chain = { trader: null, balance: 0, positions: [], incoming: [], guarded: [], transferDelay: 600, backupDelay: 600, maxPriceAge: DEFAULT_MAX_AGE, deployed: true };
 
 function useAppState() {
   const { connection } = useConnection();
@@ -39,16 +40,16 @@ function useAppState() {
 
   // ---- on-chain polling
   useEffect(() => {
-    const tick = () => perp.fetchPrices(connection).then(setPrices).catch(() => {});
+    const tick = () => perp.fetchPrices().then(setPrices).catch(() => {});
     tick();
-    const t = setInterval(tick, 5000);
+    const t = setInterval(tick, 2500);
     return () => clearInterval(t);
-  }, [connection]);
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
-      const protocol = await program.account.protocol.fetchNullable(perp.PROTOCOL);
-      const delays = { transferDelay: protocol?.transferDelay.toNumber() ?? 600, backupDelay: protocol?.backupDelay.toNumber() ?? 600, deployed: !!protocol };
+      const [protocol, oracle] = await Promise.all([program.account.protocol.fetchNullable(perp.PROTOCOL), program.account.oracle.fetchNullable(perp.ORACLE)]);
+      const delays = { transferDelay: protocol?.transferDelay.toNumber() ?? 600, backupDelay: protocol?.backupDelay.toNumber() ?? 600, maxPriceAge: oracle?.maxPriceAge.toNumber() ?? DEFAULT_MAX_AGE, deployed: !!protocol };
       if (!me || !protocol) return setChain({ ...empty, ...delays });
       const key = new PublicKey(me);
       const [trader, positions, incoming, traders, balance] = await Promise.all([
@@ -67,15 +68,26 @@ function useAppState() {
     return () => clearInterval(t);
   }, [refresh]);
 
-  /** Signs with the wallet, sends through our own devnet RPC (never the wallet's network), waits for confirmation. */
-  const send = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[]) => {
+  /** `priced` lists the markets whose price the program needs; a fresh signed price for each goes first in the transaction.
+   *  Signs with the wallet, sends through our own devnet RPC (never the wallet's network), waits for confirmation. */
+  const send = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = []) => {
     if (!publicKey || !signTransaction) return false;
     setToast({ text: `${label}…`, kind: "busy" });
     try {
       const all = await Promise.all(ixs), fee = await priorityFee(connection, all);
-      const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash();
-      const tx = new Transaction({ feePayer: publicKey, blockhash, lastValidBlockHeight }).add(fee, ...all);
-      const raw = (await signTransaction(tx)).serialize();
+      let raw: Buffer, lastValidBlockHeight: number;
+      for (let tries = 1; ; tries++) {
+        const onWait = () => setToast({ text: `${label}: waiting for the next Pyth price…`, kind: "busy" });
+        const prices = await Promise.all(priced.map((market) => freshPrice(perp.marketOf({ market }).symbol, { maxAge: chain.maxPriceAge, onWait })));
+        const latest = await connection.getLatestBlockhash();
+        lastValidBlockHeight = latest.lastValidBlockHeight;
+        if (tries === 1) setToast({ text: `${label}…`, kind: "busy" });
+        raw = (await signTransaction(new Transaction({ feePayer: publicKey, ...latest }).add(fee, ...prices.map(priceInstruction), ...all))).serialize();
+        // The wallet window may have been open for a while. The program would refuse the old price, so ask again with a new one.
+        if (!prices.some((p) => ageOf(p) > chain.maxPriceAge - 3)) break;
+        if (tries === 3) throw new Error("The price expired before the wallet signed. Please try again.");
+        setToast({ text: "The price expired while you were signing. Please sign again with the new one.", kind: "busy" });
+      }
       // RPC nodes can be a moment behind the previous transaction, so a failed pre-check gets one more try.
       const sig = await connection.sendRawTransaction(raw).catch(async () => {
         await new Promise((r) => setTimeout(r, 2000));
@@ -95,7 +107,7 @@ function useAppState() {
       setToast({ text: explain(e), kind: "error" });
       return false;
     }
-  }, [publicKey, signTransaction, connection, refresh]);
+  }, [publicKey, signTransaction, connection, refresh, chain.maxPriceAge]);
 
   // ---- social API
   const act = useCallback(async <T,>(action: Action, target = "", data: object = {}): Promise<T | null> => {
@@ -149,7 +161,7 @@ function explain(e: unknown): string {
   const err = e as { message?: string; logs?: string[]; transactionLogs?: string[] };
   const text = [err?.message, ...(err?.transactionLogs ?? err?.logs ?? [])].join("\n");
   const anchor = text.match(/Error Message: (.+?)\.?(\n|"|$)/)?.[1];
-  if (/StalePrice/.test(text)) return `Pyth has not updated this price for over ${perp.MAX_PRICE_AGE / 60} minutes. Try again after its next update.`;
+  if (/StalePrice/.test(text)) return "The price got too old before the transaction landed. Please try again.";
   if (anchor) return anchor;
   if (/no record of a prior credit|insufficient (lamports|funds for (fee|rent))/i.test(text)) return "This wallet needs devnet SOL for fees. Get some free at faucet.solana.com";
   if (/reject|declined|denied/i.test(text)) return "Cancelled in wallet";

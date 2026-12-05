@@ -4,7 +4,7 @@
 //! Every market has its own Pyth feed, limits and pool, so one market's losses cannot drain another.
 //! All user money sits in one vault. `Trader.collateral`, `Position.margin` and `Market.pool` are
 //! ledger entries over it, so: vault balance == sum(collateral) + sum(margin) + sum(pool).
-use anchor_lang::prelude::*;
+use anchor_lang::{prelude::*, solana_program::sysvar};
 use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, Transfer};
 
 pub mod oracle;
@@ -44,7 +44,7 @@ pub mod solperp {
         Ok(())
     }
 
-    /// Lists any Pyth feed. The feed id and price account are fixed for the life of the market.
+    /// Lists any Pyth feed. The feed id is fixed for the life of the market.
     /// The pool starts at the OI cap (mock USDC), which is also the most each side can ever hold.
     pub fn add_market(ctx: Context<AddMarket>, index: u16, params: MarketParams) -> Result<()> {
         let a = ctx.accounts;
@@ -57,11 +57,10 @@ pub mod solperp {
                 && params.oi_cap > 0,
             PerpError::BadMarket
         );
-        oracle::parse(&a.price_feed, &params.feed_id)?;
         a.protocol.market_count += 1;
         a.market.set_inner(Market {
             index,
-            price_feed: a.price_feed.key(),
+            unused: Pubkey::default(),
             pool: params.oi_cap,
             oi_long: 0,
             oi_short: 0,
@@ -76,6 +75,15 @@ pub mod solperp {
         check_delays(transfer_delay, backup_delay)?;
         ctx.accounts.protocol.transfer_delay = transfer_delay;
         ctx.accounts.protocol.backup_delay = backup_delay;
+        Ok(())
+    }
+
+    /// Sets who may sign prices and how old they may be. Takes effect at once: the admin is trusted here,
+    /// and a leaked signer key has to be replaceable immediately.
+    pub fn set_oracle(ctx: Context<SetOracle>, signer: Pubkey, max_price_age: i64) -> Result<()> {
+        require!(signer != Pubkey::default(), PerpError::BadWallet);
+        require!((5..=120).contains(&max_price_age), PerpError::BadAmount);
+        ctx.accounts.oracle.set_inner(Oracle { signer, max_price_age, bump: ctx.bumps.oracle });
         Ok(())
     }
 
@@ -154,7 +162,7 @@ pub mod solperp {
     pub fn open_position(ctx: Context<OpenPosition>, id: u64, is_long: bool, size: u64, margin: u64, limit_price: u64) -> Result<()> {
         let a = ctx.accounts;
         let t = now()?;
-        let entry = oracle::read(&a.price_feed, &a.market.params.feed_id, t)?.exec(is_long);
+        let entry = oracle::read(&a.instructions, &a.oracle, &a.market, t)?.exec(is_long);
         require!(limit_price == 0 || (is_long && entry <= limit_price) || (!is_long && entry >= limit_price), PerpError::Slippage);
         let notional = notional(size, entry);
         require!(size > 0 && margin >= MIN_MARGIN, PerpError::BadAmount);
@@ -188,7 +196,7 @@ pub mod solperp {
 
     pub fn close_position(ctx: Context<ClosePosition>) -> Result<()> {
         let a = ctx.accounts;
-        let exit = oracle::read(&a.price_feed, &a.market.params.feed_id, now()?)?.exec(!a.position.is_long);
+        let exit = oracle::read(&a.instructions, &a.oracle, &a.market, now()?)?.exec(!a.position.is_long);
         let fee = bps(notional(a.position.size, exit), a.market.params.fee_bps as u128) as u64;
         let payout = settle(&mut a.market, &a.position, exit, a.position.margin);
         let fee = fee.min(payout);
@@ -208,7 +216,7 @@ pub mod solperp {
         let a = ctx.accounts;
         // The receiver of a pending transfer must get what they were shown.
         require!(!a.position.is_pending(), PerpError::TransferPending);
-        let price = oracle::read(&a.price_feed, &a.market.params.feed_id, now()?)?.price;
+        let price = oracle::read(&a.instructions, &a.oracle, &a.market, now()?)?.price;
         let p = &mut a.position;
         p.margin = p.margin.checked_sub(amount).ok_or(PerpError::BadAmount)?;
         require!(p.margin >= MIN_MARGIN, PerpError::BadAmount);
@@ -220,7 +228,7 @@ pub mod solperp {
     /// Permissionless. Whatever is left after loss and fee goes back to the position owner.
     pub fn liquidate(ctx: Context<Liquidate>) -> Result<()> {
         let a = ctx.accounts;
-        let price = oracle::read(&a.price_feed, &a.market.params.feed_id, now()?)?.price;
+        let price = oracle::read(&a.instructions, &a.oracle, &a.market, now()?)?.price;
         require!(!a.position.is_healthy(price, &a.market), PerpError::Healthy);
         let fee = (bps(notional(a.position.size, price), LIQ_FEE_BPS) as u64).min(a.position.margin);
         let payout = settle(&mut a.market, &a.position, price, a.position.margin - fee);
@@ -240,7 +248,7 @@ pub mod solperp {
             return Ok(());
         }
         let t = now()?;
-        let price = oracle::read(&a.price_feed, &a.market.params.feed_id, t)?.price;
+        let price = oracle::read(&a.instructions, &a.oracle, &a.market, t)?.price;
         require!(a.position.is_healthy(price, &a.market), PerpError::Unhealthy);
         a.position.pending_owner = new_owner;
         a.position.transfer_ready_at = t + a.protocol.transfer_delay;
@@ -251,7 +259,7 @@ pub mod solperp {
         let a = ctx.accounts;
         let t = now()?;
         require!(t >= a.position.transfer_ready_at, PerpError::Timelocked);
-        let price = oracle::read(&a.price_feed, &a.market.params.feed_id, t)?.price;
+        let price = oracle::read(&a.instructions, &a.oracle, &a.market, t)?.price;
         require!(a.position.is_healthy(price, &a.market), PerpError::Unhealthy);
         a.position.give_to(a.receiver.key());
         Ok(())
@@ -382,6 +390,16 @@ pub struct Protocol {
     pub bump: u8,
 }
 
+#[account]
+#[derive(InitSpace)]
+pub struct Oracle {
+    /// ed25519 key that signs the mainnet Pyth prices relayed to this program
+    pub signer: Pubkey,
+    /// seconds
+    pub max_price_age: i64,
+    pub bump: u8,
+}
+
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, InitSpace)]
 pub struct MarketParams {
     /// ASCII, zero padded
@@ -400,8 +418,8 @@ pub struct MarketParams {
 #[derive(InitSpace)]
 pub struct Market {
     pub index: u16,
-    /// the PriceUpdateV2 account this market reads
-    pub price_feed: Pubkey,
+    /// Was a devnet Pyth account. Kept so that markets listed before the signed oracle still decode.
+    pub unused: Pubkey,
     pub pool: u64,
     pub oi_long: u64,
     pub oi_short: u64,
@@ -485,7 +503,7 @@ impl Position {
 // -------------------------------------------------------------------- accounts
 //
 // `OpenPosition` proves the market is real (PDA check) and stores it in the position. Every later
-// instruction only has to match it: position.market -> market.price_feed.
+// instruction only has to match it: position.market -> market -> the signed price for that market.
 
 #[derive(Accounts)]
 pub struct InitProtocol<'info> {
@@ -521,8 +539,6 @@ pub struct AddMarket<'info> {
     pub mint: Box<Account<'info, Mint>>,
     #[account(mut, seeds = [b"vault"], bump)]
     pub vault: Box<Account<'info, TokenAccount>>,
-    /// CHECK: validated by oracle::parse, then pinned in the market
-    pub price_feed: AccountInfo<'info>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
 }
@@ -532,6 +548,17 @@ pub struct SetDelays<'info> {
     pub admin: Signer<'info>,
     #[account(mut, seeds = [b"protocol"], bump = protocol.bump, has_one = admin)]
     pub protocol: Account<'info, Protocol>,
+}
+
+#[derive(Accounts)]
+pub struct SetOracle<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"protocol"], bump = protocol.bump, has_one = admin)]
+    pub protocol: Account<'info, Protocol>,
+    #[account(init_if_needed, payer = admin, space = 8 + Oracle::INIT_SPACE, seeds = [b"oracle"], bump)]
+    pub oracle: Account<'info, Oracle>,
+    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
@@ -600,14 +627,17 @@ pub struct OwnerOrBackup<'info> {
 pub struct OpenPosition<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
-    #[account(mut, seeds = [AUTHORITY, &market.index.to_le_bytes()], bump = market.bump, has_one = price_feed)]
+    #[account(mut, seeds = [AUTHORITY, &market.index.to_le_bytes()], bump = market.bump)]
     pub market: Box<Account<'info, Market>>,
     #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
     pub trader: Box<Account<'info, Trader>>,
     #[account(init, payer = owner, space = 8 + Position::INIT_SPACE, seeds = [b"position", owner.key().as_ref(), &id.to_le_bytes()], bump)]
     pub position: Box<Account<'info, Position>>,
-    /// CHECK: pinned by has_one, validated by oracle::read
-    pub price_feed: AccountInfo<'info>,
+    #[account(seeds = [b"oracle"], bump = oracle.bump)]
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
+    #[account(address = sysvar::instructions::ID)]
+    pub instructions: AccountInfo<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -615,33 +645,38 @@ pub struct OpenPosition<'info> {
 pub struct ClosePosition<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
-    #[account(mut, has_one = price_feed)]
+    #[account(mut)]
     pub market: Box<Account<'info, Market>>,
     #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = owner, has_one = market, close = owner)]
     pub position: Box<Account<'info, Position>>,
-    /// CHECK: pinned by has_one, validated by oracle::read
-    pub price_feed: AccountInfo<'info>,
+    #[account(seeds = [b"oracle"], bump = oracle.bump)]
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
+    #[account(address = sysvar::instructions::ID)]
+    pub instructions: AccountInfo<'info>,
 }
 
 #[derive(Accounts)]
 pub struct AdjustMargin<'info> {
     pub owner: Signer<'info>,
-    #[account(has_one = price_feed)]
     pub market: Box<Account<'info, Market>>,
     #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = owner, has_one = market)]
     pub position: Box<Account<'info, Position>>,
-    /// CHECK: pinned by has_one, validated by oracle::read
-    pub price_feed: AccountInfo<'info>,
+    #[account(seeds = [b"oracle"], bump = oracle.bump)]
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
+    #[account(address = sysvar::instructions::ID)]
+    pub instructions: AccountInfo<'info>,
 }
 
 #[derive(Accounts)]
 pub struct Liquidate<'info> {
     pub liquidator: Signer<'info>,
-    #[account(mut, has_one = price_feed)]
+    #[account(mut)]
     pub market: Box<Account<'info, Market>>,
     #[account(mut, has_one = owner, has_one = market, close = owner)]
     pub position: Box<Account<'info, Position>>,
@@ -656,8 +691,11 @@ pub struct Liquidate<'info> {
         constraint = liquidator.key() != owner.key() @ PerpError::Unauthorized
     )]
     pub liquidator_trader: Box<Account<'info, Trader>>,
-    /// CHECK: pinned by has_one, validated by oracle::read
-    pub price_feed: AccountInfo<'info>,
+    #[account(seeds = [b"oracle"], bump = oracle.bump)]
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
+    #[account(address = sysvar::instructions::ID)]
+    pub instructions: AccountInfo<'info>,
 }
 
 #[derive(Accounts)]
@@ -665,28 +703,32 @@ pub struct ProposeTransfer<'info> {
     pub owner: Signer<'info>,
     #[account(seeds = [b"protocol"], bump = protocol.bump)]
     pub protocol: Box<Account<'info, Protocol>>,
-    #[account(has_one = price_feed)]
     pub market: Box<Account<'info, Market>>,
     #[account(seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = owner, has_one = market)]
     pub position: Box<Account<'info, Position>>,
-    /// CHECK: pinned by has_one, validated by oracle::read
-    pub price_feed: AccountInfo<'info>,
+    #[account(seeds = [b"oracle"], bump = oracle.bump)]
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
+    #[account(address = sysvar::instructions::ID)]
+    pub instructions: AccountInfo<'info>,
 }
 
 #[derive(Accounts)]
 pub struct AcceptTransfer<'info> {
     pub receiver: Signer<'info>,
-    #[account(has_one = price_feed)]
     pub market: Box<Account<'info, Market>>,
     /// The receiver must already have a trader account.
     #[account(seeds = [b"trader", receiver.key().as_ref()], bump = trader.bump)]
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = market, constraint = position.pending_owner == receiver.key() @ PerpError::Unauthorized)]
     pub position: Box<Account<'info, Position>>,
-    /// CHECK: pinned by has_one, validated by oracle::read
-    pub price_feed: AccountInfo<'info>,
+    #[account(seeds = [b"oracle"], bump = oracle.bump)]
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: the instructions sysvar, where oracle::read looks for the signed price
+    #[account(address = sysvar::instructions::ID)]
+    pub instructions: AccountInfo<'info>,
 }
 
 #[derive(Accounts)]
@@ -713,9 +755,9 @@ pub struct Rescue<'info> {
 
 #[error_code]
 pub enum PerpError {
-    #[msg("Price account is not a valid Pyth update for this market")]
+    #[msg("This transaction has no valid signed price for this market")]
     BadOracle,
-    #[msg("Pyth price is too old, try again in a moment")]
+    #[msg("The signed price is too old, try again in a moment")]
     StalePrice,
     #[msg("Pyth price is too uncertain right now")]
     PriceUncertain,

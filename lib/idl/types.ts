@@ -65,10 +65,26 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "priceFeed",
-          "relations": [
-            "market"
-          ]
+          "name": "oracle",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
         }
       ],
       "args": []
@@ -127,10 +143,26 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "priceFeed",
-          "relations": [
-            "market"
-          ]
+          "name": "oracle",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
         }
       ],
       "args": [
@@ -143,7 +175,7 @@ export type Solperp = {
     {
       "name": "addMarket",
       "docs": [
-        "Lists any Pyth feed. The feed id and price account are fixed for the life of the market.",
+        "Lists any Pyth feed. The feed id is fixed for the life of the market.",
         "The pool starts at the OI cap (mock USDC), which is also the most each side can ever hold."
       ],
       "discriminator": [
@@ -251,9 +283,6 @@ export type Solperp = {
               }
             ]
           }
-        },
-        {
-          "name": "priceFeed"
         },
         {
           "name": "tokenProgram",
@@ -433,10 +462,26 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "priceFeed",
-          "relations": [
-            "market"
-          ]
+          "name": "oracle",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
         }
       ],
       "args": []
@@ -964,10 +1009,26 @@ export type Solperp = {
           }
         },
         {
-          "name": "priceFeed",
-          "relations": [
-            "market"
-          ]
+          "name": "oracle",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
         }
       ],
       "args": []
@@ -1070,10 +1131,26 @@ export type Solperp = {
           }
         },
         {
-          "name": "priceFeed",
-          "relations": [
-            "market"
-          ]
+          "name": "oracle",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
         },
         {
           "name": "systemProgram",
@@ -1179,10 +1256,26 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "priceFeed",
-          "relations": [
-            "market"
-          ]
+          "name": "oracle",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
         }
       ],
       "args": [
@@ -1246,10 +1339,26 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "priceFeed",
-          "relations": [
-            "market"
-          ]
+          "name": "oracle",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
         }
       ],
       "args": [
@@ -1518,6 +1627,86 @@ export type Solperp = {
       ]
     },
     {
+      "name": "setOracle",
+      "docs": [
+        "Sets who may sign prices and how old they may be. Takes effect at once: the admin is trusted here,",
+        "and a leaked signer key has to be replaceable immediately."
+      ],
+      "discriminator": [
+        186,
+        128,
+        81,
+        104,
+        74,
+        79,
+        18,
+        224
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "oracle",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "signer",
+          "type": "pubkey"
+        },
+        {
+          "name": "maxPriceAge",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "withdraw",
       "discriminator": [
         183,
@@ -1645,6 +1834,19 @@ export type Solperp = {
       ]
     },
     {
+      "name": "oracle",
+      "discriminator": [
+        139,
+        194,
+        131,
+        179,
+        140,
+        179,
+        229,
+        244
+      ]
+    },
+    {
       "name": "position",
       "discriminator": [
         170,
@@ -1688,12 +1890,12 @@ export type Solperp = {
     {
       "code": 6000,
       "name": "badOracle",
-      "msg": "Price account is not a valid Pyth update for this market"
+      "msg": "This transaction has no valid signed price for this market"
     },
     {
       "code": 6001,
       "name": "stalePrice",
-      "msg": "Pyth price is too old, try again in a moment"
+      "msg": "The signed price is too old, try again in a moment"
     },
     {
       "code": 6002,
@@ -1792,9 +1994,9 @@ export type Solperp = {
             "type": "u16"
           },
           {
-            "name": "priceFeed",
+            "name": "unused",
             "docs": [
-              "the PriceUpdateV2 account this market reads"
+              "Was a devnet Pyth account. Kept so that markets listed before the signed oracle still decode."
             ],
             "type": "pubkey"
           },
@@ -1875,6 +2077,32 @@ export type Solperp = {
               "most open interest per side, 6 decimals"
             ],
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "oracle",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "signer",
+            "docs": [
+              "ed25519 key that signs the mainnet Pyth prices relayed to this program"
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "maxPriceAge",
+            "docs": [
+              "seconds"
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }
@@ -2018,17 +2246,6 @@ export type Solperp = {
           }
         ]
       }
-    }
-  ],
-  "constants": [
-    {
-      "name": "maxAgeSecs",
-      "docs": [
-        "Devnet push feeds are only refreshed every ~5 minutes, so 15 minutes rides out missed updates.",
-        "A real deployment needs a fresh pull update in the same transaction and a window of seconds."
-      ],
-      "type": "i64",
-      "value": "900"
     }
   ]
 };

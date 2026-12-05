@@ -1,19 +1,20 @@
 /** Typed client for the on-chain program. Used by the app, the API, the tests and the e2e script. */
 import { AnchorProvider, BN, Program } from "@coral-xyz/anchor";
 import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { Connection, PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { Connection, PublicKey, SYSVAR_INSTRUCTIONS_PUBKEY, TransactionInstruction } from "@solana/web3.js";
 import idl from "./idl/solperp.json";
 import type { Solperp } from "./idl/types";
 import catalog from "./markets.json";
+import { fetchSigned, localTime } from "./oracle";
 
 export const PROGRAM_ID = new PublicKey(idl.address);
-/** Oldest Pyth price the program accepts, in seconds. */
-export const MAX_PRICE_AGE = Number(idl.constants.find((c) => c.name === "MAX_AGE_SECS")!.value);
 
 const pda = (...seeds: (string | Uint8Array)[]) =>
   PublicKey.findProgramAddressSync(seeds.map((s) => (typeof s === "string" ? new TextEncoder().encode(s) : s)), PROGRAM_ID)[0];
 const u16 = (n: number) => new BN(n).toArrayLike(Buffer, "le", 2);
 export const PROTOCOL = pda("protocol");
+/** Who may sign prices, and how old they may be. */
+export const ORACLE = pda("oracle");
 /** Owns the mint and the vault. Only ever a signer. */
 export const AUTHORITY = pda("market");
 export const marketPda = (index: number) => pda("market", u16(index));
@@ -33,16 +34,19 @@ export const px = (n: number) => scaled(n, 1e10);
 // ------------------------------------------------------------------ markets
 
 export type MarketInfo = {
-  index: number; symbol: string; name: string; feedId: string; priceFeed: string;
+  index: number; symbol: string; name: string; feedId: string;
+  /** Pyth's sponsored price account on MAINNET. Only the server reads it; trading is on devnet. */
+  priceFeed: string;
   maxLeverage: number; maintenanceBps: number; feeBps: number; oiCap: number;
   /** Coinbase product for the history chart */
   chart: string | null;
-  /** Pyth only refreshes this feed about once an hour on devnet */
-  hourly?: boolean;
+  /** On chain, but Pyth no longer updates its sponsored mainnet account, so no price is signed for it */
+  paused?: boolean;
 };
 export type Market = MarketInfo & { address: string };
 /** Everything listed on devnet, written by scripts/add-market.ts. */
 export const MARKETS: Market[] = (catalog as MarketInfo[]).map((m) => ({ ...m, address: marketPda(m.index).toBase58() }));
+export const LIVE_MARKETS = MARKETS.filter((m) => !m.paused);
 const byAddress = new Map(MARKETS.map((m) => [m.address, m]));
 export const marketOf = (p: { market: string }): Market => {
   const m = byAddress.get(p.market);
@@ -62,7 +66,7 @@ export type PerpProgram = ReturnType<typeof getProgram>;
 export function instructions(p: PerpProgram) {
   const m = p.methods;
   const own = (owner: PublicKey) => ({ owner, protocol: PROTOCOL, trader: traderPda(owner) });
-  const priced = (p: PositionRef) => ({ position: new PublicKey(p.address), market: new PublicKey(p.market), priceFeed: new PublicKey(marketOf(p).priceFeed) });
+  const priced = (p: PositionRef) => ({ position: new PublicKey(p.address), market: new PublicKey(p.market), oracle: ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY });
   const trade = (owner: PublicKey, p: PositionRef) => ({ owner, trader: traderPda(owner), ...priced(p) });
   const funds = (owner: PublicKey) => ({ ...own(owner), authority: AUTHORITY, vault: VAULT, userToken: tokenAccount(owner) });
   const guarded = (caller: PublicKey, wallet: PublicKey) => ({ caller, trader: traderPda(wallet) });
@@ -75,9 +79,11 @@ export function instructions(p: PerpProgram) {
       m.addMarket(i.index, {
         symbol: [...Buffer.from(i.symbol.padEnd(12, "\0"))], feedId: [...Buffer.from(i.feedId, "hex")],
         maxLeverage: i.maxLeverage, maintenanceBps: i.maintenanceBps, feeBps: i.feeBps, oiCap: usd(i.oiCap),
-      }).accountsPartial({ admin, protocol: PROTOCOL, market: marketPda(i.index), authority: AUTHORITY, mint: MINT, vault: VAULT, priceFeed: new PublicKey(i.priceFeed) }).instruction(),
+      }).accountsPartial({ admin, protocol: PROTOCOL, market: marketPda(i.index), authority: AUTHORITY, mint: MINT, vault: VAULT }).instruction(),
     setDelays: (admin: PublicKey, transferDelay: number, backupDelay: number) =>
       m.setDelays(new BN(transferDelay), new BN(backupDelay)).accountsPartial({ admin, protocol: PROTOCOL }).instruction(),
+    setOracle: (admin: PublicKey, signer: PublicKey, maxPriceAge: number) =>
+      m.setOracle(signer, new BN(maxPriceAge)).accountsPartial({ admin, protocol: PROTOCOL, oracle: ORACLE }).instruction(),
     initTrader: (payer: PublicKey, wallet: PublicKey) => m.initTrader().accounts({ payer, wallet }).instruction(),
 
     createTokenAccount: (w: PublicKey): TransactionInstruction =>
@@ -155,16 +161,11 @@ export async function fetchPositions(p: PerpProgram, by: { owner: PublicKey } | 
 }
 
 export type PythPrice = { price: number; conf: number; publishedAt: number };
-export function parsePyth(d: Uint8Array): PythPrice {
-  const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
-  const scale = 10 ** v.getInt32(89, true);
-  return { price: Number(v.getBigInt64(73, true)) * scale, conf: Number(v.getBigUint64(81, true)) * scale, publishedAt: Number(v.getBigInt64(93, true)) };
-}
 export type Prices = Record<string, PythPrice | undefined>;
-/** Latest Pyth price of every market, by market address. */
-export async function fetchPrices(c: Connection): Promise<Prices> {
-  const accounts = await c.getMultipleAccountsInfo(MARKETS.map((m) => new PublicKey(m.priceFeed)), "confirmed");
-  return Object.fromEntries(MARKETS.map((m, i) => [m.address, accounts[i] ? parsePyth(accounts[i]!.data) : undefined]));
+/** Latest mainnet Pyth price of every live market, by market address. The same numbers trades are signed with. */
+export async function fetchPrices(base = ""): Promise<Prices> {
+  const all = await fetchSigned(base);
+  return Object.fromEntries(all.map((p) => [p.market, { price: Number(p.price) * 10 ** p.expo, conf: Number(p.conf) * 10 ** p.expo, publishedAt: localTime(p) }]));
 }
 
 export const pnl = (p: Position, price: number) => (price - p.entry) * p.size * (p.long ? 1 : -1);

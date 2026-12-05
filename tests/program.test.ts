@@ -1,25 +1,26 @@
-/** Runs the real compiled program in LiteSVM. Prices come from a Pyth-format account we write into
- *  the SVM, so the same oracle code path runs here and on devnet. */
+/** Runs the real compiled program in LiteSVM. Prices are signed and carried exactly as on devnet. */
 import { existsSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { LiteSVM, FailedTransactionMetadata } from "litesvm";
 import { address, getTransactionDecoder, lamports } from "@solana/kit";
 import { BN } from "@coral-xyz/anchor";
 import { AccountLayout } from "@solana/spl-token";
-import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { Connection, Ed25519Program, Keypair, PublicKey, SYSVAR_INSTRUCTIONS_PUBKEY, Transaction, TransactionInstruction } from "@solana/web3.js";
+import bs58 from "bs58";
+import nacl from "tweetnacl";
 import * as perp from "../lib/perp";
-import { MARKETS, MAX_PRICE_AGE, px, qty, usd, type Market, type PositionRef } from "../lib/perp";
+import { DEFAULT_MAX_AGE as MAX_PRICE_AGE, encodePrice, priceInstruction, type SignedPrice } from "../lib/oracle";
+import { MARKETS, px, qty, usd, type Market, type PositionRef } from "../lib/perp";
 
 const SO = "target/deploy/solperp.so";
 if (!existsSync(SO)) throw new Error("run `anchor build` first");
-const PYTH_PROGRAM = "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ";
 const [SOL, BTC] = MARKETS;
 const DELAY = 60;
 
 const program = perp.getProgram(new Connection("http://localhost:1"));
 const ix = perp.instructions(program);
 let svm: LiteSVM;
-let admin: Keypair, alice: Keypair, bob: Keypair, backup: Keypair;
+let signer: Keypair, admin: Keypair, alice: Keypair, bob: Keypair, backup: Keypair;
 let nextId = 1;
 
 const time = () => Number(svm.getClock().unixTimestamp);
@@ -28,25 +29,30 @@ function warp(secs: number) {
   c.unixTimestamp = c.unixTimestamp + BigInt(secs);
   svm.setClock(c);
 }
-function setPrice(price: number, o: { conf?: number; age?: number; owner?: string; feed?: string; verified?: boolean; market?: Market } = {}) {
-  const m = o.market ?? SOL;
-  const d = Buffer.alloc(134);
-  Buffer.from("22f123639d7ef4cd", "hex").copy(d);
-  d[40] = o.verified === false ? 0 : 1;
-  Buffer.from(o.feed ?? m.feedId, "hex").copy(d, 41);
-  d.writeBigInt64LE(BigInt(Math.round(price * 1e8)), 73);
-  d.writeBigUInt64LE(BigInt(Math.round((o.conf ?? 0) * 1e8)), 81);
-  d.writeInt32LE(-8, 89);
-  d.writeBigInt64LE(BigInt(time() - (o.age ?? 0)), 93);
-  svm.setAccount({ address: address(m.priceFeed), data: d, executable: false, lamports: lamports(10_000_000n), programAddress: address(o.owner ?? PYTH_PROGRAM), space: 134n });
+/** The oracle's latest price per market address. `send` adds it to every transaction that uses it. */
+let latest: Record<string, SignedPrice> = {};
+type Opts = { conf?: number; age?: number; by?: Keypair; market?: Market; signedFor?: string; feed?: string };
+function signPrice(price: number, o: Opts = {}): SignedPrice {
+  const m = o.market ?? SOL, by = o.by ?? signer;
+  const f = { market: o.signedFor ?? m.address, feed_id: o.feed ?? m.feedId, price: `${Math.round(price * 1e8)}`, conf: `${Math.round((o.conf ?? 0) * 1e8)}`, expo: -8, publish_time: time() - (o.age ?? 0) };
+  return { ...f, symbol: m.symbol, signer: by.publicKey.toBase58(), signature: bs58.encode(nacl.sign.detached(encodePrice(f), by.secretKey)) };
 }
-async function send(ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], ...signers: Keypair[]) {
+const setPrice = (price: number, o: Opts = {}) => { latest[(o.market ?? SOL).address] = signPrice(price, o); };
+
+type Ixs = (Promise<TransactionInstruction> | TransactionInstruction)[];
+/** Sends exactly these instructions. */
+async function sendRaw(ixs: Ixs, ...signers: Keypair[]) {
   svm.expireBlockhash();
   const tx = new Transaction({ feePayer: signers[0].publicKey, recentBlockhash: svm.latestBlockhash() as string });
   tx.add(...(await Promise.all(ixs)));
   tx.sign(...signers);
   const r = svm.sendTransaction(getTransactionDecoder().decode(tx.serialize()) as never);
   if (r instanceof FailedTransactionMetadata) throw new Error(r.meta().logs().join("\n") + r.err());
+}
+async function send(ixs: Ixs, ...signers: Keypair[]) {
+  const all = await Promise.all(ixs);
+  const keys = all.filter((i) => i.keys.some((k) => k.pubkey.equals(SYSVAR_INSTRUCTIONS_PUBKEY))).flatMap((i) => i.keys.map((k) => k.pubkey.toBase58()));
+  return sendRaw([...new Set(keys)].flatMap((k) => (latest[k] ? [priceInstruction(latest[k])] : [])).concat(all), ...signers);
 }
 const fails = (p: Promise<unknown>, code: string) => expect(p).rejects.toThrow(code);
 function data(k: PublicKey) {
@@ -79,11 +85,12 @@ beforeEach(async () => {
   svm = new LiteSVM();
   svm.addProgramFromFile(address(perp.PROGRAM_ID.toBase58()), SO);
   const c = svm.getClock(); c.unixTimestamp = 1_800_000_000n; svm.setClock(c);
-  [admin, alice, bob, backup] = Array.from({ length: 4 }, () => Keypair.generate());
+  latest = {};
+  [signer, admin, alice, bob, backup] = Array.from({ length: 5 }, () => Keypair.generate());
   for (const k of [admin, alice, bob, backup]) svm.airdrop(address(k.publicKey.toBase58()), lamports(10_000_000_000n));
   setPrice(100);
   setPrice(50_000, { market: BTC });
-  await send([ix.initProtocol(admin.publicKey, DELAY, DELAY)], admin);
+  await send([ix.initProtocol(admin.publicKey, DELAY, DELAY), ix.setOracle(admin.publicKey, signer.publicKey, MAX_PRICE_AGE)], admin);
   await send([ix.addMarket(admin.publicKey, SOL), ix.addMarket(admin.publicKey, BTC)], admin);
   await fund(alice);
   await fund(bob);
@@ -152,13 +159,66 @@ describe("trading", () => {
 });
 
 describe("oracle", () => {
-  it("rejects stale, uncertain, unverified, wrong-feed and fake-owner prices", async () => {
-    setPrice(100, { age: MAX_PRICE_AGE }); await open(alice, true, 1, 50);
-    setPrice(100, { age: MAX_PRICE_AGE + 1 }); await fails(open(alice, true, 1, 50), "StalePrice");
-    setPrice(100, { conf: 1.5 }); await fails(open(alice, true, 1, 50), "PriceUncertain");
-    setPrice(100, { verified: false }); await fails(open(alice, true, 1, 50), "BadOracle");
-    setPrice(100, { feed: "00".repeat(32) }); await fails(open(alice, true, 1, 50), "BadOracle");
-    setPrice(100, { owner: perp.PROGRAM_ID.toBase58() }); await fails(open(alice, true, 1, 50), "BadOracle");
+  const order = (id = nextId++) => ix.open(alice.publicKey, SOL, { id: new BN(id), long: true, size: qty(1), margin: usd(50) });
+  const openWith = (p: SignedPrice) => sendRaw([priceInstruction(p), order()], alice);
+
+  it("signs exactly the documented 109 bytes", () => {
+    const d = encodePrice({ market: SOL.address, feed_id: SOL.feedId, price: "5627500000", conf: "4800000", expo: -8, publish_time: 1_800_000_000 });
+    expect(d.length).toBe(109);
+    expect(d.toString("ascii", 0, 17)).toBe("stalkit-devnet-v1");
+    expect(new PublicKey(d.subarray(17, 49)).toBase58()).toBe(SOL.address);
+    expect(d.toString("hex", 49, 81)).toBe(SOL.feedId);
+    expect([d.readBigInt64LE(81), d.readBigUInt64LE(89), d.readInt32LE(97), d.readBigInt64LE(101)]).toEqual([5627500000n, 4800000n, -8, 1_800_000_000n]);
+  });
+  it("accepts a price up to the age limit, and rejects older ones and far-future ones", async () => {
+    await openWith(signPrice(100, { age: MAX_PRICE_AGE }));
+    await openWith(signPrice(100, { age: -5 })); // devnet clock a little behind
+    await fails(openWith(signPrice(100, { age: MAX_PRICE_AGE + 1 })), "StalePrice");
+    await fails(openWith(signPrice(100, { age: -MAX_PRICE_AGE - 1 })), "StalePrice");
+  });
+  it("rejects a missing price, and one from any other signer", async () => {
+    await fails(sendRaw([order()], alice), "BadOracle");
+    await fails(openWith(signPrice(100, { by: alice })), "BadOracle");
+    await fails(openWith(signPrice(100, { by: admin })), "BadOracle");
+  });
+  it("rejects a price signed for another feed or another market", async () => {
+    await fails(openWith(signPrice(100, { feed: BTC.feedId })), "BadOracle");
+    await fails(openWith(signPrice(100, { signedFor: BTC.address })), "BadOracle");
+    await fails(openWith(signPrice(100, { market: BTC })), "BadOracle");
+  });
+  it("rejects a tampered price, even in a transaction that also has a good one", async () => {
+    const good = signPrice(100), bad = { ...good, price: "1" };
+    await expect(openWith(bad)).rejects.toThrow();
+    await expect(sendRaw([priceInstruction(good), priceInstruction(bad), order()], alice)).rejects.toThrow();
+    await openWith(good);
+  });
+  it("rejects an Ed25519 instruction that verifies other bytes than the ones we read", async () => {
+    // Alice signs a message of her own in a second instruction and points the first one's offsets at it,
+    // leaving a fake price with the oracle's key in the place where the program looks.
+    const own = Ed25519Program.createInstructionWithPrivateKey({ privateKey: alice.secretKey, message: Buffer.alloc(109, 7) });
+    const fake = priceInstruction({ ...signPrice(100), price: "100000000" });
+    for (const at of [4, 8, 14]) fake.data.writeUInt16LE(1, at);
+    await fails(sendRaw([fake, own, order()], alice), "BadOracle");
+  });
+  it("keeps the confidence limit", () => fails(openWith(signPrice(100, { conf: 1.5 })), "PriceUncertain"));
+  it("every instruction that reads a price refuses to run without one", async () => {
+    const p = await open(alice, true, 5, 100);
+    await fails(sendRaw([ix.close(alice.publicKey, p)], alice), "BadOracle");
+    await fails(sendRaw([ix.removeMargin(alice.publicKey, p, usd(1))], alice), "BadOracle");
+    await fails(sendRaw([ix.liquidate(bob.publicKey, p, alice.publicKey)], bob), "BadOracle");
+    await fails(sendRaw([ix.proposeTransfer(alice.publicKey, p, bob.publicKey)], alice), "BadOracle");
+    await send([ix.proposeTransfer(alice.publicKey, p, bob.publicKey)], alice);
+    warp(DELAY);
+    await fails(sendRaw([ix.acceptTransfer(bob.publicKey, p)], bob), "BadOracle");
+    await sendRaw([ix.addMargin(alice.publicKey, p, usd(1))], alice); // never needed a price
+  });
+  it("only the admin rotates the signer, and the old key stops working at once", async () => {
+    await fails(send([ix.setOracle(alice.publicKey, alice.publicKey, 30)], alice), "ConstraintHasOne");
+    await fails(send([ix.setOracle(admin.publicKey, signer.publicKey, 121)], admin), "BadAmount");
+    const old = signPrice(100), next = Keypair.generate();
+    await send([ix.setOracle(admin.publicKey, next.publicKey, 60)], admin);
+    await fails(openWith(old), "BadOracle");
+    await openWith(signPrice(100, { by: next, age: 60 }));
   });
   it("applies the confidence interval against the trader", async () => {
     setPrice(100, { conf: 0.5 });
@@ -186,19 +246,14 @@ describe("several markets", () => {
     await fails(send([ix.removeMargin(alice.publicKey, asSol, usd(1))], alice), "ConstraintHasOne");
     await fails(send([ix.liquidate(bob.publicKey, asSol, alice.publicKey)], bob), "ConstraintHasOne");
     await fails(send([ix.proposeTransfer(alice.publicKey, asSol, bob.publicKey)], alice), "ConstraintHasOne");
-    // the right market with the wrong price account
-    const close = await ix.close(alice.publicKey, b);
-    close.keys.find((k) => k.pubkey.toBase58() === BTC.priceFeed)!.pubkey = new PublicKey(SOL.priceFeed);
-    await fails(send([close], alice), "ConstraintHasOne");
-  });
-  it("rejects a price update that carries another market's feed id", async () => {
-    setPrice(100, { market: BTC, feed: SOL.feedId });
-    await fails(open(alice, true, 0.01, 100, BTC), "BadOracle");
+    // the right market with only another market's price
+    await fails(sendRaw([priceInstruction(latest[SOL.address]), ix.close(alice.publicKey, b)], alice), "BadOracle");
   });
   it("sends, accepts, liquidates and rescues positions on a second market", async () => {
     const a = await open(alice, true, 0.01, 100, BTC), b = await open(alice, false, 0.01, 100, BTC), s = await open(alice, true, 5, 100);
     await send([ix.proposeTransfer(alice.publicKey, a, bob.publicKey)], alice);
     warp(DELAY);
+    setPrice(50_000, { market: BTC });
     await send([ix.acceptTransfer(bob.publicKey, a)], bob);
     expect(positionOf(a).owner.equals(bob.publicKey)).toBe(true);
     setPrice(41_000, { market: BTC }); // a: equity 10 < 20.5
@@ -207,6 +262,7 @@ describe("several markets", () => {
     await send([ix.setBackup(alice.publicKey, backup.publicKey)], alice);
     await send([ix.initTrader(backup.publicKey, backup.publicKey), ix.rescue(backup.publicKey, alice.publicKey, backup.publicKey, [b, s], true)], backup);
     for (const p of [b, s]) expect(positionOf(p).owner.equals(backup.publicKey)).toBe(true);
+    setPrice(100);
     await send([ix.close(backup.publicKey, b), ix.close(backup.publicKey, s)], backup);
     checkSolvent([alice, bob, backup]);
   });
@@ -220,13 +276,12 @@ describe("several markets", () => {
     await open(bob, false, 0.25, 100, small); // the other side has its own room
     await open(bob, true, 5, 100); // and so does SOL
   });
-  it("only the admin lists markets, in order, with sane limits and the right feed", async () => {
+  it("only the admin lists markets, in order, with sane limits", async () => {
     const eth = MARKETS[2], add = (m: Market, who = admin) => send([ix.addMarket(who.publicKey, m)], who);
     setPrice(2000, { market: eth });
     await fails(add(eth, alice), "ConstraintHasOne");
     await fails(add({ ...eth, index: 5 }), "BadMarket");
     await fails(add({ ...eth, maxLeverage: 20 }), "BadMarket"); // 20x needs maintenance under 5%
-    await fails(add({ ...eth, feedId: SOL.feedId }), "BadOracle");
     await add(eth);
     expect(protocol().marketCount).toBe(3);
   });

@@ -5,7 +5,7 @@ import { BN } from "@coral-xyz/anchor";
 import { useApp } from "@/components/app-state";
 import { Positions, Incoming } from "@/components/positions";
 import { amount, Button, Card, ConnectButton, Countdown, Field, money, price$, Row, useNow } from "@/components/ui";
-import { liquidationPrice, MARKETS, MAX_PRICE_AGE, px, qty, usd, type PythPrice } from "@/lib/perp";
+import { liquidationPrice, LIVE_MARKETS, px, qty, usd, type PythPrice } from "@/lib/perp";
 
 const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), { ssr: false, loading: () => <div className="h-[448px]" /> });
 const age = (p: PythPrice, now: number) => Math.max(0, Math.round(now - p.publishedAt));
@@ -24,7 +24,7 @@ export default function Trade() {
             <h1 className="font-semibold">{market.name} perpetual</h1>
             <span className="text-3xl font-semibold">{price ? price$(price.price) : "—"}</span>
             {change !== null && <span className={`text-sm ${change >= 0 ? "text-up" : "text-down"}`}>{change >= 0 ? "+" : "−"}{Math.abs(change).toFixed(2)}% today</span>}
-            {price && <span className="text-sm text-dim" suppressHydrationWarning>Pyth, ±{price$(price.conf)}, updated {since(age(price, now))} ago</span>}
+            {price && <span className="text-sm text-dim" suppressHydrationWarning>Mainnet Pyth, ±{price$(price.conf)}, updated {since(age(price, now))} ago</span>}
           </div>
           <Chart market={market} positions={mine} />
         </Card>
@@ -40,7 +40,7 @@ function Pairs() {
   const { market, setMarket, prices } = useApp();
   return (
     <div role="tablist" aria-label="Trading pair" className="flex flex-wrap gap-2">
-      {MARKETS.map((m) => {
+      {LIVE_MARKETS.map((m) => {
         const p = prices[m.address], on = m === market;
         return (
           <button key={m.address} role="tab" aria-selected={on} onClick={() => setMarket(m)} className={`rounded-lg border px-3 py-1.5 text-left text-sm ${on ? "border-accent bg-raised" : "border-line hover:border-dim"}`}>
@@ -67,11 +67,11 @@ function useDayChange(product: string | null) {
 }
 
 function Ticket() {
-  const { me, publicKey, market, prices, trader, ix, send } = useApp();
+  const { me, publicKey, market, prices, trader, maxPriceAge, ix, send } = useApp();
   const [long, setLong] = useState(true);
   const [margin, setMargin] = useState("100");
   const [lev, setLev] = useState(Math.min(5, market.maxLeverage));
-  const now = useNow(), price = prices[market.address], old = price ? age(price, now) : 0, stale = old > MAX_PRICE_AGE;
+  const now = useNow(), price = prices[market.address], old = price ? age(price, now) : 0, stale = old > 180;
   const m = Number(margin) || 0, p = price?.price ?? 0, notional = m * lev, fee = (notional * market.feeBps) / 10_000;
   const size = p ? notional / p : 0, free = trader?.collateral ?? 0, cost = m + fee;
   // Entry pays the confidence spread, so size a hair under the cap instead of failing at full leverage.
@@ -85,18 +85,17 @@ function Ticket() {
       <label className="mt-4 block text-sm text-dim"><span className="flex justify-between">Leverage <b className="text-ink">{lev}x</b></span>
         <input type="range" min={1} max={market.maxLeverage} value={lev} onChange={(e) => setLev(Number(e.target.value))} className="mt-2 w-full accent-accent" /></label>
       <div className="my-4 border-t border-line pt-3">
+        <Row k="Mainnet Pyth price"><span suppressHydrationWarning>{price ? `${price$(p)}, ${since(old)} old` : "—"}</span></Row>
         <Row k="Position size">{amount(size)} {market.symbol}</Row>
         <Row k="Liquidation price">{size ? price$(liquidationPrice({ market: market.address, long, entry: p, size, margin: m })) : "—"}</Row>
         <Row k="Fee">{money(fee)} mUSDC</Row>
       </div>
       {!me ? <ConnectButton className="w-full" /> : (
-        <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p || stale} onClick={() => send(`Open ${long ? "long" : "short"}`, [ix.open(publicKey!, market, order())])}>
+        <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p || stale} onClick={() => send(`Open ${long ? "long" : "short"}`, [ix.open(publicKey!, market, order())], [market.address])}>
           {stale ? "Waiting for a Pyth price" : cost > free ? "Not enough collateral" : `Open ${long ? "long" : "short"}`}
         </Button>
       )}
-      {market.hourly
-        ? <p className="mt-3 text-xs text-dim">Pyth updates {market.symbol} only about once an hour on devnet. You can open and close for {MAX_PRICE_AGE / 60} minutes after each update.</p>
-        : old > 180 && <p className="mt-3 text-xs text-dim">This price is {since(old)} old. The next Pyth update should land shortly.</p>}
+      {price && old > maxPriceAge - 12 && <p className="mt-3 text-xs text-dim">Pyth refreshes this price about once a minute. Your order will wait for the next update.</p>}
     </Card>
   );
 }

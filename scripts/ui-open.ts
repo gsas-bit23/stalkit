@@ -29,7 +29,7 @@ console.log(`${APP}: "${await page.title()}", wallet ${wallet.publicKey}`);
 const toast = page.getByRole("status");
 const click = (name: string | RegExp) => page.getByRole("button", { name }).first().click({ timeout: 30_000 });
 const done = async (label: string) => {
-  await toast.filter({ hasText: new RegExp(`${label}: done|\\.$|Error|failed|expired`, "i") }).waitFor({ timeout: 60_000 });
+  await toast.filter({ hasText: new RegExp(`${label}: done|\\.$|Error|failed|expired`, "i") }).waitFor({ timeout: 120_000 });
   if (!(await toast.innerText()).includes(`${label}: done`)) throw new Error(`${label}: ${await toast.innerText()}`);
   return toast.getByRole("link", { name: "View" }).getAttribute("href");
 };
