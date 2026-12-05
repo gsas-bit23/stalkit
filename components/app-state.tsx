@@ -75,7 +75,12 @@ function useAppState() {
       const all = await Promise.all(ixs), fee = await priorityFee(connection, all);
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash();
       const tx = new Transaction({ feePayer: publicKey, blockhash, lastValidBlockHeight }).add(fee, ...all);
-      const sig = await connection.sendRawTransaction((await signTransaction(tx)).serialize());
+      const raw = (await signTransaction(tx)).serialize();
+      // RPC nodes can be a moment behind the previous transaction, so a failed pre-check gets one more try.
+      const sig = await connection.sendRawTransaction(raw).catch(async () => {
+        await new Promise((r) => setTimeout(r, 2000));
+        return connection.sendRawTransaction(raw);
+      });
       for (;;) {
         const s = (await connection.getSignatureStatus(sig)).value;
         if (s?.err) throw new Error("Transaction failed");

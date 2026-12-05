@@ -22,11 +22,14 @@ function limited(ip: string) {
   return ++h.n > LIMIT;
 }
 
+/** In case an upstream error message ever quotes the URL we called. */
+const clean = (s: string) => (process.env.HELIUS_API_KEY ? s.replaceAll(process.env.HELIUS_API_KEY, "") : s);
+const ip = (req: Request) => req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0] ?? "unknown";
 const fail = (status: number, message: string, id: unknown = null) =>
   Response.json({ jsonrpc: "2.0", id, error: { code: -32600, message } }, { status });
 
 export async function proxyRpc(req: Request): Promise<Response> {
-  if (limited(req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0] ?? "unknown")) return fail(429, "Too many requests, slow down");
+  if (limited(ip(req))) return fail(429, "Too many requests, slow down");
   const text = await req.text();
   if (text.length > 20_000) return fail(413, "Request too large");
   let body: { id?: unknown; method?: string; params?: unknown[] };
@@ -38,10 +41,30 @@ export async function proxyRpc(req: Request): Promise<Response> {
     const r = await fetch(serverRpcUrl(), {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal: AbortSignal.timeout(20_000), cache: "no-store",
     });
-    const out = await r.json();
-    // Pass on only JSON-RPC fields, so nothing else from upstream can leak.
-    return Response.json({ jsonrpc: "2.0", id, ...(out.error ? { error: { code: out.error.code, message: String(out.error.message).replace(/https?:\S+/g, ""), data: out.error.data } } : { result: out.result }) }, { status: r.ok ? 200 : r.status, headers: { "cache-control": "no-store" } });
+    // Passed on as text: parsing would round 64-bit numbers.
+    return new Response(clean(await r.text()), { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   } catch {
     return fail(502, "Devnet RPC is not responding", id);
+  }
+}
+
+// ---- Privacy Rings indexer and prover. Requests to the prover are already encrypted to its enclave by the browser.
+
+const RING_ROUTES = /^(attestation|get(EncryptedUtxosByTags|ShieldedTransactionsBy(Tags|Nullifiers|Signature)|MerkleProofs|NonInclusionProofs)|prove\/[\w/-]+)$/;
+
+export async function proxyRing(req: Request, path: string): Promise<Response> {
+  if (limited(ip(req))) return fail(429, "Too many requests, slow down");
+  if (!RING_ROUTES.test(path) || !process.env.HELIUS_API_KEY) return fail(400, "Not available");
+  const body = req.method === "POST" ? await req.arrayBuffer() : undefined;
+  if (body && body.byteLength > 500_000) return fail(413, "Request too large");
+  const url = new URL(`https://devnet.helius-rpc.com/v1/spr/${path}`);
+  for (const [k, v] of new URL(req.url).searchParams) if (k !== "api-key") url.searchParams.append(k, v);
+  url.searchParams.set("api-key", process.env.HELIUS_API_KEY);
+  const pick = (h: Headers, more: string[]) => Object.fromEntries([...h].filter(([k]) => k.startsWith("spr-tee") || more.includes(k)));
+  try {
+    const r = await fetch(url, { method: req.method, body, headers: pick(req.headers, ["content-type", "x-sync", "x-async"]), signal: AbortSignal.timeout(50_000), cache: "no-store", redirect: "error" });
+    return new Response(r.headers.get("content-type")?.includes("json") ? clean(await r.text()) : await r.arrayBuffer(), { status: r.status, headers: { ...pick(r.headers, ["content-type", "retry-after"]), "cache-control": "no-store" } });
+  } catch {
+    return fail(502, "The privacy service is not responding");
   }
 }

@@ -13,7 +13,23 @@ Devnet test money only. Built for the Solana Foundation "Perps and Prediction Ma
 
 **Positions are not private on-chain.** Solana accounts are public, so anyone can read every position, balance and backup wallet straight from the network. The privacy settings here are enforced by this app and its API: they decide what *this site* shows to whom. Chat messages are stored in the app's database and are not end-to-end encrypted.
 
-Real confidentiality is on the roadmap, through encrypted state such as MagicBlock private ephemeral rollups or Arcium. None of that is built yet.
+### Private balance (beta)
+
+The Private page uses [Helius Privacy Rings](https://www.helius.dev/docs/privacy) on devnet. You can add mUSDC to a private balance, send it to another trader, and move it into a trading account.
+
+| | On-chain |
+|---|---|
+| Amount of a private send | Hidden |
+| Private balance, after you have sent or received privately | Hidden |
+| Which wallets are involved, at every step | **Public** |
+| Amounts added and withdrawn | **Public** |
+| Positions, trading accounts, backup wallets | **Public** |
+
+So it hides *how much* one trader sends another. It does **not** unlink a trading wallet from a main wallet. Helius' open ring keeps sender and recipient public; only its custom rings hide them.
+
+The private key is made from a wallet signature and stays in the browser. Balances are decrypted there. A backup wallet cannot rescue a private balance. The SDK is an alpha release.
+
+Private positions are on the roadmap and not built.
 
 ## Stolen-key rescue
 
@@ -86,5 +102,6 @@ For demos, open the site with `?burner=alice` to get a throwaway wallet stored i
 |---|---|
 | `programs/solperp` | The Anchor program (on-chain name is still `solperp`; program id unchanged) |
 | `lib/perp.ts` | Typed client, shared by app, API, tests and scripts |
+| `lib/shielded.ts`, `app/private` | Private balance |
 | `lib/server`, `app/api` | Signature checks, visibility rules, social data |
 | `lib/config.ts` | `APP_NAME`, the only place the display name is set |

@@ -16,7 +16,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const unread = inbox?.notifications.filter((n) => !n.read).length ?? 0;
   const threats = guarded.filter(underThreat);
   const nav: [string, string, number?][] = [
-    ["/", "Trade", incoming.length], ["/people", "People"], ["/messages", "Messages"], ["/notifications", "Notifications", unread], ["/security", "Security", threats.length], ["/profile", "Profile"],
+    ["/", "Trade", incoming.length], ["/people", "People"], ["/messages", "Messages"], ["/notifications", "Notifications", unread], ["/security", "Security", threats.length], ["/private", "Private"], ["/profile", "Profile"],
   ];
   return (
     <div className="flex min-h-screen flex-col">
