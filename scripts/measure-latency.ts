@@ -78,7 +78,7 @@ if (useEr) {
     await page.waitForTimeout(1000);
   }
 } else {
-  const baseTab = page.getByRole("tab", { name: "Base layer (L1)" });
+  const baseTab = page.getByRole("tab", { name: "Use standard Solana" });
   if (await baseTab.isVisible().catch(() => false)) await baseTab.click();
 }
 

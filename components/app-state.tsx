@@ -433,21 +433,21 @@ function useAppState() {
         ix.commitEr(publicKey, publicKey, [], true, false),
       ]);
       if (!ok) return false;
-      setToast({ text: "Waiting for L1 settlement…", kind: "busy" });
+      setToast({ text: "Waiting for Solana settlement…", kind: "busy" });
       await waitForOwner(connection, perp.traderPda(publicKey), perp.PROGRAM_ID, 30_000);
       const ledger = await perp.fetchErLedger(program, publicKey).catch(() => null);
       if (ledger && ledger.deltas.length > 0) {
         await send("Settle ER market deltas", ledger.deltas.map((d) => ix.settleErMarket(publicKey, d.market)));
       } else {
-        setToast({ text: "Settled to Solana L1: done", kind: "ok" });
+        setToast({ text: "Settled to Solana: done", kind: "ok" });
       }
       await refresh();
     } else {
       const batches = batchErCommitSlots(refs, ER_COMMIT_MAX_REMAINING);
       for (let i = 0; i < batches.length; i++) {
         const label = batches.length > 1
-          ? `Commit ER state to L1 (${i + 1}/${batches.length})`
-          : "Commit ER state to L1";
+          ? `Commit ER state to Solana (${i + 1}/${batches.length})`
+          : "Commit ER state to Solana";
         const ok = await sendEr(label, [
           ix.commitEr(publicKey, publicKey, batches[i], false, false),
         ]);
@@ -463,12 +463,12 @@ function useAppState() {
     const refs = slotAddresses.map((address) => ({ address, market: "" }));
     const ok = await sendEr("Emergency rescue (ER)", [ix.rescueInEr(publicKey, wallet, refs, true)]);
     if (!ok) return false;
-    setToast({ text: "Waiting for L1 undelegation to claim collateral…", kind: "busy" });
+    setToast({ text: "Waiting for Solana undelegation to claim collateral…", kind: "busy" });
     await waitForOwner(connection, perp.erLedgerPda(wallet), perp.PROGRAM_ID, 30_000);
     const l1Ledger = await perp.fetchErLedger(program, wallet).catch(() => null);
     if (l1Ledger && l1Ledger.pendingRescueCollateral > 0) {
       const backupExists = !!(await connection.getAccountInfo(perp.traderPda(backup), "confirmed"));
-      await send("Claim rescued collateral on L1", [
+      await send("Claim rescued collateral on Solana", [
         ...(backupExists ? [] : [ix.initTrader(publicKey, backup)]),
         ix.claimErRescue(wallet, backup),
       ]);

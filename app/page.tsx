@@ -119,7 +119,7 @@ function Ticket() {
       <div className="my-4 border-t border-line pt-3">
         <Row k="Execution">
           <span className={useEr ? "font-medium text-up" : "text-dim"}>
-            {useEr ? `Fast · MagicBlock ER${useSession ? " + 1-click" : ""}` : `Base layer · L1${useSession ? " + 1-click" : ""}`}
+            {useEr ? `MagicBlock · Fast${useSession ? " + 1-click" : ""}` : `Solana · Standard${useSession ? " + 1-click" : ""}`}
           </span>
         </Row>
         <Row k="Mainnet Pyth price"><span suppressHydrationWarning>{price ? price$(p) : "—"}</span></Row>
@@ -131,7 +131,7 @@ function Ticket() {
       {!me ? <ConnectButton className="w-full" /> : (
         <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p || stale || erBlockedForL1 || (fastMode && erDelegated && erFreeSlots.length === 0)} onClick={submit}>
           {stale ? "Waiting for a Pyth price"
-            : erBlockedForL1 ? "Settle Fast Mode to trade on L1"
+            : erBlockedForL1 ? "Settle Fast Mode to trade on Solana"
             : (fastMode && erDelegated && erFreeSlots.length === 0) ? "All 6 ER slots open (close one)"
             : cost > free ? "Not enough collateral"
             : `Open ${long ? "long" : "short"}${useEr ? " (ER)" : ""}${useSession ? " · 1-click" : ""}`}
@@ -152,7 +152,7 @@ function FastModeCard() {
       aside={
         erDelegated && fastMode ? <span className="rounded bg-up/15 px-2 py-0.5 text-xs font-medium text-up">ER active</span>
           : erDelegated ? <span className="rounded bg-warn/15 px-2 py-0.5 text-xs font-medium text-warn">Delegated</span>
-          : <span className="text-xs text-dim">Base L1</span>
+          : <span className="text-xs text-dim">Solana · Standard</span>
       }
     >
       <div className="space-y-3 text-sm">
@@ -173,20 +173,20 @@ function FastModeCard() {
             onClick={() => setFastMode(false)}
             className={`rounded-md py-1.5 text-xs font-medium ${!fastMode ? "bg-raised text-ink" : "text-dim hover:text-ink"}`}
           >
-            Base layer (L1)
+            Use standard Solana
           </button>
         </div>
         <p className="text-xs text-dim">
           {erDelegated
-            ? "Your trader account & 6 position slots are delegated to MagicBlock Asia ER (~10 ms blocks, 0 base fee). Shared markets stay on L1; backup rescue works anytime."
-            : "Enable Fast Mode to delegate only your personal trader state & 6 reusable position slots to MagicBlock ER. Shared markets stay on Solana L1."}
+            ? "Your trader account & 6 position slots are delegated to MagicBlock Asia ER (~10 ms blocks, 0 base fee). Shared markets stay on Solana; backup rescue works anytime."
+            : "Enable Fast Mode to delegate only your personal trader state & 6 reusable position slots to MagicBlock ER. Shared markets stay on Solana."}
         </p>
         {lastLatencyMs !== null && <Row k="Last confirm"><span className="font-mono text-xs">{lastLatencyMs} ms</span></Row>}
         {erDelegated ? (
           <>
             <Row k="Free ER slots">{erFreeSlots.length} / 6</Row>
             <div className="grid grid-cols-2 gap-2 pt-1">
-              <Button tone="ghost" onClick={() => commitErSession(false)}>Commit to L1</Button>
+              <Button tone="ghost" onClick={() => commitErSession(false)}>Commit to Solana</Button>
               <Button tone="plain" onClick={() => commitErSession(true)}>Exit &amp; settle</Button>
             </div>
           </>
@@ -220,7 +220,7 @@ function Account() {
       </Button>
       <details className="mt-4 text-sm"><summary className="text-dim hover:text-ink">Deposit or withdraw</summary>
         <div className="mt-3 space-y-3">
-          {erDelegated && <p className="text-xs text-dim">Deposits &amp; withdrawals run on Solana L1 and will settle your Fast Mode session first.</p>}
+          {erDelegated && <p className="text-xs text-dim">Deposits &amp; withdrawals run on Solana and will settle your Fast Mode session first.</p>}
           <Field label="Amount" unit="mUSDC" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
           <div className="grid grid-cols-2 gap-2">
             <Button disabled={!n || n > balance} onClick={() => onL1("Deposit", [...setup, ix.deposit(me, usd(n))])}>Deposit</Button>

@@ -28,11 +28,11 @@ export function Shell({ children }: { children: ReactNode }) {
             <Net on="devnet" /><Net on="mainnet" />
             {erDelegated && fastMode ? (
               <span className="rounded bg-up/15 px-2 py-0.5 text-xs font-medium text-up">
-                Fast · ER{lastLatencyMs !== null ? ` ${lastLatencyMs}ms` : ""}
+                MagicBlock · Fast{lastLatencyMs !== null ? ` ${lastLatencyMs}ms` : ""}
               </span>
             ) : (
               <span className="rounded bg-raised px-2 py-0.5 text-xs text-dim">
-                Base · L1{lastLatencyMs !== null ? ` ${lastLatencyMs}ms` : ""}
+                Solana · Standard{lastLatencyMs !== null ? ` ${lastLatencyMs}ms` : ""}
               </span>
             )}
           </span>
