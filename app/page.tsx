@@ -98,7 +98,7 @@ function Ticket() {
           {stale ? "Waiting for a Pyth price" : cost > free ? "Not enough collateral" : `Open ${long ? "long" : "short"}`}
         </Button>
       )}
-      {market.community && <p className="mb-3 text-xs text-dim">{market.symbol} uses a community-maintained Pyth price account. The prices are Pyth's own and are checked before every trade.</p>}
+      {market.community && <p className="mt-3 text-xs text-dim">{market.symbol} uses a community-maintained Pyth price account. The prices are Pyth's own and are checked before every trade.</p>}
       {price && old > maxPriceAge - 12 && <p className="mt-3 text-xs text-dim">Pyth refreshes this price about once a minute. Your order will wait for the next update.</p>}
     </Card>
   );
