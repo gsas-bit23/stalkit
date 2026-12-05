@@ -11,6 +11,8 @@ export const DEFAULT_MAX_AGE = 75;
 export type SignedPrice = {
   symbol: string; market: string; feed_id: string; price: string; conf: string; expo: number; publish_time: number;
   signer: string; signature: string;
+  /** Mainnet PriceUpdateV2 account that produced this price (freshest valid shard). */
+  account?: string;
 };
 type Fields = Pick<SignedPrice, "market" | "feed_id" | "price" | "conf" | "expo" | "publish_time">;
 
@@ -35,6 +37,12 @@ let skew = 0;
 export const ageOf = (p: { publish_time: number }) => Date.now() / 1000 - skew - p.publish_time;
 /** Publish time on this computer's clock, for display. */
 export const localTime = (p: { publish_time: number }) => p.publish_time + skew;
+/** True when a prefetched signed price still has enough headroom to sign and land before `maxAge` expires on chain. */
+export const isFreshEnough = (p: { publish_time: number }, maxAge = DEFAULT_MAX_AGE, headroom = 10) =>
+  ageOf(p) <= maxAge - headroom;
+/** Returns a prefetched signed price if it is fresh enough to send immediately, otherwise null so the caller refetches. */
+export const pickFreshCached = (cached: SignedPrice | undefined, maxAge = DEFAULT_MAX_AGE, headroom = 10): SignedPrice | null =>
+  cached && isFreshEnough(cached, maxAge, headroom) ? cached : null;
 
 /** Signed prices of one market, or of all of them. */
 export async function fetchSigned(base = "", symbol?: string): Promise<SignedPrice[]> {

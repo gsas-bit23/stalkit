@@ -5,7 +5,7 @@ import { BN } from "@coral-xyz/anchor";
 import { useApp } from "@/components/app-state";
 import { Positions, Incoming } from "@/components/positions";
 import { amount, Button, Card, ConnectButton, Countdown, Field, Logo, money, price$, Row, useNow } from "@/components/ui";
-import { liquidationPrice, LIVE_MARKETS, px, qty, usd, type PythPrice } from "@/lib/perp";
+import { liquidationPrice, LIVE_MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
 
 const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), { ssr: false, loading: () => <div className="h-[448px]" /> });
 const age = (p: PythPrice, now: number) => Math.max(0, Math.round(now - p.publishedAt));
@@ -78,7 +78,16 @@ function Ticket() {
   const m = Number(margin) || 0, p = price?.price ?? 0, notional = m * lev, fee = (notional * market.feeBps) / 10_000;
   const size = p ? notional / p : 0, free = trader?.collateral ?? 0, cost = m + fee;
   // Entry pays the confidence spread, so size a hair under the cap instead of failing at full leverage.
-  const order = () => ({ id: new BN(Date.now()), long, size: qty(size * 0.995), margin: usd(m), limit: px(p * (long ? 1.01 : 0.99)) });
+  const submit = () => {
+    const id = new BN(Date.now());
+    const adjSize = size * 0.995;
+    const optimistic: Position = {
+      address: positionPda(publicKey!, id).toBase58(), market: market.address, owner: publicKey!.toBase58(),
+      pendingOwner: null, transferReadyAt: 0, long, size: adjSize, entry: p, margin: m, openedAt: Math.floor(Date.now() / 1000),
+    };
+    const order = { id, long, size: qty(adjSize), margin: usd(m), limit: px(p * (long ? 1.01 : 0.99)) };
+    return send(`Open ${long ? "long" : "short"}`, [ix.open(publicKey!, market, order)], [market.address], { optimistic });
+  };
   return (
     <Card>
       <div className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-bg p-1" role="tablist">
@@ -88,18 +97,19 @@ function Ticket() {
       <label className="mt-4 block text-sm text-dim"><span className="flex justify-between">Leverage <b className="text-ink">{lev}x</b></span>
         <input type="range" min={1} max={market.maxLeverage} value={lev} onChange={(e) => setLev(Number(e.target.value))} className="mt-2 w-full accent-accent" /></label>
       <div className="my-4 border-t border-line pt-3">
-        <Row k="Mainnet Pyth price"><span suppressHydrationWarning>{price ? `${price$(p)}, ${since(old)} old` : "—"}</span></Row>
+        <Row k="Mainnet Pyth price"><span suppressHydrationWarning>{price ? price$(p) : "—"}</span></Row>
+        <Row k="Price age"><span suppressHydrationWarning className={price ? (old <= 15 ? "text-up" : old <= maxPriceAge - 10 ? "text-ink" : "text-down") : "text-dim"}>{price ? `${old}s` : "—"}</span></Row>
         <Row k="Position size">{amount(size)} {market.symbol}</Row>
         <Row k="Liquidation price">{size ? price$(liquidationPrice({ market: market.address, long, entry: p, size, margin: m })) : "—"}</Row>
         <Row k="Fee">{money(fee)} mUSDC</Row>
       </div>
       {!me ? <ConnectButton className="w-full" /> : (
-        <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p || stale} onClick={() => send(`Open ${long ? "long" : "short"}`, [ix.open(publicKey!, market, order())], [market.address])}>
+        <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p || stale} onClick={submit}>
           {stale ? "Waiting for a Pyth price" : cost > free ? "Not enough collateral" : `Open ${long ? "long" : "short"}`}
         </Button>
       )}
       {market.community && <p className="mt-3 text-xs text-dim">{market.symbol} uses a community-maintained Pyth price account. The prices are Pyth's own and are checked before every trade.</p>}
-      {price && old > maxPriceAge - 12 && <p className="mt-3 text-xs text-dim">Pyth refreshes this price about once a minute. Your order will wait for the next update.</p>}
+      {price && old > maxPriceAge - 10 && <p className="mt-3 text-xs text-dim">Pyth refreshes this price about once a minute. Your order will wait for the next update.</p>}
     </Card>
   );
 }

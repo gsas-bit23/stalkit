@@ -2,20 +2,22 @@
 import { useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import { liquidationPrice, marketOf, pnl, usd, type Position } from "@/lib/perp";
-import { useApp } from "./app-state";
+import { useApp, type PendingPosition } from "./app-state";
 import { Button, Card, Countdown, Empty, Field, Modal, money, price$, amount, short, useNow, Wallet } from "./ui";
 
 export const Pnl = ({ v }: { v: number }) => <span className={v >= 0 ? "text-up" : "text-down"}>{v >= 0 ? "+" : "−"}{money(Math.abs(v))}</span>;
 export const label = (p: Position) => `${p.long ? "Long" : "Short"} ${amount(p.size)} ${marketOf(p).symbol}`;
 
-export function PositionTable({ positions, actions }: { positions: Position[]; actions?: (p: Position) => React.ReactNode }) {
+type DisplayPosition = Position & { status?: PendingPosition["status"]; error?: string };
+
+export function PositionTable({ positions, actions }: { positions: DisplayPosition[]; actions?: (p: DisplayPosition) => React.ReactNode }) {
   const { prices } = useApp();
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm [&_td]:py-3 [&_td]:pr-5 [&_th]:pb-2 [&_th]:pr-5 [&_th]:font-normal">
         <thead className="text-dim"><tr><th>Pair</th><th>Position</th><th>Entry</th><th>Liquidation</th><th>Margin</th><th>Profit</th>{actions && <th />}</tr></thead>
         <tbody>{positions.map((p) => { const price = prices[p.market]?.price; return (
-          <tr key={p.address} className="border-t border-line">
+          <tr key={p.address} className={`border-t border-line ${p.status === "pending" ? "opacity-75" : p.status === "failed" ? "opacity-60" : ""}`}>
             <td className="whitespace-nowrap">{marketOf(p).symbol}-PERP</td><td className="whitespace-nowrap font-medium">{label(p)}</td><td>{price$(p.entry)}</td><td>{price$(liquidationPrice(p))}</td><td>{money(p.margin)}</td>
             <td>{price ? <Pnl v={pnl(p, price)} /> : "—"}</td>{actions && <td className="!pr-0">{actions(p)}</td>}
           </tr>); })}
@@ -26,24 +28,32 @@ export function PositionTable({ positions, actions }: { positions: Position[]; a
 }
 
 export function Positions() {
-  const { me, publicKey, market, positions, ix, send } = useApp();
+  const { me, publicKey, market, positions, pendingPositions, closingIds, ix, send } = useApp();
   const [all, setAll] = useState(false);
-  const here = positions.filter((p) => p.market === market.address), shown = all ? positions : here;
+  const onChain = new Set(positions.map((p) => p.address));
+  const merged: DisplayPosition[] = [...pendingPositions.filter((p) => !onChain.has(p.address)), ...positions];
+  const here = merged.filter((p) => p.market === market.address), shown = all ? merged : here;
   const [sending, setSending] = useState<Position | null>(null);
   const [editing, setEditing] = useState<Position | null>(null);
   return (
-    <Card title="Your positions" aside={positions.length > 0 && (
-      <div className="flex gap-4 text-sm">{[false, true].map((a) => <button key={String(a)} aria-pressed={all === a} onClick={() => setAll(a)} className={all === a ? "font-medium text-ink" : "text-dim hover:text-ink"}>{a ? `All pairs (${positions.length})` : `${market.symbol} (${here.length})`}</button>)}</div>
+    <Card title="Your positions" aside={merged.length > 0 && (
+      <div className="flex gap-4 text-sm">{[false, true].map((a) => <button key={String(a)} aria-pressed={all === a} onClick={() => setAll(a)} className={all === a ? "font-medium text-ink" : "text-dim hover:text-ink"}>{a ? `All pairs (${merged.length})` : `${market.symbol} (${here.length})`}</button>)}</div>
     )}>
-      {!shown.length ? <Empty>{me ? (positions.length ? `No open ${market.symbol} positions.` : "No open positions.") : "Connect a wallet to see your positions."}</Empty> : (
+      {!shown.length ? <Empty>{me ? (merged.length ? `No open ${market.symbol} positions.` : "No open positions.") : "Connect a wallet to see your positions."}</Empty> : (
         <PositionTable positions={shown} actions={(p) => (
-          <div className="flex items-center justify-end gap-2">
-            {p.pendingOwner
-              ? <><span className="text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => send("Cancel transfer", [ix.cancelTransfer(publicKey!, p, publicKey!)])}>Cancel</Button></>
-              : <Button onClick={() => setSending(p)}>Send</Button>}
-            <Button onClick={() => setEditing(p)}>Margin</Button>
-            <Button onClick={() => send("Close position", [ix.close(publicKey!, p)], [p.market])}>Close</Button>
-          </div>
+          p.status === "pending" ? <div className="flex justify-end"><span className="rounded bg-raised px-2 py-1 text-xs text-accent">Pending…</span></div>
+            : p.status === "confirmed" ? <div className="flex justify-end"><span className="rounded bg-raised px-2 py-1 text-xs text-up">Confirmed</span></div>
+            : p.status === "failed" ? <div className="flex justify-end"><span title={p.error} className="rounded bg-raised px-2 py-1 text-xs text-down">Failed</span></div>
+            : closingIds.has(p.address) ? <div className="flex justify-end"><span className="rounded bg-raised px-2 py-1 text-xs text-dim">Closing…</span></div>
+            : (
+              <div className="flex items-center justify-end gap-2">
+                {p.pendingOwner
+                  ? <><span className="text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => send("Cancel transfer", [ix.cancelTransfer(publicKey!, p, publicKey!)])}>Cancel</Button></>
+                  : <Button onClick={() => setSending(p)}>Send</Button>}
+                <Button onClick={() => setEditing(p)}>Margin</Button>
+                <Button onClick={() => send("Close position", [ix.close(publicKey!, p)], [p.market], { closing: p.address })}>Close</Button>
+              </div>
+            )
         )} />
       )}
       {sending && <SendModal p={sending} onClose={() => setSending(null)} />}

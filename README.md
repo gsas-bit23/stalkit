@@ -65,8 +65,8 @@ Known limits: no funding rate, full closes only. The admin can change timelock l
 
 Mainnet Pyth prices are relayed to this devnet app by a signed oracle. On a mainnet deployment the program would read Pyth directly.
 
-1. The server (`/api/oracle/price`) reads a Pyth price account on Solana mainnet, checks it (owner, account type, full verification, feed id), and signs the numbers.
-2. The app puts that signature in the transaction, as an instruction of Solana's Ed25519 program.
+1. The server (`/api/oracle/price`) reads all tracked Pyth `PriceUpdateV2` accounts on Solana mainnet for each live market (official + community shards listed in `lib/markets.json`), validates each one (owner, discriminator, full Wormhole verification, feed id), and signs the **freshest** valid shard (highest `publish_time`). Cached for 1 second on the server.
+2. The client prefetches signed prices every 2 seconds, along with the priority fee hint and a recent blockhash, so pressing Trade sends immediately with no extra price or blockhash round trip (skipping preflight, confirming via server-side `/api/tx/confirm` over Helius devnet WS/polling, with optimistic pending/confirmed/failed UI).
 3. The program checks the signer, the market, the feed id, the age (75 seconds at most) and the confidence (1% at most). Entry and exit prices include the confidence interval, against the trader. `programs/solperp/src/oracle.rs` documents the signed bytes.
 
 What to know:
@@ -92,7 +92,7 @@ pnpm tsx scripts/add-market.ts --symbol JTO --leverage 5 --oi-cap 250_000
 
 | | Network | Source | Cached |
 |---|---|---|---|
-| Prices | Mainnet | Pyth accounts, signed by the server | 1.5 s |
+| Prices | Mainnet | Pyth accounts (freshest valid shard), signed by the server | 1 s |
 | Token names and logos | Mainnet | Helius DAS | 1 day |
 | Priority fee hint | Mainnet | Helius `getPriorityFeeEstimate` | 20 s |
 | Profile: portfolio and USD value | Mainnet | Helius Wallet API `balances` | 5 min |

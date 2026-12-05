@@ -6,8 +6,26 @@ import { ComputeBudgetProgram, type TransactionInstruction } from "@solana/web3.
 export const MIN_FEE = 1_000, MAX_FEE = 50_000;
 export const clampFee = (n: unknown) => Math.round(Math.min(MAX_FEE, Math.max(MIN_FEE, Number(n) || 0)));
 
-/** Priority fee for a devnet transaction. Never blocks it: without an answer the minimum is used. */
-export async function priorityFee(base = ""): Promise<TransactionInstruction> {
+const FEE_CACHE_MS = 20_000;
+let cachedFee: { microLamports: number; at: number } | null = null;
+
+/** Synchronous access to the prefetched priority fee instruction, if still fresh. */
+export function getCachedPriorityFee(): TransactionInstruction | null {
+  if (!cachedFee || Date.now() - cachedFee.at > FEE_CACHE_MS) return null;
+  return ComputeBudgetProgram.setComputeUnitPrice({ microLamports: cachedFee.microLamports });
+}
+
+/** Background prefetch so pressing Trade needs no extra /api/fee round trip. */
+export async function prefetchPriorityFee(base = ""): Promise<number> {
   const hint = await fetch(`${base}/api/fee`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.json()).catch(() => null);
-  return ComputeBudgetProgram.setComputeUnitPrice({ microLamports: clampFee(hint?.mainnet) });
+  const microLamports = clampFee(hint?.mainnet);
+  cachedFee = { microLamports, at: Date.now() };
+  return microLamports;
+}
+
+/** Priority fee for a devnet transaction. Uses the prefetched cache when fresh; never blocks on failure. */
+export async function priorityFee(base = ""): Promise<TransactionInstruction> {
+  const hit = getCachedPriorityFee();
+  if (hit) return hit;
+  return ComputeBudgetProgram.setComputeUnitPrice({ microLamports: await prefetchPriorityFee(base) });
 }

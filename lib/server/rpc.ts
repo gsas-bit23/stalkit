@@ -6,6 +6,10 @@ const PUBLIC = "https://api.devnet.solana.com";
 export const serverRpcUrl = () =>
   process.env.RPC_URL || (process.env.HELIUS_API_KEY ? `https://devnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}` : PUBLIC);
 
+/** Server-only WebSocket endpoint for Helius devnet signature subscriptions. Never sent to the browser. */
+export const serverWsUrl = () =>
+  !process.env.RPC_URL && process.env.HELIUS_API_KEY ? `wss://devnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}` : null;
+
 /** JSON in, JSON out, for server routes. Errors never carry the URL, which holds the key. */
 async function call<T>(label: string, url: string, body?: object): Promise<T> {
   const r = await fetch(url, {
@@ -30,7 +34,7 @@ export const parsedHistory = <T>(body: object) => call<{ data: T[] }>("history",
 const ALLOWED = new Set([
   "getAccountInfo", "getMultipleAccounts", "getProgramAccounts", "getLatestBlockhash", "getBlockHeight", "getSlot", "getHealth", "getBalance",
   "getTokenAccountBalance", "getMinimumBalanceForRentExemption", "getFeeForMessage", "simulateTransaction", "sendTransaction",
-  "getSignatureStatuses", "getSignaturesForAddress",
+  "getSignatureStatuses", "getSignaturesForAddress", "getTransaction",
 ]);
 
 const WINDOW = 60_000;

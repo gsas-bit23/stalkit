@@ -35,8 +35,10 @@ export const px = (n: number) => scaled(n, 1e10);
 
 export type MarketInfo = {
   index: number; symbol: string; name: string; feedId: string;
-  /** Pyth price account on MAINNET, Pyth's sponsored one unless `community` is set. Only the server reads it; trading is on devnet. */
+  /** Primary Pyth price account on MAINNET, Pyth's sponsored one unless `community` is set. Only the server reads it; trading is on devnet. */
   priceFeed: string;
+  /** All tracked valid Pyth-verified mainnet PriceUpdateV2 accounts (official + community shards). Server signs the freshest valid one. */
+  priceFeeds?: string[];
   maxLeverage: number; maintenanceBps: number; feeBps: number; oiCap: number;
   /** Coinbase product for the history chart */
   chart: string | null;
@@ -47,6 +49,7 @@ export type MarketInfo = {
   /** On chain, but nobody keeps a mainnet price account fresh, so no price is signed for it */
   paused?: boolean;
 };
+export const marketPriceFeeds = (m: MarketInfo): string[] => [...new Set([m.priceFeed, ...(m.priceFeeds ?? [])])];
 export type Market = MarketInfo & { address: string };
 /** Everything listed on devnet, written by scripts/add-market.ts. */
 export const MARKETS: Market[] = (catalog as MarketInfo[]).map((m) => ({ ...m, address: marketPda(m.index).toBase58() }));

@@ -5,11 +5,13 @@ import { PublicKey, Transaction, type TransactionInstruction } from "@solana/web
 import bs58 from "bs58";
 import { buildMessage, type Action } from "@/lib/auth-message";
 import * as perp from "@/lib/perp";
-import { priorityFee } from "@/lib/fees";
-import { ageOf, DEFAULT_MAX_AGE, freshPrice, priceInstruction } from "@/lib/oracle";
+import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
+import { ageOf, DEFAULT_MAX_AGE, fetchSigned, freshPrice, localTime, pickFreshCached, priceInstruction, type SignedPrice } from "@/lib/oracle";
 import type { Market, Position, Prices, Trader } from "@/lib/perp";
 
 export type Protected = Trader & { positions: Position[] };
+export type PendingPosition = Position & { status: "pending" | "confirmed" | "failed"; error?: string };
+export type SendOpts = { optimistic?: Position; closing?: string };
 type Chain = {
   trader: Trader | null; balance: number; positions: Position[]; incoming: Position[]; guarded: Protected[];
   transferDelay: number; backupDelay: number; maxPriceAge: number; deployed: boolean;
@@ -31,20 +33,53 @@ function useAppState() {
 
   const [market, setMarket] = useState<Market>(perp.MARKETS[0]);
   const [prices, setPrices] = useState<Prices>({});
+  const [pendingPositions, setPendingPositions] = useState<PendingPosition[]>([]);
+  const [closingIds, setClosingIds] = useState<Set<string>>(() => new Set());
   const [chain, setChain] = useState<Chain>(empty);
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [session, setSession] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const current = useRef(me);
   current.current = me;
+  const signedPricesRef = useRef<Map<string, SignedPrice>>(new Map());
+  const blockhashRef = useRef<{ blockhash: string; lastValidBlockHeight: number; at: number } | null>(null);
 
-  // ---- on-chain polling
+  // ---- prefetch signed prices every 2s so pressing Trade needs no extra price round trip
   useEffect(() => {
-    const tick = () => perp.fetchPrices().then(setPrices).catch(() => {});
+    const tick = () => fetchSigned().then((all) => {
+      const signed = new Map<string, SignedPrice>();
+      const map: Prices = {};
+      for (const s of all) {
+        signed.set(s.market, s);
+        map[s.market] = { price: Number(s.price) * 10 ** s.expo, conf: Number(s.conf) * 10 ** s.expo, publishedAt: localTime(s) };
+      }
+      signedPricesRef.current = signed;
+      setPrices(map);
+    }).catch(() => {});
     tick();
-    const t = setInterval(tick, 2500);
+    const t = setInterval(tick, 2000);
     return () => clearInterval(t);
   }, []);
+
+  // ---- prefetch priority fee (20s) and recent blockhash (15s) in the background
+  useEffect(() => {
+    prefetchPriorityFee().catch(() => {});
+    const t = setInterval(() => { prefetchPriorityFee().catch(() => {}); }, 20_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const fetchBlockhash = useCallback(async (force = false) => {
+    if (!force && blockhashRef.current && Date.now() - blockhashRef.current.at < 25_000) return blockhashRef.current;
+    const latest = await connection.getLatestBlockhash("confirmed");
+    blockhashRef.current = { ...latest, at: Date.now() };
+    return blockhashRef.current;
+  }, [connection]);
+
+  useEffect(() => {
+    fetchBlockhash(true).catch(() => {});
+    const t = setInterval(() => { fetchBlockhash(true).catch(() => {}); }, 15_000);
+    return () => clearInterval(t);
+  }, [fetchBlockhash]);
 
   const refresh = useCallback(async () => {
     try {
@@ -57,57 +92,102 @@ function useAppState() {
         perp.fetchProtected(program, key), connection.getTokenAccountBalance(perp.tokenAccount(key)).then((b) => b.value.uiAmount ?? 0, () => 0),
       ]);
       const guarded = await Promise.all(traders.map(async (t) => ({ ...t, positions: await perp.fetchPositions(program, { owner: new PublicKey(t.wallet) }) })));
-      if (current.current === me) setChain({ trader, balance, positions, incoming, guarded, ...delays });
+      if (current.current === me) {
+        setChain({ trader, balance, positions, incoming, guarded, ...delays });
+        const onChain = new Set(positions.map((p) => p.address));
+        setPendingPositions((prev) => prev.filter((p) => !(p.status === "confirmed" && onChain.has(p.address))));
+      }
     } catch { /* devnet RPC hiccup: keep the last good state */ }
   }, [program, connection, me]);
 
   useEffect(() => {
     setChain(empty);
+    setPendingPositions([]);
     refresh();
     const t = setInterval(refresh, 15_000);
     return () => clearInterval(t);
   }, [refresh]);
 
-  /** `priced` lists the markets whose price the program needs; a fresh signed price for each goes first in the transaction.
-   *  Signs with the wallet, sends through our own devnet RPC (never the wallet's network), waits for confirmation. */
-  const send = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = []) => {
+  /** Confirm at "confirmed" via our server-side Helius devnet WS/poll endpoint, with client-side 250ms polling fallback. */
+  const confirmFast = useCallback(async (sig: string, lastValidBlockHeight: number, raw: Buffer) => {
+    const rebroadcast = setInterval(() => {
+      connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
+    }, 2000);
+    const throwWithLogs = async () => {
+      const tx = await connection.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }).catch(() => null);
+      const err = new Error("Transaction failed") as Error & { transactionLogs?: string[] };
+      if (tx?.meta?.logMessages) err.transactionLogs = tx.meta.logMessages;
+      throw err;
+    };
+    try {
+      const r = await fetch(`/api/tx/confirm?sig=${encodeURIComponent(sig)}`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+      if (r?.status === "confirmed") return;
+      if (r?.status === "failed") await throwWithLogs();
+      for (let i = 0; ; i++) {
+        const s = (await connection.getSignatureStatus(sig)).value;
+        if (s?.err) await throwWithLogs();
+        if (s?.confirmationStatus === "confirmed" || s?.confirmationStatus === "finalized") return;
+        if (i > 0 && i % 20 === 0 && (await connection.getBlockHeight()) > lastValidBlockHeight) throw new Error("Transaction expired, please try again");
+        await new Promise((res) => setTimeout(res, 250));
+      }
+    } finally {
+      clearInterval(rebroadcast);
+    }
+  }, [connection]);
+
+  /** `priced` lists the markets whose price the program needs; uses prefetched signed prices immediately when fresh.
+   *  Signs with the wallet, sends fast (cached blockhash + cached fee + skipPreflight), confirms at "confirmed". */
+  const send = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = [], opts?: SendOpts) => {
     if (!publicKey || !signTransaction) return false;
     setToast({ text: `${label}…`, kind: "busy" });
+    const opt = opts?.optimistic;
+    if (opt) setPendingPositions((prev) => [{ ...opt, status: "pending" }, ...prev.filter((p) => p.address !== opt.address)]);
+    if (opts?.closing) setClosingIds((prev) => new Set(prev).add(opts.closing!));
     try {
-      const all = await Promise.all(ixs), fee = await priorityFee();
+      const [all, fee] = await Promise.all([Promise.all(ixs), getCachedPriorityFee() ?? priorityFee()]);
       let raw: Buffer, lastValidBlockHeight: number;
       for (let tries = 1; ; tries++) {
         const onWait = () => setToast({ text: `${label}: waiting for the next Pyth price…`, kind: "busy" });
-        const prices = await Promise.all(priced.map((market) => freshPrice(perp.marketOf({ market }).symbol, { maxAge: chain.maxPriceAge, onWait })));
-        const latest = await connection.getLatestBlockhash();
+        const resolvePrice = (marketAddr: string) => {
+          if (tries === 1) {
+            const cached = pickFreshCached(signedPricesRef.current.get(marketAddr), chain.maxPriceAge, 10);
+            if (cached) return Promise.resolve(cached);
+          }
+          return freshPrice(perp.marketOf({ market: marketAddr }).symbol, { maxAge: chain.maxPriceAge, onWait });
+        };
+        const [signed, latest] = await Promise.all([Promise.all(priced.map(resolvePrice)), fetchBlockhash(tries > 1)]);
         lastValidBlockHeight = latest.lastValidBlockHeight;
         if (tries === 1) setToast({ text: `${label}…`, kind: "busy" });
-        raw = (await signTransaction(new Transaction({ feePayer: publicKey, ...latest }).add(fee, ...prices.map(priceInstruction), ...all))).serialize();
+        raw = (await signTransaction(new Transaction({ feePayer: publicKey, blockhash: latest.blockhash, lastValidBlockHeight }).add(fee, ...signed.map(priceInstruction), ...all))).serialize();
         // The wallet window may have been open for a while. The program would refuse the old price, so ask again with a new one.
-        if (!prices.some((p) => ageOf(p) > chain.maxPriceAge - 3)) break;
+        if (!signed.some((p) => ageOf(p) > chain.maxPriceAge - 3)) break;
         if (tries === 3) throw new Error("The price expired before the wallet signed. Please try again.");
         setToast({ text: "The price expired while you were signing. Please sign again with the new one.", kind: "busy" });
       }
-      // RPC nodes can be a moment behind the previous transaction, so a failed pre-check gets one more try.
-      const sig = await connection.sendRawTransaction(raw).catch(async () => {
-        await new Promise((r) => setTimeout(r, 2000));
-        return connection.sendRawTransaction(raw);
-      });
-      for (;;) {
-        const s = (await connection.getSignatureStatus(sig)).value;
-        if (s?.err) throw new Error("Transaction failed");
-        if (s?.confirmationStatus === "confirmed" || s?.confirmationStatus === "finalized") break;
-        if ((await connection.getBlockHeight()) > lastValidBlockHeight) throw new Error("Transaction expired, please try again");
-        await new Promise((r) => setTimeout(r, 1000));
-      }
+      const sig = await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 3 });
+      await confirmFast(sig, lastValidBlockHeight, raw);
+      if (opt) setPendingPositions((prev) => prev.map((p) => (p.address === opt.address ? { ...p, status: "confirmed" } : p)));
       setToast({ text: `${label}: done`, kind: "ok", sig });
-      await refresh();
+      void refresh().finally(() => {
+        if (opt) setPendingPositions((prev) => prev.filter((p) => p.address !== opt.address));
+        if (opts?.closing) setClosingIds((prev) => { const next = new Set(prev); next.delete(opts.closing!); return next; });
+      });
       return true;
     } catch (e) {
-      setToast({ text: explain(e), kind: "error" });
+      const msg = explain(e);
+      setToast({ text: msg, kind: "error" });
+      if (opt) {
+        if (msg === "Cancelled in wallet") {
+          setPendingPositions((prev) => prev.filter((p) => p.address !== opt.address));
+        } else {
+          setPendingPositions((prev) => prev.map((p) => (p.address === opt.address ? { ...p, status: "failed", error: msg } : p)));
+          setTimeout(() => setPendingPositions((prev) => prev.filter((p) => !(p.address === opt.address && p.status === "failed"))), 7000);
+        }
+      }
+      if (opts?.closing) setClosingIds((prev) => { const next = new Set(prev); next.delete(opts.closing!); return next; });
       return false;
     }
-  }, [publicKey, signTransaction, connection, refresh, chain.maxPriceAge]);
+  }, [publicKey, signTransaction, connection, refresh, chain.maxPriceAge, fetchBlockhash, confirmFast]);
 
   // ---- social API
   const act = useCallback(async <T,>(action: Action, target = "", data: object = {}): Promise<T | null> => {
@@ -154,7 +234,7 @@ function useAppState() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  return { me, publicKey, market, setMarket, prices, ...chain, ix, send, refresh, act, get, session, signIn, inbox, refreshInbox, toast, setToast };
+  return { me, publicKey, market, setMarket, prices, pendingPositions, closingIds, ...chain, ix, send, refresh, act, get, session, signIn, inbox, refreshInbox, toast, setToast };
 }
 
 function explain(e: unknown): string {
