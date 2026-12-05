@@ -11,15 +11,31 @@ export default function Private() {
   const { me } = useApp();
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <div><h1 className="text-2xl font-semibold">Private balance</h1>
-        <p className="mt-1 max-w-2xl text-dim">Send test money to another trader without showing how much. Powered by Helius Privacy Rings, a devnet beta.</p></div>
+      <div>
+        <span className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 text-xs font-semibold text-accent-deep">
+          <span className="size-1.5 rounded-full bg-accent" />
+          Devnet beta
+        </span>
+        <h1 className="text-2xl font-bold text-ink sm:text-3xl">Private balance</h1>
+        <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-dim">
+          Send test money to another trader without showing how much. Powered by Helius Privacy Rings, a devnet beta.
+        </p>
+      </div>
       <Gate why="Connect a wallet to use a private balance."><Content key={me} /></Gate>
       <Card title="What is hidden, and what is not">
-        <ul className="list-disc space-y-2 pl-5 text-sm text-dim [&_b]:font-medium [&_b]:text-ink">
-          <li><b>Hidden:</b> the amount of a private send. Once you have sent or received one, your private balance is hidden too.</li>
-          <li><b>Public:</b> which wallets are involved, and every amount you add or withdraw. This does not unlink your wallets.</li>
-          <li><b>Also public:</b> your positions, trading account and backup wallet.</li>
-          <li>Your backup wallet cannot rescue a private balance.</li>
+        <ul className="space-y-2.5 text-sm text-dim [&_b]:font-semibold [&_b]:text-ink">
+          <li className="rounded-2xl border border-line/70 bg-bg/70 px-4 py-3">
+            <b>Hidden:</b> the amount of a private send. Once you have sent or received one, your private balance is hidden too.
+          </li>
+          <li className="rounded-2xl border border-line/70 bg-bg/70 px-4 py-3">
+            <b>Public:</b> which wallets are involved, and every amount you add or withdraw. This does not unlink your wallets.
+          </li>
+          <li className="rounded-2xl border border-line/70 bg-bg/70 px-4 py-3">
+            <b>Also public:</b> your positions, trading account and backup wallet.
+          </li>
+          <li className="rounded-2xl border border-line/70 bg-bg/70 px-4 py-3">
+            Your backup wallet cannot rescue a private balance.
+          </li>
         </ul>
       </Card>
     </div>
@@ -54,9 +70,14 @@ function Content() {
   }, [ring]);
 
   if (!ring) return (
-    <Card className="text-center">
-      <p className="mb-5 text-dim">Sign once to unlock it. The key is made from your signature and never leaves this browser.</p>
-      <Button tone="primary" onClick={unlock}>Unlock private balance</Button>
+    <Card className="animate-fade-up text-center">
+      <div className="mx-auto mb-4 flex size-24 items-center justify-center rounded-3xl bg-raised/80 p-3">
+        <img src="/art/studio-asset-480.webp" alt="" loading="lazy" className="h-full w-auto object-contain drop-shadow-[0_10px_14px_rgba(45,31,112,0.16)]" />
+      </div>
+      <p className="mx-auto mb-5 max-w-md text-sm leading-relaxed text-dim">
+        Sign once to unlock it. The key is made from your signature and never leaves this browser.
+      </p>
+      <Button tone="primary" className="px-7" onClick={unlock}>Unlock private balance</Button>
     </Card>
   );
 
@@ -92,11 +113,15 @@ function Content() {
   return (
     <>
       <Card>
-        <p className="text-sm text-dim">Private balance</p>
-        <p className="mt-1 text-4xl font-semibold">{money(held ?? 0)} <span className="text-lg text-dim">mUSDC</span></p>
-        <div className="mt-4 border-t border-line pt-3"><Row k="Your private address">
-          <Button tone="ghost" className="!p-0 text-accent" onClick={() => navigator.clipboard.writeText(ring.privateAddress)} title={ring.privateAddress}>Copy {ring.privateAddress.slice(0, 6)}…</Button>
-        </Row></div>
+        <p className="text-sm font-medium text-dim">Private balance</p>
+        <p className="mt-1 font-mono text-4xl font-semibold text-ink">{money(held ?? 0)} <span className="text-lg font-normal text-dim">mUSDC</span></p>
+        <div className="mt-4 border-t border-line pt-3">
+          <Row k="Your private address">
+            <Button tone="ghost" className="!min-h-[36px] !px-2 text-accent-deep" onClick={() => navigator.clipboard.writeText(ring.privateAddress)} title={ring.privateAddress}>
+              Copy {ring.privateAddress.slice(0, 6)}…
+            </Button>
+          </Row>
+        </div>
       </Card>
       <div className="grid items-start gap-5 md:grid-cols-3">
         <Card title="Add">
@@ -105,16 +130,20 @@ function Content() {
           <Button tone="primary" className="w-full" disabled={!valid(add, available)} onClick={deposit}>Add</Button>
         </Card>
         <Card title="Send privately">
-          <div className="space-y-3"><Field label="Private address" value={to} onChange={(e) => setTo(e.target.value.trim())} />
-            <Field label="Amount to send" unit="mUSDC" inputMode="decimal" value={pay} onChange={(e) => setPay(e.target.value)} /></div>
+          <div className="space-y-3">
+            <Field label="Private address" value={to} onChange={(e) => setTo(e.target.value.trim())} />
+            <Field label="Amount to send" unit="mUSDC" inputMode="decimal" value={pay} onChange={(e) => setPay(e.target.value)} />
+          </div>
           <p className="my-3 text-xs text-dim">The amount is hidden.</p>
           <Button tone="primary" className="w-full" disabled={!valid(pay, held ?? 0) || to.length < 100} onClick={() => run("Send privately", () => ring.send(to, Number(pay)))}>Send</Button>
         </Card>
         <Card title="Move to trading">
           <Field label="Amount to move" unit="mUSDC" inputMode="decimal" value={out} onChange={(e) => setOut(e.target.value)} />
           <p className="my-3 text-xs text-dim">The amount is public.</p>
-          <div className="grid gap-2"><Button tone="primary" disabled={!valid(out, held ?? 0)} onClick={toTrading}>To trading account</Button>
-            <Button disabled={!valid(out, held ?? 0)} onClick={() => run("Withdraw to wallet", () => ring.withdraw(new PublicKey(me), Number(out)))}>To wallet</Button></div>
+          <div className="grid gap-2">
+            <Button tone="primary" disabled={!valid(out, held ?? 0)} onClick={toTrading}>To trading account</Button>
+            <Button disabled={!valid(out, held ?? 0)} onClick={() => run("Withdraw to wallet", () => ring.withdraw(new PublicKey(me), Number(out)))}>To wallet</Button>
+          </div>
         </Card>
       </div>
     </>
