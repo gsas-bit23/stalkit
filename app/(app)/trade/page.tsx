@@ -127,7 +127,7 @@ function Pairs() {
                 : "border-line bg-bg/60 hover:border-accent/40 hover:bg-raised/60"
             }`}
           >
-            <Logo key={tokens[m.symbol]?.logo} src={tokens[m.symbol]?.logo} className="size-6 rounded-full" />
+            <Logo key={tokens[m.symbol]?.logo} src={tokens[m.symbol]?.logo} fallback={`/tokens/${m.symbol.toLowerCase()}.webp`} className="size-6 rounded-full" />
             <span>
               <span className="block font-semibold text-ink">{m.symbol}</span>
               <span className="block font-mono text-xs text-dim">{p ? price$(p.price) : "—"}</span>
