@@ -7,6 +7,7 @@ import { PositionTable } from "@/components/positions";
 import { PrivatePositions } from "@/components/privacy/private-positions";
 import { ago, amount, Button, Card, ConnectButton, Empty, Logo, money, Net, short, Wallet } from "@/components/ui";
 import { explorerTx, mainnetAddress, mainnetTx } from "@/lib/config";
+import { erExplorerTx } from "@/lib/er";
 import type { Position } from "@/lib/perp";
 import type { Activity } from "@/lib/server/events";
 import type { Mainnet } from "@/lib/server/mainnet";
@@ -94,7 +95,7 @@ export default function ProfilePage() {
             {!v.portfolio ? <Empty>Positions could not be loaded from devnet. View again in a moment.</Empty> : v.portfolio.positions.length ? <PositionTable positions={v.portfolio.positions} /> : <Empty>No open positions.</Empty>}
           </Card>
           <div className="grid items-start gap-5 md:grid-cols-2">
-            <Feed title="Stalkit trades" on="devnet" items={v.activity?.map((a) => ({ ...a, id: a.key }))} link={explorerTx} none="Nothing in the last two weeks." />
+            <Feed title="Stalkit trades" on="devnet" items={v.activity?.map((a) => ({ ...a, id: a.key }))} link={(sig, er) => (er ? erExplorerTx(sig) : explorerTx(sig))} none="Nothing in the last two weeks." />
             <Feed title="Wallet history" on="mainnet" items={v.mainnet?.history?.map((a) => ({ ...a, id: a.sig }))} link={mainnetTx} none="Nothing recent. Spam and dust are hidden." />
           </div>
         </>
@@ -157,15 +158,15 @@ function Portfolio({ m }: { m: Mainnet }) {
   );
 }
 
-type Item = { id: string; sig: string; time: number; text: string; wallet?: string };
-const Feed = ({ title, on, items, link, none }: { title: string; on: "mainnet" | "devnet"; items?: Item[]; link: (sig: string) => string; none: string }) => (
+type Item = { id: string; sig: string; time: number; text: string; wallet?: string; er?: boolean };
+const Feed = ({ title, on, items, link, none }: { title: string; on: "mainnet" | "devnet"; items?: Item[]; link: (sig: string, er?: boolean) => string; none: string }) => (
   <Card title={title} aside={<Net on={on} />}>
     {!items ? <Empty>This could not be loaded. View again in a moment.</Empty> : !items.length ? <Empty>{none}</Empty> : (
       <ul className="space-y-1.5">
         {items.map((a) => (
           <li key={a.id} className="animate-fade-up flex items-baseline gap-3 rounded-2xl bg-bg/60 px-3.5 py-2.5 text-sm">
-            <span className="min-w-0 flex-1 text-ink">{a.text} {a.wallet && <Wallet a={a.wallet} />}</span>
-            <a className="whitespace-nowrap text-xs text-dim hover:text-accent-deep" href={link(a.sig)} target="_blank" rel="noreferrer">
+            <span className="min-w-0 flex-1 text-ink">{a.text} {a.wallet && <Wallet a={a.wallet} />}{a.er && <span className="ml-1.5 rounded-full bg-[#EBFBF4] px-2 py-0.5 text-[11px] font-semibold text-up">MagicBlock · Fast</span>}</span>
+            <a className="whitespace-nowrap text-xs text-dim hover:text-accent-deep" href={link(a.sig, a.er)} target="_blank" rel="noreferrer">
               {ago(new Date(a.time * 1000).toISOString())}
             </a>
           </li>

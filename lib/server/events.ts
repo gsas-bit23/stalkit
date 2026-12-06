@@ -41,7 +41,7 @@ export function decode(tx: RawTx): ProgramEvent[] {
   });
 }
 
-const symbol = (e: ProgramEvent) => MARKETS.find((m) => m.address === e.accounts.market)?.symbol ?? null;
+const symbol = (e: ProgramEvent) => MARKETS.find((m) => m.address === e.accounts.market)?.symbol ?? (e.accounts.market ? "PRIVTEST" : null);
 
 // ------------------------------------------------------------- notifications (webhook)
 
@@ -171,7 +171,7 @@ export async function syncRecentErNotifications(limit = 12, force = false): Prom
 
 // ------------------------------------------------------------- activity feed (profiles)
 
-export type Activity = { key: string; sig: string; time: number; text: string; wallet?: string };
+export type Activity = { key: string; sig: string; time: number; text: string; wallet?: string; /** happened in the public MagicBlock Fast ER */ er?: boolean };
 
 /** What happened, from the point of view of `wallet`. Backup and withdrawal settings are left out on purpose. */
 export function describe(e: ProgramEvent, wallet: string): Activity | null {
