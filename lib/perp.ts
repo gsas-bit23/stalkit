@@ -47,6 +47,8 @@ export type MarketInfo = {
   chart: string | null;
   /** The token on MAINNET, for its name and logo */
   mint?: string;
+  /** MAINNET mint used only for the logo when the asset has no native Solana mint (BTC, ETH: Portal-wrapped). */
+  logoMint?: string;
   /** priceFeed is kept up to date by someone other than Pyth. The prices in it are still Pyth's, with the same checks. */
   community?: boolean;
   /** On chain, but nobody keeps a mainnet price account fresh, so no price is signed for it */

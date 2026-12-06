@@ -1,7 +1,8 @@
 /** Read-only mainnet data. The Helius replies are stubbed. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clampFee, MAX_FEE, MIN_FEE, priorityFee } from "../lib/fees";
-import { describeMainnet, readMainnet, type ParsedTx } from "../lib/server/mainnet";
+import { describeMainnet, marketTokens, readMainnet, type ParsedTx } from "../lib/server/mainnet";
+import { LIVE_MARKETS } from "../lib/perp";
 import { GET as image } from "../app/api/image/route";
 
 vi.mock("server-only", () => ({}));
@@ -71,5 +72,25 @@ describe("priority fee", () => {
   it("never blocks a transaction", async () => {
     vi.stubGlobal("fetch", async () => { throw new Error("down"); });
     expect((await priorityFee()).data.readUInt32LE(1)).toBe(MIN_FEE);
+  });
+});
+
+describe("market icons", () => {
+  it("every live market has an icon, BTC and ETH included, even when Helius is down", async () => {
+    vi.stubGlobal("fetch", async () => new Response("nope", { status: 500 }));
+    const t = (await marketTokens()) as Record<string, { name: string; logo: string | null }>;
+    for (const m of LIVE_MARKETS) expect(t[m.symbol]?.logo, m.symbol).toMatch(/^\/tokens\/[a-z]+\.webp$/);
+    expect(t.BTC.name).toBe("Bitcoin");
+  });
+  it("BTC and ETH take their logo from logoMint, keeping their own name", async () => {
+    const BTC_LOGO_MINT = "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh";
+    vi.stubGlobal("fetch", async (_u: string, init: { body: string }) => {
+      const ids: string[] = JSON.parse(init.body).params.ids;
+      expect(ids).toContain(BTC_LOGO_MINT);
+      return Response.json({ result: ids.map((id) => ({ id, content: { metadata: { name: `Wrapped ${id.slice(0, 4)}` }, links: { image: `https://img.example/${id}.png` } } })) });
+    });
+    const t = (await marketTokens()) as Record<string, { name: string; logo: string | null }>;
+    expect(t.BTC.name).toBe("Bitcoin");
+    expect(decodeURIComponent(t.BTC.logo!)).toContain(BTC_LOGO_MINT);
   });
 });

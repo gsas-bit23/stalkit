@@ -24,11 +24,18 @@ type Asset = {
 };
 const assets = (ids: string[]) => mainnetRpc<(Asset | null)[]>("getAssetBatch", { ids }).then((a) => a.filter((x) => !!x));
 
+/** Bundled icons (public/tokens) so every market has one even when Helius is unavailable (local, no key). */
+const LOCAL_LOGOS = new Set(["SOL", "BTC", "ETH", "JITOSOL", "JUP", "PYTH", "RAY", "JTO", "MSOL", "INF", "JLP", "ORE"]);
+export const localLogo = (symbol: string) => (LOCAL_LOGOS.has(symbol) ? `/tokens/${symbol.toLowerCase()}.webp` : null);
+
+/** Name from the market's own mint; logo from `logoMint` (BTC/ETH have no native Solana mint) or the mint, else bundled. */
 export const marketTokens = cached("tokens", DAY, async () => {
-  const byMint = new Map((await assets(LIVE_MARKETS.flatMap((m) => m.mint ?? []))).map((a) => [a.id, a]));
+  const mints = LIVE_MARKETS.flatMap((m) => [m.mint, m.logoMint].filter((x): x is string => !!x));
+  const byMint = new Map((await assets(mints).catch(() => [] as Asset[])).map((a) => [a.id, a]));
   return Object.fromEntries(LIVE_MARKETS.map((m) => {
     const c = m.mint ? byMint.get(m.mint)?.content : undefined;
-    return [m.symbol, { name: c?.metadata?.name ?? m.name, logo: imageUrl(c?.links?.image) }];
+    const l = byMint.get(m.logoMint ?? m.mint ?? "")?.content;
+    return [m.symbol, { name: c?.metadata?.name ?? m.name, logo: imageUrl(l?.links?.image) ?? localLogo(m.symbol) }];
   }));
 });
 
