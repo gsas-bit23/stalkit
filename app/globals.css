@@ -9,12 +9,14 @@
   --color-dim: #5E5A7C;
   --color-accent: #7C5CFF;
   --color-accent-deep: #6240EB;
-  --color-up: #0E8F6B;
-  --color-down: #D13F5E;
+  --color-up: #0A7557;
+  --color-up-bg: #EBFBF4;
+  --color-down: #C42B4F;
+  --color-down-bg: #FFF0F3;
   --color-warn: #B7791F;
 
-  --font-sans: var(--font-geist), system-ui, sans-serif;
-  --font-display: var(--font-bricolage), var(--font-geist), system-ui, sans-serif;
+  --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-jakarta), system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-dm-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --radius-card: 24px;
@@ -24,9 +26,19 @@
   --shadow-studio: 0 18px 40px -18px rgba(45, 31, 112, 0.14), 0 5px 14px -6px rgba(45, 31, 112, 0.07), inset 0 1.5px 0 rgba(255, 255, 255, 0.9), inset 0 -2px 0 rgba(124, 92, 255, 0.05);
   --shadow-studio-hover: 0 24px 48px -18px rgba(72, 48, 168, 0.18), 0 8px 18px -8px rgba(45, 31, 112, 0.09), inset 0 1.5px 0 rgba(255, 255, 255, 0.95), inset 0 -2px 0 rgba(124, 92, 255, 0.09);
   --shadow-clay-btn: 0 10px 20px -8px rgba(98, 64, 235, 0.45), inset 0 1.5px 0 rgba(255, 255, 255, 0.3), inset 0 -2.5px 0 rgba(53, 25, 161, 0.22);
-  --shadow-clay-up: 0 10px 20px -8px rgba(14, 143, 107, 0.42), inset 0 1.5px 0 rgba(255, 255, 255, 0.28), inset 0 -2.5px 0 rgba(7, 94, 69, 0.24);
-  --shadow-clay-down: 0 10px 20px -8px rgba(209, 63, 94, 0.42), inset 0 1.5px 0 rgba(255, 255, 255, 0.28), inset 0 -2.5px 0 rgba(138, 30, 54, 0.24);
+  --shadow-clay-up: 0 10px 20px -8px rgba(10, 117, 87, 0.42), inset 0 1.5px 0 rgba(255, 255, 255, 0.28), inset 0 -2.5px 0 rgba(7, 84, 62, 0.26);
+  --shadow-clay-down: 0 10px 20px -8px rgba(196, 43, 79, 0.42), inset 0 1.5px 0 rgba(255, 255, 255, 0.28), inset 0 -2.5px 0 rgba(138, 30, 54, 0.26);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+:root {
+  --app-nav-h: 72px;
+  --z-sticky: 20;
+  --z-nav: 30;
+  --z-modal: 40;
+  --z-toast: 50;
+  --flash-up: rgba(10, 117, 87, 0.18);
+  --flash-down: rgba(196, 43, 79, 0.18);
 }
 
 html {
@@ -35,8 +47,13 @@ html {
 
 body {
   @apply bg-bg text-ink antialiased;
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
   overflow-x: clip;
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
 }
 
 button:not(:disabled), select, summary {
@@ -100,13 +117,13 @@ button:not(:disabled), select, summary {
 }
 
 .studio-btn-up {
-  background: linear-gradient(180deg, #12A37A 0%, #0E8F6B 100%);
+  background: linear-gradient(180deg, #0D8B68 0%, #0A7557 100%);
   color: #FFFFFF;
   box-shadow: var(--shadow-clay-up);
 }
 
 .studio-btn-down {
-  background: linear-gradient(180deg, #DF4B6B 0%, #C83656 100%);
+  background: linear-gradient(180deg, #D5365B 0%, #C42B4F 100%);
   color: #FFFFFF;
   box-shadow: var(--shadow-clay-down);
 }
@@ -199,12 +216,12 @@ input[type="range"].studio-range::-moz-range-thumb {
 }
 
 @keyframes priceFlashUp {
-  0% { background-color: rgba(14, 143, 107, 0.18); }
+  0% { background-color: var(--flash-up); }
   100% { background-color: transparent; }
 }
 
 @keyframes priceFlashDown {
-  0% { background-color: rgba(209, 63, 94, 0.18); }
+  0% { background-color: var(--flash-down); }
   100% { background-color: transparent; }
 }
 
