@@ -9,6 +9,7 @@ import { buildMessage, type Action } from "@/lib/auth-message";
 import { batchErCommitSlots, confirmErFast, DELEGATION_PROGRAM_ID, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS, ER_VALIDATOR, getErConnection, waitForOwner } from "@/lib/er";
 import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
+import { abortProbes, probeSignal } from "@/lib/probe-abort";
 import { DEFAULT_MAX_AGE, fetchSigned, localTime, type SignedPrice } from "@/lib/oracle";
 import { feedStatus, PYTH_MAX_AGE, waitFreshFeed } from "@/lib/price-feeds";
 import { buildPostedPriceTxs, consumerTxIndex, fetchPythUpdates } from "@/lib/pyth-post";
@@ -82,8 +83,14 @@ function useAppState() {
   useEffect(() => { erBlockhashRef.current = null; }, [erConn]);
 
   // ---- prefetch signed prices every 2s so pressing Trade needs no extra price round trip
+  // ---- background probes stop with the page: abort in-flight polling on pagehide / unmount (no failed-request noise)
   useEffect(() => {
-    const tick = () => fetchSigned().then((all) => {
+    window.addEventListener("pagehide", abortProbes);
+    return () => { window.removeEventListener("pagehide", abortProbes); abortProbes(); };
+  }, []);
+
+  useEffect(() => {
+    const tick = () => document.hidden ? undefined : fetchSigned("", undefined, probeSignal()).then((all) => {
       const signed = new Map<string, SignedPrice>();
       const map: Prices = {};
       for (const s of all) {
@@ -100,8 +107,8 @@ function useAppState() {
 
   // ---- prefetch priority fee (20s) and recent blockhash (15s) in the background
   useEffect(() => {
-    prefetchPriorityFee().catch(() => {});
-    const t = setInterval(() => { prefetchPriorityFee().catch(() => {}); }, 20_000);
+    prefetchPriorityFee("", probeSignal()).catch(() => {});
+    const t = setInterval(() => { if (!document.hidden) prefetchPriorityFee("", probeSignal()).catch(() => {}); }, 20_000);
     return () => clearInterval(t);
   }, []);
 
@@ -123,6 +130,7 @@ function useAppState() {
     fetchBlockhash(true).catch(() => {});
     fetchErBlockhash(true).catch(() => {});
     const t = setInterval(() => {
+      if (document.hidden) return;
       fetchBlockhash(true).catch(() => {});
       fetchErBlockhash(true).catch(() => {});
     }, 15_000);

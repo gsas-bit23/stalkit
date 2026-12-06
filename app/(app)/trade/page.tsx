@@ -16,6 +16,12 @@ import { parseMarketParam, parseModeParam, rowStatusForMode, syncTradeUrl } from
 
 const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), { ssr: false, loading: () => <div className="h-[448px] rounded-2xl bg-bg/60" /> });
 const age = (p: PythPrice, now: number) => Math.max(0, Math.round(now - p.publishedAt));
+/** 44px tall touch target with the same 8px track drawn in the middle (overrides the global studio-range box). */
+const RANGE_HIT_AREA = {
+  height: 44,
+  border: 0,
+  background: "linear-gradient(var(--color-raised), var(--color-raised)) center / calc(100% - 2px) 6px no-repeat, linear-gradient(var(--color-line), var(--color-line)) center / 100% 8px no-repeat",
+} as const;
 const since = (s: number) => (s < 120 ? `${s}s` : `${Math.floor(s / 60)} min`);
 
 export default function TradePage() {
@@ -71,6 +77,7 @@ function Trade() {
       <MarketsPicker />
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_356px]">
         <div className="min-w-0 space-y-5">
+          <div id="market-price" style={{ scrollMarginTop: "calc(var(--app-nav-h, 64px) + 12px)" }}>
           <Card>
             <div className="mb-5 flex flex-wrap items-baseline gap-x-5 gap-y-2">
               <h1 className="text-xl font-bold text-ink sm:text-2xl">{market.name} perpetual</h1>
@@ -98,6 +105,7 @@ function Trade() {
             </div>
             <Chart market={market} positions={mine} />
           </Card>
+          </div>
           {incoming.length > 0 && <Incoming />}
           <Positions />
         </div>
@@ -130,6 +138,17 @@ function MarketsPicker() {
     if (m) { setMarket(m); syncTradeUrl({ market: m.symbol }); }
     return m;
   };
+  // Picking a row brings the chosen market's price + chart into view when it is off screen (always on 390 px,
+  // where the price card sits below the table).
+  const pickRow = (symbol: string) => {
+    if (!select(symbol)) return;
+    requestAnimationFrame(() => {
+      const card = document.getElementById("market-price");
+      if (!card) return;
+      const r = card.getBoundingClientRect(), navH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--app-nav-h")) || 64;
+      if (r.top < navH || r.top > window.innerHeight * 0.6) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
   const trade = (symbol: string) => {
     if (!select(symbol)) return;
     requestAnimationFrame(() => document.getElementById("ticket")?.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -140,7 +159,7 @@ function MarketsPicker() {
         rows={rows}
         loading={loading}
         selected={market.symbol}
-        onSelect={select}
+        onSelect={pickRow}
         onTrade={trade}
         stickyTop={navH}
         collapsedRows={6}
@@ -175,10 +194,10 @@ function useDayChange(product: string | null) {
   useEffect(() => {
     set(null);
     if (!product) return;
-    let live = true;
-    fetch(`https://api.exchange.coinbase.com/products/${product}/stats`).then((r) => r.json())
-      .then((s) => { const c = (Number(s.last) / Number(s.open) - 1) * 100; if (live && Number.isFinite(c)) set(c); }).catch(() => {});
-    return () => { live = false; };
+    const ctl = new AbortController();
+    fetch(`https://api.exchange.coinbase.com/products/${product}/stats`, { signal: ctl.signal }).then((r) => r.json())
+      .then((s) => { const c = (Number(s.last) / Number(s.open) - 1) * 100; if (!ctl.signal.aborted && Number.isFinite(c)) set(c); }).catch(() => {});
+    return () => ctl.abort();
   }, [product]);
   return change;
 }
@@ -259,7 +278,9 @@ function Ticket() {
           max={market.maxLeverage}
           value={lev}
           onChange={(e) => setLev(Number(e.target.value))}
-          className="studio-range mt-3 w-full"
+          aria-label="Leverage"
+          className="studio-range mt-1 w-full cursor-pointer"
+          style={RANGE_HIT_AREA}
         />
       </label>
       <div className="my-4 rounded-2xl border border-line/70 bg-bg/70 px-3.5 py-2.5">

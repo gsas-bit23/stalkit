@@ -36,7 +36,8 @@ export function Chart({ market, positions }: { market: Market; positions: Positi
     });
     series.current = s;
     let last: CandlestickData | null = null, live = true;
-    const load = () => fetch(`https://api.exchange.coinbase.com/products/${market.chart}/candles?granularity=${RANGES[range]}`)
+    const ctl = new AbortController();
+    const load = () => fetch(`https://api.exchange.coinbase.com/products/${market.chart}/candles?granularity=${RANGES[range]}`, { signal: ctl.signal })
       .then((r) => r.json())
       .then((rows: number[][]) => {
         if (!live) return;
@@ -48,7 +49,7 @@ export function Chart({ market, positions }: { market: Market; positions: Positi
     load().then(() => live && chart.timeScale().setVisibleLogicalRange({ from: s.data().length - 110, to: s.data().length + 3 }));
     const t = setInterval(load, 30_000);
     chart.subscribeCrosshairMove((e) => setBar((e.seriesData.get(s) as CandlestickData) ?? last));
-    return () => { live = false; clearInterval(t); chart.remove(); series.current = null; };
+    return () => { live = false; ctl.abort(); clearInterval(t); chart.remove(); series.current = null; };
   }, [range, market]);
 
   useEffect(() => {
@@ -77,7 +78,7 @@ export function Chart({ market, positions }: { market: Market; positions: Positi
             <button
               key={r}
               onClick={() => setRange(r)}
-              className={`min-h-[36px] rounded-full px-3 text-xs font-semibold transition-all ${
+              className={`min-h-[44px] min-w-[44px] rounded-full px-3 text-xs font-semibold transition-all sm:min-h-[36px] sm:min-w-0 ${
                 r === range ? "studio-pill-active text-ink" : "text-dim hover:text-ink"
               }`}
             >

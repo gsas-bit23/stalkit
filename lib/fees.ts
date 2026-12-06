@@ -16,8 +16,10 @@ export function getCachedPriorityFee(): TransactionInstruction | null {
 }
 
 /** Background prefetch so pressing Trade needs no extra /api/fee round trip. */
-export async function prefetchPriorityFee(base = ""): Promise<number> {
-  const hint = await fetch(`${base}/api/fee`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.json()).catch(() => null);
+export async function prefetchPriorityFee(base = "", signal?: AbortSignal): Promise<number> {
+  const timeout = AbortSignal.timeout(3_000);
+  const any = (AbortSignal as unknown as { any?: (s: AbortSignal[]) => AbortSignal }).any;
+  const hint = await fetch(`${base}/api/fee`, { signal: signal && any ? any([signal, timeout]) : signal ?? timeout }).then((r) => r.json()).catch(() => null);
   const microLamports = clampFee(hint?.mainnet);
   cachedFee = { microLamports, at: Date.now() };
   return microLamports;

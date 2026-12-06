@@ -45,8 +45,8 @@ export const pickFreshCached = (cached: SignedPrice | undefined, maxAge = DEFAUL
   cached && isFreshEnough(cached, maxAge, headroom) ? cached : null;
 
 /** Signed prices of one market, or of all of them. */
-export async function fetchSigned(base = "", symbol?: string): Promise<SignedPrice[]> {
-  const r = await fetch(`${base}/api/oracle/price${symbol ? `?symbol=${symbol}` : ""}`, { cache: "no-store" });
+export async function fetchSigned(base = "", symbol?: string, signal?: AbortSignal): Promise<SignedPrice[]> {
+  const r = await fetch(`${base}/api/oracle/price${symbol ? `?symbol=${symbol}` : ""}`, { cache: "no-store", signal });
   const j = await r.json().catch(() => null);
   const date = Date.parse(r.headers.get("date") ?? "");
   if (date) skew = (Date.now() - date) / 1000;
