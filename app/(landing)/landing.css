@@ -194,11 +194,11 @@
   padding-block: clamp(48px, 6vw, 88px);
 }
 
-/* Scroll reveals via IntersectionObserver */
+/* Scroll reveals — visible by default so sections are never left blank */
 .holo .holo-reveal {
-  opacity: 0;
-  transform: translate3d(0, 26px, 0);
-  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .holo .holo-reveal.is-revealed {
@@ -244,8 +244,9 @@
 }
 
 .holo .stroke-text {
-  color: transparent;
-  -webkit-text-stroke: 1.5px rgba(244, 245, 250, 0.52);
+  color: rgba(196, 206, 255, 0.82);
+  -webkit-text-stroke: 1.2px rgba(244, 245, 250, 0.92);
+  text-shadow: 0 2px 18px rgba(124, 92, 255, 0.32);
 }
 
 .holo .mono {
@@ -2695,13 +2696,31 @@
   .holo .footer-grid {
     grid-template-columns: 1fr;
   }
+  .holo .section {
+    padding-block: 40px;
+  }
+  .holo .section--tight {
+    padding-block: 28px;
+  }
+  .holo .section-head {
+    margin-bottom: 24px;
+  }
   .holo .market-tab {
     min-height: 44px;
     padding: 8px 12px;
   }
   .holo .tbl-btn {
-    min-height: 36px;
-    padding: 6px 10px;
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+  .holo .footer-col ul {
+    gap: 2px;
+  }
+  .holo .footer-col a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-block: 6px;
   }
   .holo .cta-logo-wrap {
     justify-self: start;

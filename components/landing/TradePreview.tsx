@@ -80,7 +80,7 @@ export function TradePreview() {
           <span className="mark-price">{fmtPrice(market.price)}</span>
           <span className="mini-pill mini-pill--green">price age {priceAge} s</span>
           <span className="mini-pill mini-pill--cyan">Mainnet Pyth</span>
-          <span className="mini-pill mini-pill--purple">Fast mode: MagicBlock · Fast</span>
+          <span className="mini-pill mini-pill--green">MagicBlock · Fast</span>
         </div>
       </div>
 
@@ -380,7 +380,7 @@ export function TradePreview() {
               <td className="muted">Pending…</td>
               <td>$0.674</td>
               <td>
-                <span className="mini-pill mini-pill--purple">Confirming (~1.3s)</span>
+                <span className="mini-pill mini-pill--purple">Confirming (~1.3s Solana)</span>
               </td>
             </tr>
           </tbody>

@@ -25,7 +25,7 @@ export function LandingEffects() {
             }
           });
         },
-        { rootMargin: "0px 0px -8% 0px", threshold: 0.06 }
+        { rootMargin: "240px 0px 240px 0px", threshold: 0.01 }
       );
       revealEls.forEach((el) => io?.observe(el));
     }

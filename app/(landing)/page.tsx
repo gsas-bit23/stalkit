@@ -34,12 +34,12 @@ const STEPS = [
   {
     num: "02",
     title: "Approve once for one-click trading",
-    body: "One signature creates a browser-local trading key with an expiry (up to 7 days) and an optional per-trade margin cap. After that, trades execute without wallet popups.",
+    body: "One signature creates a browser-local trading key with an expiry (15 min, 1 hour, or 24 hours) and an optional per-trade margin cap. After that, trades execute without wallet popups.",
   },
   {
     num: "03",
     title: "Trade 11 markets at mainnet Pyth prices",
-    body: "Open isolated-margin positions across 11 Solana assets. Positions appear instantly as pending via optimistic UI, then confirm on devnet in ~1.3 s median.",
+    body: "Open isolated-margin positions across 11 Solana assets. Positions appear instantly as pending via optimistic UI, then confirm in ~600 ms end-to-end in MagicBlock ER/TEE (~10 ms ER block time) or ~1.3 s on Solana.",
   },
   {
     num: "04",
@@ -68,7 +68,7 @@ const FAQS = [
   },
   {
     q: "What can the approve-once trading key do?",
-    a: "It can only open positions, close positions, and adjust margin—subject to an expiry (up to 7 days) and an optional per-trade margin cap. Enforced on-chain, it can never withdraw funds, transfer positions, change your backup wallet, or approve other keys. The key stays in your browser and can be revoked anytime.",
+    a: "It can only open positions, close positions, and adjust margin—subject to an expiry (15 min, 1 hour, or 24 hours) and an optional per-trade margin cap. Enforced on-chain, it can never withdraw funds, transfer positions, change your backup wallet, or approve other keys. The key stays in your browser and can be revoked anytime.",
   },
   {
     q: "Do private balances hide my wallet address?",
@@ -529,7 +529,7 @@ export default function LandingPage() {
                     <h3 className="feat-title">Approve-once trading wallet</h3>
                     <p className="feat-desc">
                       Sign once with your main wallet to mint a browser-local trading key (agent
-                      wallet) with an expiry up to 7 days and an optional per-trade margin cap.
+                      wallet) with an expiry of 15 min, 1 hour, or 24 hours and an optional per-trade margin cap.
                       Permissions are enforced on-chain, and you can revoke anytime.
                     </p>
                     <ul className="feat-bullets">
@@ -620,8 +620,7 @@ export default function LandingPage() {
                       </p>
                       <ul className="feat-bullets">
                         <li>
-                          Prefetched fees, blockhashes, and optimistic UI on Solana, or sub-second
-                          execution via <strong>MagicBlock · Fast</strong> and{" "}
+                          Prefetched fees, blockhashes, and optimistic UI on Solana (~1.3 s median), or ~600 ms end-to-end fills (~10 ms ER block time) via <strong>MagicBlock · Fast</strong> and{" "}
                           <strong>MagicBlock · Private</strong>
                         </li>
                         <li>
@@ -659,12 +658,22 @@ export default function LandingPage() {
                         <span className="mono">Pyth Oracle Pool (not vAMM)</span>
                       </div>
                       <div className="kv-row">
-                        <span className="muted">Execution modes</span>
-                        <span className="mono">Solana · Standard / ER / TEE</span>
+                        <span className="muted">Base layer</span>
+                        <span className="mini-pill">Solana · Standard</span>
                       </div>
                       <div className="kv-row">
                         <span className="muted">Rollup modes</span>
-                        <span className="mini-pill mini-pill--purple">MagicBlock · Fast / Private</span>
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            gap: "6px",
+                            flexWrap: "wrap",
+                            justifyContent: "flex-end",
+                          }}
+                        >
+                          <span className="mini-pill mini-pill--green">MagicBlock · Fast</span>
+                          <span className="mini-pill mini-pill--purple">MagicBlock · Private</span>
+                        </span>
                       </div>
                     </div>
                   </div>

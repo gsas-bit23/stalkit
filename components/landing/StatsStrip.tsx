@@ -21,9 +21,9 @@ const BASE_STATS: StatItem[] = [
   },
   {
     id: "latency",
-    value: "~1.3s",
-    label: "Median trade",
-    note: "Measured, 5 devnet trades (0.85–1.4s)",
+    value: "~600ms",
+    label: "ER / TEE fill",
+    note: "End-to-end (~10 ms ER block; ~1.3s Solana)",
   },
   {
     id: "leverage",
