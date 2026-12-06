@@ -143,3 +143,12 @@ export function sortMarketRows(
     return (va - vb) * mul;
   });
 }
+
+/** Collapsed table: first `n` rows, but the selected row always stays visible (it replaces the last slot). */
+export function collapseRows<T extends { symbol: string }>(rows: readonly T[], n: number, selected?: string): T[] {
+  if (n <= 0 || rows.length <= n) return [...rows];
+  const head = rows.slice(0, n);
+  if (!selected || head.some((r) => r.symbol === selected)) return head;
+  const sel = rows.find((r) => r.symbol === selected);
+  return sel ? [...head.slice(0, n - 1), sel] : head;
+}

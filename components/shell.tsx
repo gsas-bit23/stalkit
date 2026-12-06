@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { APP_NAME, REPO_URL, explorerTx } from "@/lib/config";
 import { erExplorerTx } from "@/lib/er";
@@ -10,8 +10,39 @@ import { Button, ConnectButton, Net, short } from "./ui";
 
 export const underThreat = (t: Protected) => t.positions.some((p) => p.pendingOwner) || t.withdrawReadyAt > 0 || t.backupReadyAt > 0;
 
+/** Measures the sticky app header and publishes it as `--app-nav-h` (used by sticky table headers). */
+export function useAppNavHeight(): number | undefined {
+  const [h, setH] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    const header = document.querySelector<HTMLElement>("header[data-app-nav]");
+    if (!header) return;
+    const update = () => {
+      const v = Math.round(header.getBoundingClientRect().height);
+      if (v > 0) setH(v);
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(header);
+    return () => ro.disconnect();
+  }, []);
+  return h;
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
+  const headerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const update = () => root.style.setProperty("--app-nav-h", `${Math.round(el.getBoundingClientRect().height)}px`);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const { me, inbox, incoming, guarded, toast, setToast, deployed, erDelegated, erVenue, fastMode, lastLatencyMs } = useApp();
   const { disconnect, wallet } = useWallet();
   const unread = inbox?.notifications.filter((n) => !n.read).length ?? 0;
@@ -28,7 +59,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-30 border-b border-line/80 bg-panel/85 backdrop-blur-md">
+      <header ref={headerRef} data-app-nav className="sticky top-0 z-30 border-b border-line/80 bg-panel/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3 sm:px-5">
           <Link href="/trade" className="group flex min-h-[44px] items-center gap-2.5 pr-1">
             <img

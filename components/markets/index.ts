@@ -1,6 +1,7 @@
 export { MarketsTable } from "./MarketsTable";
 export {
   DASH,
+  collapseRows,
   NO_FUNDING_TOOLTIP,
   formatChange,
   formatCompactUsd,

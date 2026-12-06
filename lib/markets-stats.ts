@@ -209,8 +209,10 @@ export type UseMarketRowsResult = {
  * - Fetches token icons once from /api/tokens.
  * - Never invents numbers: unavailable fields remain null ("—").
  */
-export function useMarketRows(): UseMarketRowsResult {
-  const [prices, setPrices] = useState<Prices>({});
+export function useMarketRows(opts: { prices?: Prices } = {}): UseMarketRowsResult {
+  const external = opts.prices;
+  const [polled, setPrices] = useState<Prices>({});
+  const prices = external ?? polled;
   const [stats24h, setStats24h] = useState<Record<string, Market24hStats | undefined>>({});
   const [openInterest, setOpenInterest] = useState<Record<string, number | undefined>>({});
   const [tokens, setTokens] = useState<TokenMetaMap>({});
@@ -237,8 +239,11 @@ export function useMarketRows(): UseMarketRowsResult {
     return () => controller.abort();
   }, []);
 
-  // 2. Mark prices: poll every ~2.5s while tab is visible
+  // 2. Mark prices: poll every ~2.5s while tab is visible, unless the caller already has a live price feed
+  //    (on /trade the app-state prices are the one source the ticket uses too).
+  const hasExternal = external !== undefined;
   useEffect(() => {
+    if (hasExternal) return;
     let timer: ReturnType<typeof setInterval> | null = null;
     let inFlight = false;
 
@@ -282,7 +287,14 @@ export function useMarketRows(): UseMarketRowsResult {
       if (timer) clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [hasExternal]);
+
+  // External prices: loading ends with the first non-empty snapshot; stamp each update.
+  useEffect(() => {
+    if (!external || Object.keys(external).length === 0) return;
+    setLastUpdatedAt(Date.now());
+    setLoading(false);
+  }, [external]);
 
   // 3. 24h change & volume from Coinbase (throttled, every 60s while visible)
   useEffect(() => {

@@ -18,7 +18,7 @@ export default function Private() {
     <div className="mx-auto max-w-5xl space-y-6">
       <PrivateHero />
       <HiddenVsVisible />
-      <ModesComparison />
+      <div id="modes" className="scroll-mt-24"><ModesComparison /></div>
       <PrivateSteps />
 
       <section id="private-balance" className="space-y-4 scroll-mt-24">

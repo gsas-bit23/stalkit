@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
+  collapseRows,
   formatChange,
   formatCompactUsd,
   formatFunding,
@@ -167,7 +168,9 @@ export function MarketsTable({
   seeAllHref = "/trade",
   className = "",
   caption = "Stalkit live perpetual markets",
+  collapsedRows,
 }: MarketsTableProps) {
+  const [expanded, setExpanded] = useState(false);
   const isTeaser = variant === "teaser";
   const [internalSelected, setInternalSelected] = useState<string | undefined>(selected);
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
@@ -190,6 +193,7 @@ export function MarketsTable({
   const activeSelected = selected !== undefined ? selected : internalSelected;
 
   const handleRowSelect = (symbol: string) => {
+    if (rows.find((r) => r.symbol === symbol)?.status === "paused") return;
     if (selected === undefined) setInternalSelected(symbol);
     onSelect?.(symbol);
   };
@@ -231,8 +235,10 @@ export function MarketsTable({
 
   const displayRows = useMemo(() => {
     if (isTeaser) return rows.slice(0, 4);
-    return sortMarketRows(rows, sortKey, sortDir);
-  }, [rows, isTeaser, sortKey, sortDir]);
+    const sorted = sortMarketRows(rows, sortKey, sortDir);
+    return collapsedRows && !expanded ? collapseRows(sorted, collapsedRows, activeSelected) : sorted;
+  }, [rows, isTeaser, sortKey, sortDir, collapsedRows, expanded, activeSelected]);
+  const canCollapse = !isTeaser && !!collapsedRows && rows.length > collapsedRows;
 
   const flashes = useCellFlashes(displayRows);
 
@@ -242,7 +248,7 @@ export function MarketsTable({
       : undefined;
 
   const toolbarContent = toolbar ?? children;
-  const hasFooter = isTeaser;
+  const hasFooter = isTeaser || canCollapse;
   const skeletonCount = isTeaser ? 4 : 6;
 
   return (
@@ -630,6 +636,22 @@ export function MarketsTable({
             </ul>
           )}
         </div>
+
+        {canCollapse && !loading && (
+          <div className={styles.teaserFooter}>
+            <span className={styles.teaserHint}>
+              Showing {displayRows.length} of {rows.length} perpetual markets
+            </span>
+            <button
+              type="button"
+              className={styles.seeAllLink}
+              aria-expanded={expanded}
+              onClick={() => setExpanded((v) => !v)}
+            >
+              {expanded ? "Show fewer" : `Show all ${rows.length} markets`}
+            </button>
+          </div>
+        )}
 
         {/* Teaser variant footer */}
         {isTeaser && (

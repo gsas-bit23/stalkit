@@ -47,4 +47,6 @@ export type MarketsTableProps = {
   seeAllHref?: string;
   className?: string;
   caption?: string;
+  /** Full variant: show only this many rows (selected row always kept) behind a "Show all markets" toggle. */
+  collapsedRows?: number;
 };

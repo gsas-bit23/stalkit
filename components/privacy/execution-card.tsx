@@ -1,44 +1,118 @@
 "use client";
 /** Execution mode: MagicBlock · Private (TEE, default when Fast Mode is on), MagicBlock · Fast (public Asia ER),
- *  or Solana · Standard. Replaces the old Fast Mode card. */
+ *  or Solana · Standard.
+ *  - `ModeSelector` is the first-class segmented control at the top of the trade ticket.
+ *  - `ExecutionCard` is the session panel under the ticket (start / commit / exit, slots, TEE attestation).
+ *  Both derive the mode from the same app state via `useExecutionChoice`, and gate per market with the one
+ *  rollup-price map from `ErFeedsProvider`. */
 import Link from "next/link";
 import { useApp } from "@/components/app-state";
+import { useErPriceOk } from "@/components/trade/er-feeds";
 import { Button, Card, Row } from "@/components/ui";
 import { EXECUTION_LABEL } from "@/lib/private-er";
 import { PRIVATE_SLOT_COUNT } from "@/lib/privacy/program";
 import { ER_SLOT_IDS } from "@/lib/er";
+import { MODE_HELPER, MODE_VISIBILITY, MODES, modeGate, type ExecutionMode } from "@/lib/trade-modes";
 
-type Choice = "private" | "fast" | "standard";
+type Choice = ExecutionMode;
 
-export function ExecutionCard() {
-  const { fastMode, setFastMode, erDelegated, erVenue, erFreeAddresses, lastLatencyMs, startErSession, commitErSession, priv, viewers, positions, erSlotAddresses, trader, agentSession } = useApp();
-  const members = 2 + (trader?.backup ? 1 : 0) + (agentSession ? 1 : 0) + viewers.length; // you + keeper + backup + session key + viewers
+/** The chosen mode (preference + live session), what the selected market can actually do, and the picker. */
+export function useExecutionChoice() {
+  const { fastMode, setFastMode, erDelegated, erVenue, priv, market } = useApp();
+  const erOk = useErPriceOk(market);
   const active: Choice | null = erDelegated ? (erVenue === "private" ? "private" : "fast") : null;
   const choice: Choice = active && fastMode ? active : !fastMode ? "standard" : priv.fastVenue === "private" ? "private" : "fast";
+  const gates = Object.fromEntries(MODES.map((c) => [c, modeGate(c, market, erOk)])) as Record<Choice, ReturnType<typeof modeGate>>;
+  /** Without a live session, a market the rollups cannot price simply trades in Standard. */
+  const effective: Choice = !active && !gates[choice].ok ? "standard" : choice;
+  const canPick = (c: Choice) => {
+    if (active && c !== active && c !== "standard") return { ok: false as const, reason: `Exit your ${EXECUTION_LABEL[active]} session first` };
+    return gates[c];
+  };
   const pick = (c: Choice) => {
-    if (c === "standard") return setFastMode(false);
+    if (!canPick(c).ok) return false;
+    if (c === "standard") { setFastMode(false); return true; }
     setFastMode(true);
     if (!active) priv.setFastVenue(c === "private" ? "private" : "public");
+    return true;
   };
+  return { active, choice, effective, gates, canPick, pick, erOk };
+}
+
+export function ModeSelector() {
+  const { lastLatencyMs } = useApp();
+  const { active, effective, gates, canPick, pick } = useExecutionChoice();
+  const gated = !gates.fast.ok ? gates.fast.reason : null;
+  const vis = MODE_VISIBILITY[effective];
+  return (
+    <div className="mb-4" data-testid="mode-selector">
+      <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+        <span className="font-medium text-dim">Execution</span>
+        <span className="flex items-center gap-1.5">
+          <span className={`rounded-full px-2 py-0.5 font-semibold ${effective === "private" ? "bg-accent/15 text-accent-deep" : effective === "fast" ? "bg-up/15 text-up" : "bg-raised text-dim"}`} data-testid="mode-badge">
+            {EXECUTION_LABEL[effective]}
+          </span>
+          {lastLatencyMs !== null && (
+            <span className="font-mono text-dim" title="Measured confirm time of your last transaction">{lastLatencyMs} ms</span>
+          )}
+        </span>
+      </div>
+      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-line bg-bg p-1" role="radiogroup" aria-label="Execution mode">
+        {MODES.map((c) => {
+          const can = canPick(c), on = effective === c;
+          return (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-disabled={!can.ok}
+              data-mode={c}
+              disabled={!can.ok && !on}
+              title={can.ok ? EXECUTION_LABEL[c] : can.reason}
+              onClick={() => pick(c)}
+              className={`flex min-h-[52px] flex-col items-center justify-center rounded-xl px-1.5 py-1.5 text-center transition-all disabled:cursor-not-allowed disabled:opacity-45 ${
+                on
+                  ? c === "private" ? "bg-panel text-ink shadow-[0_4px_12px_-6px_rgba(124,92,255,0.45)] ring-1 ring-accent/50"
+                    : c === "fast" ? "bg-panel text-ink shadow-[0_4px_12px_-6px_rgba(16,185,129,0.4)] ring-1 ring-up/40"
+                    : "bg-panel text-ink shadow-sm ring-1 ring-line"
+                  : "text-dim hover:bg-panel/70 hover:text-ink"
+              }`}
+            >
+              <span className="text-[11px] font-semibold leading-tight sm:text-xs">{EXECUTION_LABEL[c]}</span>
+              <span className="mt-0.5 text-[10px] leading-tight text-dim">{can.ok ? MODE_HELPER[c] : "Unavailable"}</span>
+            </button>
+          );
+        })}
+      </div>
+      {gated && <p className="mt-2 text-xs text-dim" data-testid="mode-gate-reason">{gated}{active ? " Exit your session to trade it." : ""}</p>}
+      <details className="mt-2 text-xs">
+        <summary className="flex min-h-[32px] cursor-pointer items-center font-medium text-dim hover:text-ink">What&apos;s visible in this mode</summary>
+        <div className="mt-1 space-y-1.5 rounded-xl border border-line/70 bg-bg/70 p-2.5 text-dim">
+          {vis.hidden.length > 0 && <p><b className="font-semibold text-ink">Hidden:</b> {vis.hidden.join(" · ")}</p>}
+          <p><b className="font-semibold text-ink">Visible:</b> {vis.visible.join(" · ")}</p>
+          <Link href="/private#modes" className="inline-block font-medium text-accent-deep hover:underline">Compare all three modes →</Link>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+export function ExecutionCard() {
+  const { erFreeAddresses, lastLatencyMs, startErSession, commitErSession, priv, viewers, positions, erSlotAddresses, trader, agentSession } = useApp();
+  const { active, effective } = useExecutionChoice();
+  if (!active && effective === "standard") return null;
+  const members = 2 + (trader?.backup ? 1 : 0) + (agentSession ? 1 : 0) + viewers.length; // you + keeper + backup + session key + viewers
   const total = active === "private" ? PRIVATE_SLOT_COUNT : ER_SLOT_IDS.length;
   const openPrivate = positions.filter((p) => erSlotAddresses.includes(p.address)).length;
-  const badge = active ? EXECUTION_LABEL[active] : EXECUTION_LABEL.standard;
+  const shown = active ?? effective;
+  const badge = active ? EXECUTION_LABEL[active] : "No session";
   return (
-    <Card title="Execution" aside={<span className={`rounded px-2 py-0.5 text-xs font-medium ${active === "private" ? "bg-accent/15 text-accent" : active ? "bg-up/15 text-up" : "text-dim"}`}>{badge}</span>}>
+    <Card title={`${EXECUTION_LABEL[shown]} session`} aside={<span className={`rounded px-2 py-0.5 text-xs font-medium ${active === "private" ? "bg-accent/15 text-accent" : active ? "bg-up/15 text-up" : "text-dim"}`}>{badge}</span>}>
       <div className="space-y-3 text-sm">
-        <div className="grid grid-cols-3 gap-1 rounded-lg bg-bg p-1" role="tablist" aria-label="Execution mode">
-          {(["private", "fast", "standard"] as const).map((c) => (
-            <button key={c} type="button" role="tab" aria-selected={choice === c} disabled={!!active && c !== active && c !== "standard"}
-              onClick={() => pick(c)} title={EXECUTION_LABEL[c]}
-              className={`rounded-md py-1.5 text-xs font-medium disabled:opacity-40 ${choice === c ? "bg-raised text-ink" : "text-dim hover:text-ink"}`}>
-              {c === "private" ? "Private" : c === "fast" ? "Fast" : "Standard"}
-            </button>
-          ))}
-        </div>
         <p className="text-xs text-dim">
-          {choice === "private" && "MagicBlock Private Ephemeral Rollup (Intel TDX). Size, side, entry, margin, liquidation price and PnL are hidden from everyone except you, your backup wallet, the liquidation keeper and viewers you choose."}
-          {choice === "fast" && "MagicBlock public Ephemeral Rollup (Asia). About 10 ms per trade, but anyone can read your positions."}
-          {choice === "standard" && "Plain Solana transactions. Everything is public."}
+          {shown === "private" && "MagicBlock Private Ephemeral Rollup (Intel TDX). Size, side, entry, margin, liquidation price and PnL are hidden from everyone except you, your backup wallet, the liquidation keeper and viewers you choose. Your wallet address stays public."}
+          {shown === "fast" && "MagicBlock public Ephemeral Rollup (Asia). About 10 ms per trade, but anyone can read your positions."}
         </p>
         {active === "private" && (
           <div className="rounded-lg border border-line p-3 text-xs">
@@ -63,9 +137,9 @@ export function ExecutionCard() {
               </div>
             )}
           </>
-        ) : choice !== "standard" ? (
-          <Button tone="primary" className="w-full" onClick={startErSession}>{choice === "private" ? "Start private session" : "Start Fast session"}</Button>
-        ) : null}
+        ) : (
+          <Button tone="primary" className="w-full" onClick={startErSession}>{effective === "private" ? "Start private session" : "Start Fast session"}</Button>
+        )}
       </div>
     </Card>
   );

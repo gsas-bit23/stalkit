@@ -893,3 +893,10 @@
     transform: none !important;
   }
 }
+
+/* Collapse toggle reuses the teaser link look */
+button.seeAllLink {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+}

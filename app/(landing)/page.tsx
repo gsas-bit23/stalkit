@@ -9,6 +9,7 @@ import { TradePreview } from "@/components/landing/TradePreview";
 import { ViewedToast } from "@/components/landing/ViewedToast";
 import { LandingEffects } from "@/components/landing/LandingEffects";
 import { DecryptText } from "@/components/landing/DecryptText";
+import { MarketsTeaser } from "@/components/landing/MarketsTeaser";
 
 const MARKETS = [
   { sym: "SOL", pair: "SOL-PERP", lev: "10x" },
@@ -670,6 +671,24 @@ export default function LandingPage() {
                 </article>
               </div>
             </div>
+          </div>
+        </section>
+
+        {/* ================================================================
+            LIVE MARKETS TEASER (#markets) — real mainnet Pyth marks, read-only
+            ================================================================ */}
+        <section id="markets" className="section section--tight">
+          <div className="container">
+            <div className="section-head holo-reveal">
+              <div>
+                <span className="eyebrow">Live markets</span>
+                <h2 className="section-title">
+                  REAL PRICES, <span className="holo-text">RIGHT NOW</span>
+                </h2>
+              </div>
+              <span className="caption-sample">Mainnet Pyth marks · devnet trading</span>
+            </div>
+            <MarketsTeaser />
           </div>
         </section>
 

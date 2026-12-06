@@ -5,18 +5,53 @@ import { BN } from "@coral-xyz/anchor";
 import { useApp } from "@/components/app-state";
 import { Positions, Incoming } from "@/components/positions";
 import { SessionKeyCard } from "@/components/session-key";
-import { ExecutionCard } from "@/components/privacy/execution-card";
-import { amount, Button, Card, ConnectButton, Countdown, Field, Logo, money, price$, Row, useNow } from "@/components/ui";
-import { getErConnection } from "@/lib/er";
-import { feedStatus } from "@/lib/price-feeds";
-import { liquidationPrice, LIVE_MARKETS, positionPda, px, qty, usd, type Market, type Position, type PythPrice } from "@/lib/perp";
+import { ExecutionCard, ModeSelector, useExecutionChoice } from "@/components/privacy/execution-card";
+import { amount, Button, Card, ConnectButton, Countdown, Field, money, price$, Row, useNow } from "@/components/ui";
+import { MarketsTable, useMarketRows } from "@/components/markets";
+import { ErFeedsProvider, useErFeeds, useErPriceOk } from "@/components/trade/er-feeds";
+import { useAppNavHeight } from "@/components/shell";
+import { EXECUTION_LABEL } from "@/lib/private-er";
+import { liquidationPrice, LIVE_MARKETS, MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
+import { parseMarketParam, parseModeParam, rowStatusForMode, tradeSearch } from "@/lib/trade-modes";
 
 const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), { ssr: false, loading: () => <div className="h-[448px] rounded-2xl bg-bg/60" /> });
 const age = (p: PythPrice, now: number) => Math.max(0, Math.round(now - p.publishedAt));
 const since = (s: number) => (s < 120 ? `${s}s` : `${Math.floor(s / 60)} min`);
 
-export default function Trade() {
+export default function TradePage() {
+  return (
+    <ErFeedsProvider markets={LIVE_MARKETS}>
+      <Trade />
+    </ErFeedsProvider>
+  );
+}
+
+/** Applies `?market=SOL&mode=private` once on arrival, then keeps the URL in sync with the selection. */
+function useTradeParams() {
+  const { market, setMarket } = useApp();
+  const { choice, pick } = useExecutionChoice();
+  const applied = useRef(false);
+  const pickRef = useRef(pick);
+  pickRef.current = pick;
+  useEffect(() => {
+    if (applied.current) return;
+    applied.current = true;
+    const q = new URLSearchParams(window.location.search);
+    const m = parseMarketParam(q.get("market"), MARKETS);
+    if (m) setMarket(m);
+    const mode = parseModeParam(q.get("mode"));
+    if (mode) pickRef.current(mode);
+  }, [setMarket]);
+  useEffect(() => {
+    if (!applied.current) return;
+    const next = tradeSearch(window.location.search, { market: market.symbol, mode: choice });
+    if (next !== window.location.search) window.history.replaceState(window.history.state, "", `${window.location.pathname}${next}${window.location.hash}`);
+  }, [market.symbol, choice]);
+}
+
+function Trade() {
   const { market, prices, positions, me, incoming } = useApp();
+  useTradeParams();
   const now = useNow(), price = prices[market.address], change = useDayChange(market.chart);
   const mine = useMemo(() => positions.filter((p) => p.market === market.address), [positions, market]);
   const prevPriceRef = useRef<number | null>(null);
@@ -40,33 +75,11 @@ export default function Trade() {
 
   return (
     <div className="space-y-5">
-      <div className="studio-card flex flex-col items-start justify-between gap-4 overflow-hidden bg-gradient-to-r from-panel via-[#FAF8FF] to-raised/90 px-5 py-4 sm:flex-row sm:items-center sm:px-6">
-        <div className="min-w-0">
-          <div className="mb-1.5 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 text-xs font-semibold text-accent-deep">
-              <span className="size-1.5 rounded-full bg-up" />
-              Perpetuals studio
-            </span>
-            <span className="text-xs text-dim">Devnet test money · Mainnet Pyth prices</span>
-          </div>
-          <p className="text-sm text-dim">
-            Trade {LIVE_MARKETS.length} live markets with isolated margin, 1-click session keys, and backup-wallet rescue.
-          </p>
-        </div>
-        <div className="hidden h-20 w-44 shrink-0 overflow-hidden rounded-2xl bg-raised/50 sm:block">
-          <img
-            src="/art/studio-desk-800.webp"
-            alt=""
-            className="h-full w-full scale-110 object-cover object-right mix-blend-multiply"
-          />
-        </div>
-      </div>
-
+      <MarketsPicker />
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_356px]">
         <div className="min-w-0 space-y-5">
           <Card>
-            <Pairs />
-            <div className="my-5 flex flex-wrap items-baseline gap-x-5 gap-y-2">
+            <div className="mb-5 flex flex-wrap items-baseline gap-x-5 gap-y-2">
               <h1 className="text-xl font-bold text-ink sm:text-2xl">{market.name} perpetual</h1>
               <span
                 className={`rounded-xl px-2 py-0.5 font-mono text-3xl font-semibold text-ink transition-colors ${
@@ -95,7 +108,7 @@ export default function Trade() {
           {incoming.length > 0 && <Incoming />}
           <Positions />
         </div>
-        <div className="space-y-5">
+        <div id="ticket" className="space-y-5" style={{ scrollMarginTop: "calc(var(--app-nav-h, 64px) + 12px)" }}>
           <Ticket key={market.address} />
           {me && <ExecutionCard />}
           {me && <SessionKeyCard />}
@@ -106,36 +119,60 @@ export default function Trade() {
   );
 }
 
-function Pairs() {
+/** The markets table is the market picker. Prices come from app state (the same feed the ticket checks for
+ *  staleness) and Fast/Private gating from the one rollup-price map the ticket's submit guard uses. */
+function MarketsPicker() {
   const { market, setMarket, prices } = useApp();
-  const [tokens, setTokens] = useState<Record<string, { name: string; logo: string | null }>>({});
-  useEffect(() => { fetch("/api/tokens").then((r) => (r.ok ? r.json() : {})).then(setTokens).catch(() => {}); }, []);
+  const { choice } = useExecutionChoice();
+  const feeds = useErFeeds();
+  const navH = useAppNavHeight();
+  const { rows: base, loading, lastUpdatedAt } = useMarketRows({ prices });
+  const rows = useMemo(() => base.map((r) => {
+    const m = MARKETS.find((x) => x.symbol === r.symbol)!;
+    return { ...r, ...rowStatusForMode(r, choice, m, feeds[m.address]) };
+  }), [base, choice, feeds]);
+  const standardOnly = choice !== "standard" ? rows.filter((r) => r.status === "standard-only").length : 0;
+  const select = (symbol: string) => {
+    const m = LIVE_MARKETS.find((x) => x.symbol === symbol);
+    if (m) setMarket(m);
+    return m;
+  };
+  const trade = (symbol: string) => {
+    if (!select(symbol)) return;
+    requestAnimationFrame(() => document.getElementById("ticket")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   return (
-    <div role="tablist" aria-label="Trading pair" className="flex flex-wrap gap-2">
-      {LIVE_MARKETS.map((m) => {
-        const p = prices[m.address], on = m === market;
-        return (
-          <button
-            key={m.address}
-            role="tab"
-            aria-selected={on}
-            onClick={() => setMarket(m)}
-            title={tokens[m.symbol]?.name}
-            className={`studio-btn flex min-h-[44px] items-center gap-2.5 rounded-2xl border px-3 py-1.5 text-left text-sm ${
-              on
-                ? "border-accent bg-raised shadow-[0_6px_14px_-6px_rgba(124,92,255,0.28)]"
-                : "border-line bg-bg/60 hover:border-accent/40 hover:bg-raised/60"
-            }`}
-          >
-            <Logo key={tokens[m.symbol]?.logo} src={tokens[m.symbol]?.logo} fallback={`/tokens/${m.symbol.toLowerCase()}.webp`} className="size-6 rounded-full" />
-            <span>
-              <span className="block font-semibold text-ink">{m.symbol}</span>
-              <span className="block font-mono text-xs text-dim">{p ? price$(p.price) : "—"}</span>
-            </span>
-          </button>
-        );
-      })}
-    </div>
+    <section aria-labelledby="markets-heading">
+      <MarketsTable
+        rows={rows}
+        loading={loading}
+        selected={market.symbol}
+        onSelect={select}
+        onTrade={trade}
+        stickyTop={navH}
+        collapsedRows={6}
+        caption="Stalkit perpetual markets"
+        toolbar={
+          <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="min-w-0">
+              <h2 id="markets-heading" className="text-lg font-bold text-ink">Markets</h2>
+              <p className="text-xs text-dim">
+                {LIVE_MARKETS.length} live perpetuals · devnet test money · mainnet Pyth prices
+                {lastUpdatedAt && <span suppressHydrationWarning> · updated {new Date(lastUpdatedAt).toLocaleTimeString()}</span>}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="table-mode">
+              <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold ${
+                choice === "private" ? "border-accent/40 bg-accent/10 text-accent-deep" : choice === "fast" ? "border-up/40 bg-up/10 text-up" : "border-line bg-panel text-dim"}`}>
+                <span className={`size-1.5 rounded-full ${choice === "private" ? "bg-accent" : choice === "fast" ? "bg-up" : "bg-dim"}`} />
+                {EXECUTION_LABEL[choice]}
+              </span>
+              {standardOnly > 0 && <span className="text-dim">{standardOnly} market{standardOnly === 1 ? "" : "s"} Standard only in this mode</span>}
+            </div>
+          </div>
+        }
+      />
+    </section>
   );
 }
 
@@ -151,23 +188,6 @@ function useDayChange(product: string | null) {
     return () => { live = false; };
   }, [product]);
   return change;
-}
-
-/** Whether MagicBlock rollups have a live price for this market right now. Markets without a Lazer feed (and
- *  any Lazer feed MagicBlock does not publish) read a cloned Solana Pyth account inside the rollup, which devnet
- *  does not keep fresh, so they trade in Solana · Standard only. Checked on the public Fast ER; the Private TEE
- *  gets the same MagicBlock oracle accounts. */
-function useErPrice(m: Market, on: boolean) {
-  const [ok, setOk] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (!on) return;
-    let live = true;
-    const check = () => feedStatus(getErConnection(), m, "er").then((s) => live && setOk(s.ok)).catch(() => live && setOk(false));
-    setOk(null); void check();
-    const t = setInterval(check, 15_000);
-    return () => { live = false; clearInterval(t); };
-  }, [m, on]);
-  return ok;
 }
 
 function Ticket() {
@@ -186,7 +206,7 @@ function Ticket() {
   const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
   const overSessionCap = sessionLive && agentSession!.maxMargin > 0 && m > agentSession!.maxMargin;
   const useSession = sessionLive && !overSessionCap;
-  const erPrice = useErPrice(market, fastMode && erDelegated);
+  const erPrice = useErPriceOk(market);
   const erNoPrice = fastMode && erDelegated && erPrice === false;
   const useEr = fastMode && erDelegated && erFreeAddresses.length > 0 && !erNoPrice;
   const erName = erVenue === "private" ? "MagicBlock · Private" : "MagicBlock · Fast";
@@ -213,6 +233,7 @@ function Ticket() {
   };
   return (
     <Card>
+      <ModeSelector />
       <div className="mb-5 grid grid-cols-2 gap-1.5 rounded-full border border-line bg-bg p-1" role="tablist">
         {[true, false].map((l) => (
           <button

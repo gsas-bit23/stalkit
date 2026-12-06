@@ -18,6 +18,10 @@ const COPY_FILES = [
   "components/honesty/SecurityChapters.tsx",
   "app/(app)/private/page.tsx",
   "app/(app)/security/page.tsx",
+  "app/(app)/trade/page.tsx",
+  "components/privacy/execution-card.tsx",
+  "components/landing/MarketsTeaser.tsx",
+  "lib/trade-modes.ts",
 ];
 
 describe("v2 UI integration copy & wiring checks", () => {
