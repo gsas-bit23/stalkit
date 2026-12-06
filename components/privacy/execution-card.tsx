@@ -12,7 +12,7 @@ import { Button, Card, Row } from "@/components/ui";
 import { EXECUTION_LABEL } from "@/lib/private-er";
 import { PRIVATE_SLOT_COUNT } from "@/lib/privacy/program";
 import { ER_SLOT_IDS } from "@/lib/er";
-import { MODE_HELPER, MODE_VISIBILITY, MODES, modeGate, type ExecutionMode } from "@/lib/trade-modes";
+import { MODE_HELPER, MODE_VISIBILITY, MODES, modeGate, syncTradeUrl, type ExecutionMode } from "@/lib/trade-modes";
 
 type Choice = ExecutionMode;
 
@@ -29,8 +29,9 @@ export function useExecutionChoice() {
     if (active && c !== active && c !== "standard") return { ok: false as const, reason: `Exit your ${EXECUTION_LABEL[active]} session first` };
     return gates[c];
   };
-  const pick = (c: Choice) => {
+  const pick = (c: Choice, o: { url?: boolean } = {}) => {
     if (!canPick(c).ok) return false;
+    if (o.url !== false) syncTradeUrl({ mode: c });
     if (c === "standard") { setFastMode(false); return true; }
     setFastMode(true);
     if (!active) priv.setFastVenue(c === "private" ? "private" : "public");

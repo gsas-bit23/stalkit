@@ -39,7 +39,7 @@ await page.getByText("Free collateral", { exact: true }).first().waitFor({ timeo
 await page.waitForTimeout(4000);
 if (await faucet.isEnabled().catch(() => false)) { await faucet.click(); console.log("✓ test money", await done("Get test money")); }
 for (const pair of pairs) {
-  await page.getByRole("tab", { name: new RegExp(`^${pair}\\b`) }).click();
+  await page.locator(`[data-symbol="${pair}"]:visible`).click();
   await page.getByLabel("Margin", { exact: false }).first().fill("20");
   await click("Open long");
   console.log(`✓ ${pair} long opened`, await done("Open long"));

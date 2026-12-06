@@ -367,6 +367,8 @@ export function MarketsTable({
                           ? { animationDelay: `${Math.min(idx, 6) * 28}ms` }
                           : undefined
                       }
+                      data-symbol={row.symbol}
+                      data-status={row.status ?? "live"}
                       data-selected={isSelected ? "true" : "false"}
                       data-paused={isPaused ? "true" : "false"}
                       onClick={() => handleRowSelect(row.symbol)}
@@ -547,6 +549,8 @@ export function MarketsTable({
                         ? { animationDelay: `${Math.min(idx, 6) * 28}ms` }
                         : undefined
                     }
+                    data-symbol={row.symbol}
+                    data-status={row.status ?? "live"}
                     data-selected={isSelected ? "true" : "false"}
                     data-paused={isPaused ? "true" : "false"}
                     onClick={() => handleRowSelect(row.symbol)}

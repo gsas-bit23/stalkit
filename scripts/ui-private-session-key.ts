@@ -49,7 +49,7 @@ await page.getByText(/Free slots/).waitFor({ timeout: 300_000 });
 await page.getByText("MagicBlock · Private").first().waitFor({ timeout: 60_000 });
 console.log("✓ private session started (slots created, delegated and claimed by the session key)");
 await page.waitForTimeout(4000);
-await page.getByRole("tab", { name: /^SOL\b/ }).click();
+await page.locator(`[data-symbol="SOL"]:visible`).click();
 await page.getByLabel("Margin", { exact: false }).first().fill("15");
 const btn = page.getByRole("button", { name: /Open long \(private\) · 1-click/ }).first();
 await btn.click({ timeout: 120_000 });

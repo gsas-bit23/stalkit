@@ -87,3 +87,11 @@ export function tradeSearch(current: string, patch: { market?: string | null; mo
   const s = q.toString();
   return s ? `?${s}` : "";
 }
+
+/** Writes `market` / `mode` into the URL while on /trade (user actions only, so a remount never overwrites
+ *  the deep link it arrived with). */
+export function syncTradeUrl(patch: { market?: string | null; mode?: ExecutionMode | null }) {
+  if (typeof window === "undefined" || window.location.pathname !== "/trade") return;
+  const next = tradeSearch(window.location.search, patch);
+  if (next !== window.location.search) window.history.replaceState(window.history.state, "", `${window.location.pathname}${next}${window.location.hash}`);
+}
