@@ -9,7 +9,8 @@ import { buildMessage, type Action } from "@/lib/auth-message";
 import { batchErCommitSlots, confirmErFast, DELEGATION_PROGRAM_ID, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS, ER_VALIDATOR, getErConnection, waitForOwner } from "@/lib/er";
 import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
-import { ageOf, DEFAULT_MAX_AGE, fetchSigned, freshPrice, localTime, pickFreshCached, priceInstruction, type SignedPrice } from "@/lib/oracle";
+import { DEFAULT_MAX_AGE, fetchSigned, localTime, type SignedPrice } from "@/lib/oracle";
+import { waitFreshFeed } from "@/lib/price-feeds";
 import type { AgentSession, ErLedger, Market, Position, Prices, Trader } from "@/lib/perp";
 import { teeConnection } from "@/lib/private-er";
 import { erOpenPrivate, privacyInstructions, privateSlots } from "@/lib/privacy/program";
@@ -282,25 +283,13 @@ function useAppState() {
     if (opts?.closing) setClosingIds((prev) => new Set(prev).add(opts.closing!));
     try {
       const [all, fee] = await Promise.all([Promise.all(ixs), getCachedPriorityFee() ?? priorityFee()]);
-      let raw: Buffer, lastValidBlockHeight: number;
-      for (let tries = 1; ; tries++) {
-        const onWait = () => setToast({ text: `${label}: waiting for the next Pyth price…`, kind: "busy" });
-        const resolvePrice = (marketAddr: string) => {
-          if (tries === 1) {
-            const cached = pickFreshCached(signedPricesRef.current.get(marketAddr), chain.maxPriceAge, 10);
-            if (cached) return Promise.resolve(cached);
-          }
-          return freshPrice(perp.marketOf({ market: marketAddr }).symbol, { maxAge: chain.maxPriceAge, onWait });
-        };
-        const [signed, latest] = await Promise.all([Promise.all(priced.map(resolvePrice)), fetchBlockhash(tries > 1)]);
-        lastValidBlockHeight = latest.lastValidBlockHeight;
-        if (tries === 1) setToast({ text: `${label}…`, kind: "busy" });
-        raw = (await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight }).add(fee, ...signed.map(priceInstruction), ...all))).serialize();
-        // The wallet window may have been open for a while. The program would refuse the old price, so ask again with a new one.
-        if (!signed.some((p) => ageOf(p) > chain.maxPriceAge - 3)) break;
-        if (tries === 3) throw new Error("The price expired before the wallet signed. Please try again.");
-        setToast({ text: "The price expired while you were signing. Please sign again with the new one.", kind: "busy" });
-      }
+      // Trustless prices: the instructions already carry the Pyth receiver account; the program checks it.
+      // Here we only wait until that account is fresh enough, so the wallet is not asked to sign a doomed tx.
+      const onWait = () => setToast({ text: `${label}: waiting for a fresh Pyth price on Solana…`, kind: "busy" });
+      const [, latest] = await Promise.all([Promise.all(priced.map((a) => waitFreshFeed(connection, perp.marketOf({ market: a }), "l1", { onWait }))), fetchBlockhash()]);
+      const lastValidBlockHeight = latest.lastValidBlockHeight;
+      setToast({ text: `${label}…`, kind: "busy" });
+      const raw = (await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight }).add(fee, ...all))).serialize();
       const t0 = performance.now();
       const sig = await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 3 });
       await confirmFast(sig, lastValidBlockHeight, raw);
@@ -359,21 +348,13 @@ function useAppState() {
     if (opts?.closing) setClosingIds((prev) => new Set(prev).add(opts.closing!));
     try {
       const all = await Promise.all(ixs);
-      let raw: Buffer;
-      for (let tries = 1; ; tries++) {
-        const onWait = () => setToast({ text: `${label}: waiting for the next Pyth price…`, kind: "busy" });
-        const resolvePrice = (marketAddr: string) => {
-          if (tries === 1) {
-            const cached = pickFreshCached(signedPricesRef.current.get(marketAddr), chain.maxPriceAge, 10);
-            if (cached) return Promise.resolve(cached);
-          }
-          return freshPrice(perp.marketOf({ market: marketAddr }).symbol, { maxAge: chain.maxPriceAge, onWait });
-        };
-        const [signed, latest] = await Promise.all([Promise.all(priced.map(resolvePrice)), conn === erConn ? fetchErBlockhash(tries > 1) : conn.getLatestBlockhash("confirmed")]);
-        raw = (await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...signed.map(priceInstruction), ...all))).serialize();
-        if (!signed.some((p) => ageOf(p) > chain.maxPriceAge - 3)) break;
-        if (tries === 3) throw new Error("The price expired before the wallet signed. Please try again.");
-      }
+      // ER prices: the MagicBlock Lazer feed (or the cloned Pyth account) is read by the program inside the ER.
+      const onWait = () => setToast({ text: `${label}: waiting for a fresh price in the ER…`, kind: "busy" });
+      const [, latest] = await Promise.all([
+        Promise.all(priced.map((a) => waitFreshFeed(conn, perp.marketOf({ market: a }), "er", { onWait, headroom: 5 }))),
+        conn === erConn ? fetchErBlockhash() : conn.getLatestBlockhash("confirmed"),
+      ]);
+      const raw = (await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...all))).serialize();
       const sig = await conn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 2 });
       await confirmErFast(conn, sig);
       const ms = Math.round(performance.now() - t0);

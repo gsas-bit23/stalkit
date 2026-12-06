@@ -19,6 +19,10 @@ const DELAY = 60;
 
 const program = perp.getProgram(new Connection("http://localhost:1"));
 const ix = perp.instructions(program);
+// These suites exercise the server-signed price path, which the program now only accepts for SignedDemo
+// markets (the PRIVTEST liquidation demo). Trustless Pyth / Lazer prices are tested in tests/oracle-trustless.test.ts.
+const addMarketAs = ix.addMarket;
+ix.addMarket = (admin, m) => addMarketAs(admin, { ...m, oracle: m.oracle ?? "signed-demo" });
 let svm: LiteSVM;
 let signer: Keypair, admin: Keypair, alice: Keypair, bob: Keypair, backup: Keypair;
 let nextId = 1;
@@ -480,7 +484,7 @@ describe("agent wallet / session key", () => {
         program.methods.proposeTransfer(bob.publicKey).accountsPartial({
           owner: agent.publicKey, protocol: perp.PROTOCOL, market: new PublicKey(p.market),
           trader: perp.traderPda(alice.publicKey), position: new PublicKey(p.address),
-          oracle: perp.ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY,
+          oracle: perp.ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY, priceFeed: perp.priceFeedOf(p.market, "l1"),
         }).instruction(),
       ], agent),
       "ConstraintSeeds",
@@ -495,7 +499,7 @@ describe("agent wallet / session key", () => {
         program.methods.acceptTransfer().accountsPartial({
           receiver: agent.publicKey, market: new PublicKey(bobPos.market),
           trader: perp.traderPda(alice.publicKey), position: new PublicKey(bobPos.address),
-          oracle: perp.ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY,
+          oracle: perp.ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY, priceFeed: perp.priceFeedOf(bobPos.market, "l1"),
         }).instruction(),
       ], agent),
       "ConstraintSeeds",

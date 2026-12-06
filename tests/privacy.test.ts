@@ -19,6 +19,10 @@ if (!existsSync(SO)) throw new Error("run `anchor build` first");
 const [SOL] = MARKETS;
 const program = perp.getProgram(new Connection("http://localhost:1"));
 const ix = perp.instructions(program);
+// These suites exercise the server-signed price path, which the program now only accepts for SignedDemo
+// markets (the PRIVTEST liquidation demo). Trustless Pyth / Lazer prices are tested in tests/oracle-trustless.test.ts.
+const addMarketAs = ix.addMarket;
+ix.addMarket = (admin, m) => addMarketAs(admin, { ...m, oracle: m.oracle ?? "signed-demo" });
 const px = privacyInstructions(program);
 let svm: LiteSVM;
 let signer: Keypair, admin: Keypair, alice: Keypair, bob: Keypair, agent: Keypair, keeper: Keypair;
@@ -117,22 +121,28 @@ describe("private mode", () => {
     expect(free(alice)).toBeCloseTo(1097.9, 1);
   });
 
-  it("er_liquidate only liquidates unhealthy positions, and the books still balance", async () => {
+  it("er_liquidate: anyone liquidates unhealthy positions, gets the fee, and the books still balance", async () => {
+    await send([ix.initTrader(keeper.publicKey, keeper.publicKey)], keeper);
     await send([px.claimSlot(alice.publicKey, alice.publicKey, slots[0])], alice);
     await send([erOpenPrivate(program, alice.publicKey, alice.publicKey, SOL, slots[0].address, { long: true, size: qty(10), margin: usd(110) })], alice);
-    await fails(send([px.erLiquidate(keeper.publicKey, alice.publicKey, ref(slots[0]))], keeper), "Healthy");
+    await fails(send([px.erLiquidate(keeper.publicKey, alice.publicKey, ref(slots[0]))], keeper), "NotLiquidatable");
     setPrice(90); // equity 10 < 5% of 900
+    // Blind guesses fail exactly like a healthy position: wrong owner, empty slot.
+    await fails(send([px.erLiquidate(keeper.publicKey, bob.publicKey, ref(slots[0]))], keeper), "NotLiquidatable");
+    await fails(send([px.erLiquidate(keeper.publicKey, alice.publicKey, ref(slots[1]))], keeper), "NotLiquidatable");
+    await fails(send([px.erLiquidate(alice.publicKey, alice.publicKey, ref(slots[0]))], alice), "Unauthorized");
     await send([px.erLiquidate(keeper.publicKey, alice.publicKey, ref(slots[0]))], keeper);
     expect(slotOf(slots[0]).size.toNumber()).toBe(0);
     const d = ledgerOf(alice).deltas.find((x: { market: PublicKey }) => x.market.toBase58() === SOL.address);
     expect(d.oiLongDelta.toNumber()).toBe(0);
-    // 110 margin - 100 loss - 4.5 fee = 5.5 back; 1 open fee + 100 loss + 4.5 fee to the pool
+    // 110 margin - 100 loss - 4.5 fee = 5.5 back; 1 open fee + 100 loss to the pool; 4.5 fee to the liquidator
     expect(free(alice)).toBeCloseTo(1000 - 111 + 5.5, 4);
-    expect(d.poolDelta.toNumber()).toBe(105_500_000);
+    expect(free(keeper)).toBeCloseTo(4.5, 4);
+    expect(d.poolDelta.toNumber()).toBe(101_000_000);
     await send([ix.settleErMarket(alice.publicKey, SOL.address)], bob);
     const vault = Number(AccountLayout.decode(data(perp.VAULT)).amount);
     const pool = program.coder.accounts.decode("market", data(new PublicKey(SOL.address))).pool.toNumber();
-    expect(vault).toBe(traderOf(alice).collateral.toNumber() + traderOf(bob).collateral.toNumber() + pool);
+    expect(vault).toBe(traderOf(alice).collateral.toNumber() + traderOf(bob).collateral.toNumber() + traderOf(keeper).collateral.toNumber() + pool);
   });
 
   it("never commits an open private position, and a private session never snapshots", async () => {

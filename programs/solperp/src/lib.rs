@@ -14,6 +14,7 @@ use ephemeral_rollups_sdk::ephem::{commit_accounts, commit_and_undelegate_accoun
 
 pub mod oracle;
 pub mod privacy;
+use oracle::Venue;
 use privacy::*;
 
 // Branch feat/onchain-privacy deploys to its own devnet program so production (6cFXZQ…koZH2) is untouched.
@@ -55,9 +56,10 @@ pub mod solperp {
         Ok(())
     }
 
-    /// Lists any Pyth feed. The feed id is fixed for the life of the market.
+    /// Lists any Pyth feed. The feed id and the price source (`oracle_kind`) are fixed for the life of the market:
+    /// 0 = PythPull (trustless, every real market), 1 = SignedDemo (server-signed, devnet liquidation demo only).
     /// The pool starts at the OI cap (mock USDC), which is also the most each side can ever hold.
-    pub fn add_market(ctx: Context<AddMarket>, index: u16, params: MarketParams) -> Result<()> {
+    pub fn add_market(ctx: Context<AddMarket>, index: u16, params: MarketParams, oracle_kind: u8) -> Result<()> {
         let a = ctx.accounts;
         require!(index == a.protocol.market_count, PerpError::BadMarket);
         require!(
@@ -68,10 +70,11 @@ pub mod solperp {
                 && params.oi_cap > 0,
             PerpError::BadMarket
         );
+        require!(oracle_kind == oracle::KIND_PYTH_PULL || oracle_kind == oracle::KIND_SIGNED_DEMO, PerpError::BadMarket);
         a.protocol.market_count += 1;
         a.market.set_inner(Market {
             index,
-            unused: Pubkey::default(),
+            oracle_cfg: MarketOracle { kind: oracle_kind, ..MarketOracle::default() },
             pool: params.oi_cap,
             oi_long: 0,
             oi_short: 0,
@@ -79,6 +82,30 @@ pub mod solperp {
             params,
         });
         mint_to(&a.protocol, &a.mint, &a.vault.to_account_info(), &a.authority, &a.token_program, params.oi_cap)
+    }
+
+    /// Admin, ONCE per market: the Pyth Lazer feed the MagicBlock oracle publishes for this market inside ERs,
+    /// and its exponent (from pyth_lazer_list.json; the account's own exponent field is wrong). Cannot be changed
+    /// afterwards, and the market's price source (`oracle_kind`) is never changeable.
+    pub fn set_lazer_feed(ctx: Context<SetLazerFeed>, lazer_id: u32, expo: i8) -> Result<()> {
+        let c = &mut ctx.accounts.market.oracle_cfg;
+        require!(c.kind == oracle::KIND_PYTH_PULL && c.lazer_id == 0, PerpError::BadMarket);
+        require!(lazer_id != 0 && (oracle::MIN_EXPO..=0).contains(&(expo as i32)), PerpError::BadMarket);
+        c.lazer_id = lazer_id;
+        c.lazer_expo = expo;
+        c.lazer_bump = oracle::find_lazer_address(lazer_id).1;
+        Ok(())
+    }
+
+    /// Read-only: runs the same price checks a trade would, and returns `(price, conf)` (10 decimals, u64 LE)
+    /// as return data. `venue`: 0 = Solana, 1 = ER, 2 = either. For clients/keepers to test a feed by simulation.
+    pub fn quote_price(ctx: Context<QuotePrice>, venue: u8) -> Result<()> {
+        let a = &ctx.accounts;
+        let p = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), now()?, venue_of(venue)?)?;
+        let mut out = p.price.to_le_bytes().to_vec();
+        out.extend_from_slice(&p.conf.to_le_bytes());
+        anchor_lang::solana_program::program::set_return_data(&out);
+        Ok(())
     }
 
     /// Admin can tune the timelocks. Transfers already in flight keep the deadline they started with.
@@ -172,12 +199,12 @@ pub mod solperp {
     /// `size` has 9 decimals. `limit_price` (10 decimals) is the worst acceptable entry; 0 = none.
     pub fn open_position(ctx: Context<OpenPosition>, id: u64, is_long: bool, size: u64, margin: u64, limit_price: u64) -> Result<()> {
         let a = ctx.accounts;
-        do_open_position(a.owner.key(), &mut a.market, &mut a.trader, &mut a.position, &a.oracle, &a.instructions, id, is_long, size, margin, limit_price)
+        do_open_position(a.owner.key(), &mut a.market, &mut a.trader, &mut a.position, px(&a.price_feed, &a.instructions, &a.oracle), id, is_long, size, margin, limit_price)
     }
 
     pub fn close_position(ctx: Context<Trade>) -> Result<()> {
         let a = ctx.accounts;
-        do_close_position(&mut a.market, &mut a.trader, &a.position, &a.oracle, &a.instructions)?;
+        do_close_position(&mut a.market, &mut a.trader, &a.position, px(&a.price_feed, &a.instructions, &a.oracle))?;
         a.position.close(a.owner.to_account_info())
     }
 
@@ -188,7 +215,7 @@ pub mod solperp {
 
     pub fn remove_margin(ctx: Context<MarginTrade>, amount: u64) -> Result<()> {
         let a = ctx.accounts;
-        do_remove_margin(&a.market, &mut a.trader, &mut a.position, &a.oracle, &a.instructions, amount)
+        do_remove_margin(&a.market, &mut a.trader, &mut a.position, px(&a.price_feed, &a.instructions, &a.oracle), amount)
     }
 
     // ---------------------------------------------------------------- agent / session key
@@ -220,13 +247,13 @@ pub mod solperp {
         if a.agent_session.max_margin > 0 {
             require!(margin <= a.agent_session.max_margin, PerpError::OverSessionLimit);
         }
-        do_open_position(a.owner.key(), &mut a.market, &mut a.trader, &mut a.position, &a.oracle, &a.instructions, id, is_long, size, margin, limit_price)
+        do_open_position(a.owner.key(), &mut a.market, &mut a.trader, &mut a.position, px(&a.price_feed, &a.instructions, &a.oracle), id, is_long, size, margin, limit_price)
     }
 
     pub fn agent_close_position(ctx: Context<AgentTrade>) -> Result<()> {
         let a = ctx.accounts;
         a.agent_session.check(a.owner.key(), a.delegate.key(), now()?)?;
-        do_close_position(&mut a.market, &mut a.trader, &a.position, &a.oracle, &a.instructions)?;
+        do_close_position(&mut a.market, &mut a.trader, &a.position, px(&a.price_feed, &a.instructions, &a.oracle))?;
         a.position.close(a.delegate.to_account_info())
     }
 
@@ -242,16 +269,16 @@ pub mod solperp {
     pub fn agent_remove_margin(ctx: Context<AgentMarginTrade>, amount: u64) -> Result<()> {
         let a = ctx.accounts;
         a.agent_session.check(a.owner.key(), a.delegate.key(), now()?)?;
-        do_remove_margin(&a.market, &mut a.trader, &mut a.position, &a.oracle, &a.instructions, amount)
+        do_remove_margin(&a.market, &mut a.trader, &mut a.position, px(&a.price_feed, &a.instructions, &a.oracle), amount)
     }
 
     /// Permissionless. Whatever is left after loss and fee goes back to the position owner.
     pub fn liquidate(ctx: Context<Liquidate>) -> Result<()> {
         let a = ctx.accounts;
         require!(a.position.size > 0, PerpError::BadAmount);
-        let price = oracle::read(&a.instructions, &a.oracle, &a.market, now()?)?.price;
+        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), now()?, Venue::L1)?.price;
         require!(!a.position.is_healthy(price, &a.market), PerpError::Healthy);
-        let fee = (bps(notional(a.position.size, price), LIQ_FEE_BPS) as u64).min(a.position.margin);
+        let fee = liq_fee(&a.position, price);
         let payout = settle(&mut a.market, &a.position, price, a.position.margin - fee);
         a.trader.collateral += payout;
         a.liquidator_trader.collateral += fee;
@@ -270,7 +297,7 @@ pub mod solperp {
             return Ok(());
         }
         let t = now()?;
-        let price = oracle::read(&a.instructions, &a.oracle, &a.market, t)?.price;
+        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), t, Venue::L1)?.price;
         require!(a.position.is_healthy(price, &a.market), PerpError::Unhealthy);
         a.position.pending_owner = new_owner;
         a.position.transfer_ready_at = t + a.protocol.transfer_delay;
@@ -282,7 +309,7 @@ pub mod solperp {
         require!(a.position.size > 0, PerpError::BadAmount);
         let t = now()?;
         require!(t >= a.position.transfer_ready_at, PerpError::Timelocked);
-        let price = oracle::read(&a.instructions, &a.oracle, &a.market, t)?.price;
+        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), t, Venue::L1)?.price;
         require!(a.position.is_healthy(price, &a.market), PerpError::Unhealthy);
         a.position.give_to(a.receiver.key());
         Ok(())
@@ -413,7 +440,7 @@ pub mod solperp {
                 require!(margin <= s.max_margin, PerpError::OverSessionLimit);
             }
         }
-        do_er_open_position(a.owner.key(), &a.market, &mut a.trader, &mut a.er_ledger, &mut a.position, &a.oracle, &a.instructions, id, is_long, size, margin, limit_price)
+        do_er_open_position(a.owner.key(), &a.market, &mut a.trader, &mut a.er_ledger, &mut a.position, px(&a.price_feed, &a.instructions, &a.oracle), id, is_long, size, margin, limit_price)
     }
 
     /// Closes a position inside the ER (owner or approved session key) and clears the slot for reuse.
@@ -425,7 +452,7 @@ pub mod solperp {
             require_keys_eq!(s.key(), expected, PerpError::Unauthorized);
             s.check(a.owner.key(), a.signer.key(), now()?)?;
         }
-        do_er_close_position(&a.market, &mut a.trader, &mut a.er_ledger, &mut a.position, &a.oracle, &a.instructions)
+        do_er_close_position(&a.market, &mut a.trader, &mut a.er_ledger, &mut a.position, px(&a.price_feed, &a.instructions, &a.oracle))
     }
 
     /// Commits (and optionally undelegates) `trader`, `er_ledger`, and any delegated `Position` PDAs
@@ -648,41 +675,81 @@ pub mod solperp {
         Ok(())
     }
 
-    /// ER liquidation, for positions that live in a (private) ER session. Permissionless like
-    /// `liquidate`; in practice only the keeper can see private positions, because it is a member.
-    /// The liquidation fee stays in the market pool (the keeper's Trader is not in the session).
+    /// ER liquidation, for positions that live in a (private) ER session. Permissionless: any wallet whose
+    /// Trader is delegated to the same ER can call it and receives the liquidation fee in that Trader, exactly
+    /// as `liquidate` does on Solana (same price checks, same health math, same fee).
+    ///
+    /// Blind liquidation of private slots: a non-member cannot read a private slot, so it does not know the
+    /// slot's owner or market. It may still try (slot, owner, market) guesses. Every "no" (empty slot, other
+    /// owner, other market, healthy) fails with the SAME error `NotLiquidatable`, so a failed guess reveals
+    /// only one bit to the caller: "not liquidatable with these accounts".
     pub fn er_liquidate(ctx: Context<ErLiquidate>) -> Result<()> {
         let a = ctx.accounts;
-        require!(a.position.size > 0, PerpError::BadAmount);
-        let price = oracle::read(&a.instructions, &a.oracle, &a.market, now()?)?.price;
-        require!(!a.position.is_healthy(price, &a.market), PerpError::Healthy);
-        let fee = (bps(notional(a.position.size, price), LIQ_FEE_BPS) as u64).min(a.position.margin);
+        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), now()?, Venue::Er)?.price;
+        let p = &a.position;
+        require!(p.size > 0 && p.owner == a.owner.key() && p.market == a.market.key() && !p.is_healthy(price, &a.market), PerpError::NotLiquidatable);
+        let fee = liq_fee(p, price);
         let existing = a.er_ledger.delta_of(a.market.key());
         let eff_pool = (a.market.pool as i128 + existing.pool_delta as i128).max(0) as u64;
-        let pnl = a.position.pnl(price);
-        let left = a.position.margin - fee;
+        let pnl = p.pnl(price);
+        let left = p.margin - fee;
         let payout = if pnl >= 0 {
             left + (pnl as u128).min(eff_pool as u128) as u64
         } else {
             left - pnl.unsigned_abs().min(left as u128) as u64
         };
-        let entry_notional = notional(a.position.size, a.position.entry_price) as u64;
-        a.er_ledger.record_close(a.market.key(), a.position.margin, payout, a.position.is_long, entry_notional)?;
+        let entry_notional = notional(p.size, p.entry_price) as u64;
+        // The pool keeps margin - payout - fee; the fee leaves the session in the liquidator's Trader.
+        a.er_ledger.record_close(a.market.key(), p.margin - fee, payout, p.is_long, entry_notional)?;
         a.trader.collateral += payout;
+        a.liquidator_trader.collateral += fee;
         a.position.clear_slot();
+        Ok(())
+    }
+
+    /// Returns ONE byte of return data (1 = liquidatable now, 0 = not) for `position` at `market`'s trustless
+    /// price, using exactly `er_liquidate`'s rule. Needs no owner. 0 for an empty slot or another market.
+    pub fn is_liquidatable(ctx: Context<IsLiquidatable>) -> Result<()> {
+        let a = &ctx.accounts;
+        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), now()?, Venue::Any)?.price;
+        let p = &a.position;
+        let yes = p.size > 0 && p.market == a.market.key() && !p.is_healthy(price, &a.market);
+        anchor_lang::solana_program::program::set_return_data(&[yes as u8]);
         Ok(())
     }
 }
 
 // -------------------------------------------------------------------- helpers
 
+/// Where a price may come from in this instruction: the feed account (PythPull markets) or the signed
+/// Ed25519 instruction + Oracle account (SignedDemo market only).
+pub struct PriceSrc<'a, 'info> {
+    feed: &'a AccountInfo<'info>,
+    instructions: &'a AccountInfo<'info>,
+    oracle: &'a Account<'info, Oracle>,
+}
+impl PriceSrc<'_, '_> {
+    fn read(&self, market: &Account<Market>, t: i64, venue: Venue) -> Result<oracle::Price> {
+        oracle::read_price(market, self.feed, (self.instructions, self.oracle), t, venue)
+    }
+}
+fn px<'a, 'info>(feed: &'a UncheckedAccount<'info>, instructions: &'a AccountInfo<'info>, oracle: &'a Account<'info, Oracle>) -> PriceSrc<'a, 'info> {
+    PriceSrc { feed: feed.as_ref(), instructions, oracle }
+}
+fn venue_of(v: u8) -> Result<Venue> {
+    Ok(match v { 0 => Venue::L1, 1 => Venue::Er, 2 => Venue::Any, _ => return err!(PerpError::BadAmount) })
+}
+/// 0.5% of notional at the liquidation price, capped by the margin. Same on Solana and in the ER.
+fn liq_fee(p: &Position, price: u64) -> u64 {
+    (bps(notional(p.size, price), LIQ_FEE_BPS) as u64).min(p.margin)
+}
+
 fn do_open_position<'info>(
     owner: Pubkey,
     market: &mut Account<'info, Market>,
     trader: &mut Account<'info, Trader>,
     position: &mut Account<'info, Position>,
-    oracle: &Account<'info, Oracle>,
-    instructions: &AccountInfo<'info>,
+    src: PriceSrc<'_, 'info>,
     id: u64,
     is_long: bool,
     size: u64,
@@ -690,7 +757,7 @@ fn do_open_position<'info>(
     limit_price: u64,
 ) -> Result<()> {
     let t = now()?;
-    let entry = oracle::read(instructions, oracle, market, t)?.exec(is_long);
+    let entry = src.read(market, t, Venue::L1)?.exec(is_long);
     require!(limit_price == 0 || (is_long && entry <= limit_price) || (!is_long && entry >= limit_price), PerpError::Slippage);
     let notional = notional(size, entry);
     require!(size > 0 && margin >= MIN_MARGIN, PerpError::BadAmount);
@@ -725,11 +792,10 @@ fn do_close_position<'info>(
     market: &mut Account<'info, Market>,
     trader: &mut Account<'info, Trader>,
     position: &Account<'info, Position>,
-    oracle: &Account<'info, Oracle>,
-    instructions: &AccountInfo<'info>,
+    src: PriceSrc<'_, 'info>,
 ) -> Result<()> {
     require!(position.size > 0, PerpError::BadAmount);
-    let exit = oracle::read(instructions, oracle, market, now()?)?.exec(!position.is_long);
+    let exit = src.read(market, now()?, Venue::L1)?.exec(!position.is_long);
     let fee = bps(notional(position.size, exit), market.params.fee_bps as u128) as u64;
     let payout = settle(market, position, exit, position.margin);
     let fee = fee.min(payout);
@@ -749,14 +815,13 @@ fn do_remove_margin<'info>(
     market: &Account<'info, Market>,
     trader: &mut Account<'info, Trader>,
     position: &mut Account<'info, Position>,
-    oracle: &Account<'info, Oracle>,
-    instructions: &AccountInfo<'info>,
+    src: PriceSrc<'_, 'info>,
     amount: u64,
 ) -> Result<()> {
     require!(position.size > 0, PerpError::BadAmount);
     // The receiver of a pending transfer must get what they were shown.
     require!(!position.is_pending(), PerpError::TransferPending);
-    let price = oracle::read(instructions, oracle, market, now()?)?.price;
+    let price = src.read(market, now()?, Venue::Any)?.price;
     position.margin = position.margin.checked_sub(amount).ok_or(PerpError::BadAmount)?;
     require!(position.margin >= MIN_MARGIN, PerpError::BadAmount);
     require!(position.equity(price) * market.params.max_leverage as i128 >= notional(position.size, price) as i128, PerpError::TooMuchLeverage);
@@ -770,8 +835,7 @@ fn do_er_open_position<'info>(
     trader: &mut Account<'info, Trader>,
     er_ledger: &mut Account<'info, ErLedger>,
     position: &mut Account<'info, Position>,
-    oracle: &Account<'info, Oracle>,
-    instructions: &AccountInfo<'info>,
+    src: PriceSrc<'_, 'info>,
     id: u64,
     is_long: bool,
     size: u64,
@@ -780,7 +844,7 @@ fn do_er_open_position<'info>(
 ) -> Result<()> {
     require!(er_ledger.pending_rescue_collateral == 0, PerpError::Unauthorized);
     let t = now()?;
-    let entry = oracle::read(instructions, oracle, market, t)?.exec(is_long);
+    let entry = src.read(market, t, Venue::Er)?.exec(is_long);
     require!(limit_price == 0 || (is_long && entry <= limit_price) || (!is_long && entry >= limit_price), PerpError::Slippage);
     let not = notional(size, entry);
     require!(size > 0 && margin >= MIN_MARGIN, PerpError::BadAmount);
@@ -822,11 +886,10 @@ fn do_er_close_position<'info>(
     trader: &mut Account<'info, Trader>,
     er_ledger: &mut Account<'info, ErLedger>,
     position: &mut Account<'info, Position>,
-    oracle: &Account<'info, Oracle>,
-    instructions: &AccountInfo<'info>,
+    src: PriceSrc<'_, 'info>,
 ) -> Result<()> {
     require!(position.size > 0, PerpError::BadAmount);
-    let exit = oracle::read(instructions, oracle, market, now()?)?.exec(!position.is_long);
+    let exit = src.read(market, now()?, Venue::Er)?.exec(!position.is_long);
     let fee = bps(notional(position.size, exit), market.params.fee_bps as u128) as u64;
     let existing = er_ledger.delta_of(market.key());
     let eff_pool = (market.pool as i128 + existing.pool_delta as i128).max(0) as u64;
@@ -953,12 +1016,25 @@ pub struct MarketParams {
     pub oi_cap: u64,
 }
 
+/// Exactly 32 bytes.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Default, InitSpace)]
+pub struct MarketOracle {
+    /// 0 = PythPull (trustless), 1 = SignedDemo (server-signed; devnet PRIVTEST demo only). Set at creation, never changed.
+    pub kind: u8,
+    /// Pyth Lazer feed id of the MagicBlock real-time oracle inside ERs; 0 = none. Set once by `set_lazer_feed`.
+    pub lazer_id: u32,
+    pub lazer_expo: i8,
+    pub lazer_bump: u8,
+    pub reserved: [u8; 25],
+}
+
 #[account]
 #[derive(InitSpace)]
 pub struct Market {
     pub index: u16,
-    /// Was a devnet Pyth account. Kept so that markets listed before the signed oracle still decode.
-    pub unused: Pubkey,
+    /// Price source. Occupies the 32 bytes of the old unused devnet-Pyth field (all zero on existing markets,
+    /// i.e. PythPull without a Lazer feed), so existing markets decode unchanged.
+    pub oracle_cfg: MarketOracle,
     pub pool: u64,
     pub oi_long: u64,
     pub oi_short: u64,
@@ -1260,9 +1336,12 @@ pub struct OpenPosition<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(init, payer = owner, space = 8 + Position::INIT_SPACE, seeds = [b"position", owner.key().as_ref(), &id.to_le_bytes()], bump)]
     pub position: Box<Account<'info, Position>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -1276,9 +1355,12 @@ pub struct Trade<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = owner, has_one = market)]
     pub position: Box<Account<'info, Position>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
 }
 
 /// Same accounts as `Trade` except `market` is read-only, so `add_margin` and `remove_margin`
@@ -1292,9 +1374,12 @@ pub struct MarginTrade<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = owner, has_one = market)]
     pub position: Box<Account<'info, Position>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -1315,9 +1400,12 @@ pub struct Liquidate<'info> {
         constraint = liquidator.key() != owner.key() @ PerpError::Unauthorized
     )]
     pub liquidator_trader: Box<Account<'info, Trader>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -1330,9 +1418,12 @@ pub struct ProposeTransfer<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = owner, has_one = market)]
     pub position: Box<Account<'info, Position>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -1344,9 +1435,12 @@ pub struct AcceptTransfer<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = market, constraint = position.pending_owner == receiver.key() @ PerpError::Unauthorized)]
     pub position: Box<Account<'info, Position>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -1403,9 +1497,12 @@ pub struct AgentOpenPosition<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(init, payer = delegate, space = 8 + Position::INIT_SPACE, seeds = [b"position", owner.key().as_ref(), &id.to_le_bytes()], bump)]
     pub position: Box<Account<'info, Position>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -1423,9 +1520,12 @@ pub struct AgentTrade<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = owner, has_one = market)]
     pub position: Box<Account<'info, Position>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
 }
 
 /// Same accounts as `AgentTrade` except `market` is read-only (works on both L1 and ER).
@@ -1442,9 +1542,12 @@ pub struct AgentMarginTrade<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, has_one = owner, has_one = market)]
     pub position: Box<Account<'info, Position>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
 }
 
 // -------------------------------------------------------------------- MagicBlock ER accounts
@@ -1502,9 +1605,12 @@ pub struct ErOpenPosition<'info> {
             || (is_private_slot(&position.to_account_info()) && position.owner == owner.key()) @ PerpError::Unauthorized
     )]
     pub position: Box<Account<'info, Position>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -1522,9 +1628,12 @@ pub struct ErTrade<'info> {
     pub er_ledger: Box<Account<'info, ErLedger>>,
     #[account(mut, has_one = owner, has_one = market)]
     pub position: Box<Account<'info, Position>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
 }
 
 #[commit]
@@ -1659,17 +1768,60 @@ pub struct ErSetPrivacy<'info> {
 pub struct ErLiquidate<'info> {
     pub liquidator: Signer<'info>,
     pub market: Box<Account<'info, Market>>,
-    /// CHECK: position owner
+    /// CHECK: claimed position owner; checked against the slot in the handler (uniform error)
     pub owner: AccountInfo<'info>,
     #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, seeds = [b"er_ledger", owner.key().as_ref()], bump = er_ledger.bump)]
     pub er_ledger: Box<Account<'info, ErLedger>>,
-    #[account(mut, has_one = owner, has_one = market)]
+    /// Owner and market are checked in the handler, so every miss fails the same way.
+    #[account(mut)]
     pub position: Box<Account<'info, Position>>,
+    /// The liquidator's own Trader, delegated to the same ER; receives the fee.
+    /// Must differ from `trader`: two copies of one account would overwrite each other on exit.
+    #[account(
+        mut, seeds = [b"trader", liquidator.key().as_ref()], bump = liquidator_trader.bump,
+        constraint = liquidator.key() != owner.key() @ PerpError::Unauthorized
+    )]
+    pub liquidator_trader: Box<Account<'info, Trader>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
     pub oracle: Box<Account<'info, Oracle>>,
-    /// CHECK: verified in oracle::read
+    /// CHECK: verified in oracle::read_price
     pub instructions: AccountInfo<'info>,
+    /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct IsLiquidatable<'info> {
+    pub market: Box<Account<'info, Market>>,
+    pub position: Box<Account<'info, Position>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: verified in oracle::read_price
+    pub instructions: AccountInfo<'info>,
+    /// CHECK: checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct QuotePrice<'info> {
+    pub market: Box<Account<'info, Market>>,
+    /// SignedDemo market only (with `instructions`); ignored for PythPull markets.
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: verified in oracle::read_price
+    pub instructions: AccountInfo<'info>,
+    /// CHECK: checked in oracle::read_price
+    pub price_feed: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct SetLazerFeed<'info> {
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"protocol"], bump = protocol.bump, has_one = admin)]
+    pub protocol: Box<Account<'info, Protocol>>,
+    #[account(mut, seeds = [AUTHORITY, &market.index.to_le_bytes()], bump = market.bump)]
+    pub market: Box<Account<'info, Market>>,
 }
 
 #[error_code]
@@ -1734,4 +1886,12 @@ pub enum PerpError {
     BadPermission,
     #[msg("Not a private position slot")]
     BadPrivateSlot,
+    #[msg("Price account is not this market's feed")]
+    WrongFeed,
+    #[msg("Price account is not owned by the Pyth receiver / MagicBlock oracle program")]
+    WrongFeedOwner,
+    #[msg("Pyth price update is not fully Wormhole-verified")]
+    NotFullyVerified,
+    #[msg("Not liquidatable with these accounts")]
+    NotLiquidatable,
 }

@@ -6,6 +6,7 @@ import idl from "./idl/solperp.json";
 import type { Solperp } from "./idl/types";
 import catalog from "./markets.json";
 import { fetchSigned, localTime } from "./oracle";
+import { priceFeedFor, type OracleKind, type Venue } from "./price-feeds";
 
 export const PROGRAM_ID = new PublicKey(idl.address);
 
@@ -50,13 +51,26 @@ export type MarketInfo = {
   community?: boolean;
   /** On chain, but nobody keeps a mainnet price account fresh, so no price is signed for it */
   paused?: boolean;
+  /** Pyth Lazer id of the MagicBlock real-time oracle feed inside ERs (pyth_lazer_list.json), and its exponent. */
+  lazerId?: number; lazerExpo?: number;
+  /** On-chain price source, fixed at creation. Default "pyth" (trustless). "signed-demo" = PRIVTEST only. */
+  oracle?: OracleKind;
 };
 export const marketPriceFeeds = (m: MarketInfo): string[] => [...new Set([m.priceFeed, ...(m.priceFeeds ?? [])])];
 export type Market = MarketInfo & { address: string };
 /** Everything listed on devnet, written by scripts/add-market.ts. */
 export const MARKETS: Market[] = (catalog as MarketInfo[]).map((m) => ({ ...m, address: marketPda(m.index).toBase58() }));
 export const LIVE_MARKETS = MARKETS.filter((m) => !m.paused);
+/** Markets that exist on chain but not in markets.json (the SignedDemo PRIVTEST market), registered by scripts. */
+const extraMarkets = new Map<string, MarketInfo>();
+export const registerMarket = (address: string, m: MarketInfo) => { extraMarkets.set(address, m); };
+/** The `price_feed` account for a market address at a venue. Unknown markets get the default key (rejected on chain). */
+export const priceFeedOf = (market: string, venue: Venue): PublicKey => {
+  const m = byAddressAll(market);
+  return m ? priceFeedFor(m, venue) : PublicKey.default;
+};
 const byAddress = new Map(MARKETS.map((m) => [m.address, m]));
+const byAddressAll = (a: string): MarketInfo | undefined => byAddress.get(a) ?? extraMarkets.get(a);
 export const marketOf = (p: { market: string }): Market => {
   const m = byAddress.get(p.market);
   if (!m) throw new Error("This market is not in lib/markets.json");
@@ -75,8 +89,11 @@ export type PerpProgram = ReturnType<typeof getProgram>;
 export function instructions(p: PerpProgram) {
   const m = p.methods;
   const own = (owner: PublicKey) => ({ owner, protocol: PROTOCOL, trader: traderPda(owner) });
-  const priced = (p: PositionRef) => ({ position: new PublicKey(p.address), market: new PublicKey(p.market), oracle: ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY });
-  const trade = (owner: PublicKey, p: PositionRef) => ({ owner, trader: traderPda(owner), ...priced(p) });
+  /** Every priced instruction carries the trustless feed for its venue (plus the Oracle/sysvar pair the SignedDemo market uses). */
+  const priced = (p: PositionRef, venue: Venue = "l1") => ({
+    position: new PublicKey(p.address), market: new PublicKey(p.market), oracle: ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY, priceFeed: priceFeedOf(p.market, venue),
+  });
+  const trade = (owner: PublicKey, p: PositionRef, venue: Venue = "l1") => ({ owner, trader: traderPda(owner), ...priced(p, venue) });
   const funds = (owner: PublicKey) => ({ ...own(owner), authority: AUTHORITY, vault: VAULT, userToken: tokenAccount(owner) });
   const guarded = (caller: PublicKey, wallet: PublicKey) => ({ caller, trader: traderPda(wallet) });
   const meta = (p: PositionRef) => ({ pubkey: new PublicKey(p.address), isSigner: false, isWritable: true });
@@ -88,7 +105,13 @@ export function instructions(p: PerpProgram) {
       m.addMarket(i.index, {
         symbol: [...Buffer.from(i.symbol.padEnd(12, "\0"))], feedId: [...Buffer.from(i.feedId, "hex")],
         maxLeverage: i.maxLeverage, maintenanceBps: i.maintenanceBps, feeBps: i.feeBps, oiCap: usd(i.oiCap),
-      }).accountsPartial({ admin, protocol: PROTOCOL, market: marketPda(i.index), authority: AUTHORITY, mint: MINT, vault: VAULT }).instruction(),
+      }, i.oracle === "signed-demo" ? 1 : 0).accountsPartial({ admin, protocol: PROTOCOL, market: marketPda(i.index), authority: AUTHORITY, mint: MINT, vault: VAULT }).instruction(),
+    /** Once per market: its MagicBlock Lazer feed (ER prices). */
+    setLazerFeed: (admin: PublicKey, i: MarketInfo) =>
+      m.setLazerFeed(i.lazerId!, i.lazerExpo ?? -8).accountsPartial({ admin, protocol: PROTOCOL, market: marketPda(i.index) }).instruction(),
+    /** Simulate to test a feed: return data = price u64 LE ‖ conf u64 LE (10 decimals). venue 0 Solana, 1 ER, 2 either. */
+    quotePrice: (market: string, venue: Venue) =>
+      m.quotePrice(venue === "l1" ? 0 : venue === "er" ? 1 : 2).accountsPartial({ market: new PublicKey(market), oracle: ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY, priceFeed: priceFeedOf(market, venue) }).instruction(),
     setDelays: (admin: PublicKey, transferDelay: number, backupDelay: number) =>
       m.setDelays(new BN(transferDelay), new BN(backupDelay)).accountsPartial({ admin, protocol: PROTOCOL }).instruction(),
     setOracle: (admin: PublicKey, signer: PublicKey, maxPriceAge: number) =>
@@ -106,8 +129,8 @@ export function instructions(p: PerpProgram) {
     open: (owner: PublicKey, market: Market, a: { id: BN; long: boolean; size: BN; margin: BN; limit?: BN }) =>
       m.openPosition(a.id, a.long, a.size, a.margin, a.limit ?? new BN(0)).accountsPartial(trade(owner, { address: positionPda(owner, a.id).toBase58(), market: market.address })).instruction(),
     close: (owner: PublicKey, position: PositionRef) => m.closePosition().accountsPartial(trade(owner, position)).instruction(),
-    addMargin: (owner: PublicKey, position: PositionRef, amount: BN) => m.addMargin(amount).accountsPartial(trade(owner, position)).instruction(),
-    removeMargin: (owner: PublicKey, position: PositionRef, amount: BN) => m.removeMargin(amount).accountsPartial(trade(owner, position)).instruction(),
+    addMargin: (owner: PublicKey, position: PositionRef, amount: BN, venue: Venue = "l1") => m.addMargin(amount).accountsPartial(trade(owner, position, venue)).instruction(),
+    removeMargin: (owner: PublicKey, position: PositionRef, amount: BN, venue: Venue = "l1") => m.removeMargin(amount).accountsPartial(trade(owner, position, venue)).instruction(),
 
     approveAgent: (owner: PublicKey, delegate: PublicKey, expiresAt: number, maxMargin: BN = new BN(0)) =>
       m.approveAgent(delegate, new BN(expiresAt), maxMargin).accountsPartial({ owner, agentSession: agentSessionPda(owner) }).instruction(),
@@ -119,10 +142,10 @@ export function instructions(p: PerpProgram) {
       }).instruction(),
     agentClose: (delegate: PublicKey, owner: PublicKey, position: PositionRef) =>
       m.agentClosePosition().accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position) }).instruction(),
-    agentAddMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN) =>
-      m.agentAddMargin(amount).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position) }).instruction(),
-    agentRemoveMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN) =>
-      m.agentRemoveMargin(amount).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position) }).instruction(),
+    agentAddMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN, venue: Venue = "l1") =>
+      m.agentAddMargin(amount).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position, venue) }).instruction(),
+    agentRemoveMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN, venue: Venue = "l1") =>
+      m.agentRemoveMargin(amount).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position, venue) }).instruction(),
     liquidate: (liquidator: PublicKey, position: PositionRef, owner: PublicKey) =>
       m.liquidate().accountsPartial({ liquidator, liquidatorTrader: traderPda(liquidator), ...trade(owner, position) }).instruction(),
 
@@ -152,12 +175,12 @@ export function instructions(p: PerpProgram) {
     erOpen: (signer: PublicKey, owner: PublicKey, market: Market, a: { id: BN; long: boolean; size: BN; margin: BN; limit?: BN }, useAgent = false) =>
       m.erOpenPosition(a.id, a.long, a.size, a.margin, a.limit ?? new BN(0)).accountsPartial({
         signer, agentSession: useAgent ? agentSessionPda(owner) : null,
-        erLedger: erLedgerPda(owner), ...trade(owner, { address: positionPda(owner, a.id).toBase58(), market: market.address }),
+        erLedger: erLedgerPda(owner), ...trade(owner, { address: positionPda(owner, a.id).toBase58(), market: market.address }, "er"),
       }).instruction(),
     erClose: (signer: PublicKey, owner: PublicKey, position: PositionRef, useAgent = false) =>
       m.erClosePosition().accountsPartial({
         signer, agentSession: useAgent ? agentSessionPda(owner) : null,
-        erLedger: erLedgerPda(owner), ...trade(owner, position),
+        erLedger: erLedgerPda(owner), ...trade(owner, position, "er"),
       }).instruction(),
     commitEr: (caller: PublicKey, wallet: PublicKey, positions: PositionRef[], undelegate: boolean, useAgent = false) =>
       m.commitEr(undelegate).accountsPartial({

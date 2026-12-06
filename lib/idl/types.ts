@@ -65,10 +65,16 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": []
@@ -128,10 +134,16 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": [
@@ -144,7 +156,8 @@ export type Solperp = {
     {
       "name": "addMarket",
       "docs": [
-        "Lists any Pyth feed. The feed id is fixed for the life of the market.",
+        "Lists any Pyth feed. The feed id and the price source (`oracle_kind`) are fixed for the life of the market:",
+        "0 = PythPull (trustless, every real market), 1 = SignedDemo (server-signed, devnet liquidation demo only).",
         "The pool starts at the OI cap (mock USDC), which is also the most each side can ever hold."
       ],
       "discriminator": [
@@ -274,6 +287,10 @@ export type Solperp = {
               "name": "marketParams"
             }
           }
+        },
+        {
+          "name": "oracleKind",
+          "type": "u8"
         }
       ]
     },
@@ -356,10 +373,16 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": [
@@ -449,10 +472,16 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": []
@@ -576,10 +605,16 @@ export type Solperp = {
           }
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         },
         {
           "name": "systemProgram",
@@ -688,10 +723,16 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": [
@@ -989,10 +1030,16 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": []
@@ -1943,10 +1990,16 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": []
@@ -1954,9 +2007,14 @@ export type Solperp = {
     {
       "name": "erLiquidate",
       "docs": [
-        "ER liquidation, for positions that live in a (private) ER session. Permissionless like",
-        "`liquidate`; in practice only the keeper can see private positions, because it is a member.",
-        "The liquidation fee stays in the market pool (the keeper's Trader is not in the session)."
+        "ER liquidation, for positions that live in a (private) ER session. Permissionless: any wallet whose",
+        "Trader is delegated to the same ER can call it and receives the liquidation fee in that Trader, exactly",
+        "as `liquidate` does on Solana (same price checks, same health math, same fee).",
+        "",
+        "Blind liquidation of private slots: a non-member cannot read a private slot, so it does not know the",
+        "slot's owner or market. It may still try (slot, owner, market) guesses. Every \"no\" (empty slot, other",
+        "owner, other market, healthy) fails with the SAME error `NotLiquidatable`, so a failed guess reveals",
+        "only one bit to the caller: \"not liquidatable with these accounts\"."
       ],
       "discriminator": [
         213,
@@ -1974,16 +2032,10 @@ export type Solperp = {
           "signer": true
         },
         {
-          "name": "market",
-          "relations": [
-            "position"
-          ]
+          "name": "market"
         },
         {
-          "name": "owner",
-          "relations": [
-            "position"
-          ]
+          "name": "owner"
         },
         {
           "name": "trader",
@@ -2036,13 +2088,49 @@ export type Solperp = {
         },
         {
           "name": "position",
+          "docs": [
+            "Owner and market are checked in the handler, so every miss fails the same way."
+          ],
           "writable": true
         },
         {
-          "name": "oracle"
+          "name": "liquidatorTrader",
+          "docs": [
+            "The liquidator's own Trader, delegated to the same ER; receives the fee.",
+            "Must differ from `trader`: two copies of one account would overwrite each other on exit."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "liquidator"
+              }
+            ]
+          }
+        },
+        {
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": []
@@ -2160,10 +2248,16 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": [
@@ -2794,6 +2888,44 @@ export type Solperp = {
       "args": []
     },
     {
+      "name": "isLiquidatable",
+      "docs": [
+        "Returns ONE byte of return data (1 = liquidatable now, 0 = not) for `position` at `market`'s trustless",
+        "price, using exactly `er_liquidate`'s rule. Needs no owner. 0 for an empty slot or another market."
+      ],
+      "discriminator": [
+        29,
+        5,
+        81,
+        55,
+        10,
+        24,
+        128,
+        199
+      ],
+      "accounts": [
+        {
+          "name": "market"
+        },
+        {
+          "name": "position"
+        },
+        {
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
+        },
+        {
+          "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "liquidate",
       "docs": [
         "Permissionless. Whatever is left after loss and fee goes back to the position owner."
@@ -2881,10 +3013,16 @@ export type Solperp = {
           }
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": []
@@ -2987,10 +3125,16 @@ export type Solperp = {
           }
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         },
         {
           "name": "systemProgram",
@@ -3201,16 +3345,62 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": [
         {
           "name": "newOwner",
           "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "quotePrice",
+      "docs": [
+        "Read-only: runs the same price checks a trade would, and returns `(price, conf)` (10 decimals, u64 LE)",
+        "as return data. `venue`: 0 = Solana, 1 = ER, 2 = either. For clients/keepers to test a feed by simulation."
+      ],
+      "discriminator": [
+        105,
+        5,
+        163,
+        213,
+        9,
+        51,
+        124,
+        90
+      ],
+      "accounts": [
+        {
+          "name": "market"
+        },
+        {
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
+        },
+        {
+          "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
+        }
+      ],
+      "args": [
+        {
+          "name": "venue",
+          "type": "u8"
         }
       ]
     },
@@ -3269,10 +3459,16 @@ export type Solperp = {
           "writable": true
         },
         {
-          "name": "oracle"
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
         }
       ],
       "args": [
@@ -3741,6 +3937,87 @@ export type Solperp = {
         {
           "name": "keeper",
           "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "setLazerFeed",
+      "docs": [
+        "Admin, ONCE per market: the Pyth Lazer feed the MagicBlock oracle publishes for this market inside ERs,",
+        "and its exponent (from pyth_lazer_list.json; the account's own exponent field is wrong). Cannot be changed",
+        "afterwards, and the market's price source (`oracle_kind`) is never changeable."
+      ],
+      "discriminator": [
+        168,
+        96,
+        31,
+        147,
+        246,
+        40,
+        22,
+        131
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.index",
+                "account": "market"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "lazerId",
+          "type": "u32"
+        },
+        {
+          "name": "expo",
+          "type": "i8"
         }
       ]
     },
@@ -4300,6 +4577,26 @@ export type Solperp = {
       "code": 6029,
       "name": "badPrivateSlot",
       "msg": "Not a private position slot"
+    },
+    {
+      "code": 6030,
+      "name": "wrongFeed",
+      "msg": "Price account is not this market's feed"
+    },
+    {
+      "code": 6031,
+      "name": "wrongFeedOwner",
+      "msg": "Price account is not owned by the Pyth receiver / MagicBlock oracle program"
+    },
+    {
+      "code": 6032,
+      "name": "notFullyVerified",
+      "msg": "Pyth price update is not fully Wormhole-verified"
+    },
+    {
+      "code": 6033,
+      "name": "notLiquidatable",
+      "msg": "Not liquidatable with these accounts"
     }
   ],
   "types": [
@@ -4384,11 +4681,16 @@ export type Solperp = {
             "type": "u16"
           },
           {
-            "name": "unused",
+            "name": "oracleCfg",
             "docs": [
-              "Was a devnet Pyth account. Kept so that markets listed before the signed oracle still decode."
+              "Price source. Occupies the 32 bytes of the old unused devnet-Pyth field (all zero on existing markets,",
+              "i.e. PythPull without a Lazer feed), so existing markets decode unchanged."
             ],
-            "type": "pubkey"
+            "type": {
+              "defined": {
+                "name": "marketOracle"
+              }
+            }
           },
           {
             "name": "pool",
@@ -4440,6 +4742,48 @@ export type Solperp = {
           {
             "name": "oiShortDelta",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "marketOracle",
+      "docs": [
+        "Exactly 32 bytes."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "kind",
+            "docs": [
+              "0 = PythPull (trustless), 1 = SignedDemo (server-signed; devnet PRIVTEST demo only). Set at creation, never changed."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "lazerId",
+            "docs": [
+              "Pyth Lazer feed id of the MagicBlock real-time oracle inside ERs; 0 = none. Set once by `set_lazer_feed`."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "lazerExpo",
+            "type": "i8"
+          },
+          {
+            "name": "lazerBump",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                25
+              ]
+            }
           }
         ]
       }

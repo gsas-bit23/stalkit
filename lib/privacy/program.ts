@@ -4,7 +4,7 @@
 import { BN } from "@coral-xyz/anchor";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { PublicKey, SYSVAR_INSTRUCTIONS_PUBKEY, type TransactionInstruction } from "@solana/web3.js";
-import { agentSessionPda, erLedgerPda, ORACLE, PROGRAM_ID, traderPda, type Market, type PerpProgram, type PositionRef } from "../perp";
+import { agentSessionPda, erLedgerPda, ORACLE, priceFeedOf, PROGRAM_ID, traderPda, type Market, type PerpProgram, type PositionRef } from "../perp";
 
 export const PERMISSION_PROGRAM_ID = new PublicKey("ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1");
 export const EPHEMERAL_VAULT_ID = new PublicKey("MagicVau1t999999999999999999999999999999999");
@@ -70,11 +70,19 @@ export function privacyInstructions(p: PerpProgram) {
         signer, owner, agentSession: useAgent ? agentSessionPda(owner) : null, trader: traderPda(owner), privacyConfig: PRIVACY_CONFIG,
         permissionProgram: PERMISSION_PROGRAM_ID, ephemeralVault: EPHEMERAL_VAULT_ID, magicProgram: MAGIC_PROGRAM_ID,
       }).remainingAccounts(targets.flatMap((t) => [meta(t, true), meta(permissionPda(t), true)])).instruction(),
-    /** ER. Permissionless; in a private session only members (the keeper) can see what to liquidate. */
+    /** ER. Permissionless: any wallet whose own Trader is delegated to the same ER; the fee goes to that Trader.
+     *  A non-member can call it blind with guessed (owner, market); every miss fails with `NotLiquidatable`. */
     erLiquidate: (liquidator: PublicKey, owner: PublicKey, position: PositionRef) =>
       m.erLiquidate().accountsPartial({
         liquidator, owner, market: new PublicKey(position.market), position: new PublicKey(position.address),
-        trader: traderPda(owner), erLedger: erLedgerPda(owner), oracle: ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY,
+        trader: traderPda(owner), erLedger: erLedgerPda(owner), liquidatorTrader: traderPda(liquidator),
+        oracle: ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY, priceFeed: priceFeedOf(position.market, "er"),
+      }).instruction(),
+    /** Return data = 1 byte, 1 if `position` is liquidatable at `market`'s trustless price. Needs no owner. */
+    isLiquidatable: (position: PositionRef, venue: "er" | "l1" = "er") =>
+      m.isLiquidatable().accountsPartial({
+        market: new PublicKey(position.market), position: new PublicKey(position.address),
+        oracle: ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY, priceFeed: priceFeedOf(position.market, venue),
       }).instruction(),
   };
 }
@@ -84,4 +92,5 @@ export const erOpenPrivate = (p: PerpProgram, signer: PublicKey, owner: PublicKe
   p.methods.erOpenPosition(new BN(0), a.long, a.size, a.margin, a.limit ?? new BN(0)).accountsPartial({
     signer, owner, agentSession: useAgent ? agentSessionPda(owner) : null, market: new PublicKey(market.address),
     trader: traderPda(owner), erLedger: erLedgerPda(owner), position: slot, oracle: ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY,
+    priceFeed: priceFeedOf(market.address, "er"),
   }).instruction();
