@@ -12,7 +12,7 @@ import { ErFeedsProvider, useErFeeds, useErPriceOk } from "@/components/trade/er
 import { useAppNavHeight } from "@/components/shell";
 import { EXECUTION_LABEL } from "@/lib/private-er";
 import { liquidationPrice, LIVE_MARKETS, MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
-import { parseMarketParam, parseModeParam, rowStatusForMode, tradeSearch } from "@/lib/trade-modes";
+import { parseMarketParam, parseModeParam, rowStatusForMode, syncTradeUrl } from "@/lib/trade-modes";
 
 const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), { ssr: false, loading: () => <div className="h-[448px] rounded-2xl bg-bg/60" /> });
 const age = (p: PythPrice, now: number) => Math.max(0, Math.round(now - p.publishedAt));
@@ -26,27 +26,20 @@ export default function TradePage() {
   );
 }
 
-/** Applies `?market=SOL&mode=private` once on arrival, then keeps the URL in sync with the selection. */
+/** Applies `?market=SOL&mode=private` on arrival. The URL is only rewritten by user actions (table select,
+ *  mode pick), so a provider remount re-applies the same deep link instead of overwriting it. */
 function useTradeParams() {
-  const { market, setMarket } = useApp();
-  const { choice, pick } = useExecutionChoice();
-  const applied = useRef(false);
+  const { setMarket } = useApp();
+  const { pick } = useExecutionChoice();
   const pickRef = useRef(pick);
   pickRef.current = pick;
   useEffect(() => {
-    if (applied.current) return;
-    applied.current = true;
     const q = new URLSearchParams(window.location.search);
     const m = parseMarketParam(q.get("market"), MARKETS);
     if (m) setMarket(m);
     const mode = parseModeParam(q.get("mode"));
-    if (mode) pickRef.current(mode);
+    if (mode) pickRef.current(mode, { url: false });
   }, [setMarket]);
-  useEffect(() => {
-    if (!applied.current) return;
-    const next = tradeSearch(window.location.search, { market: market.symbol, mode: choice });
-    if (next !== window.location.search) window.history.replaceState(window.history.state, "", `${window.location.pathname}${next}${window.location.hash}`);
-  }, [market.symbol, choice]);
 }
 
 function Trade() {
@@ -134,7 +127,7 @@ function MarketsPicker() {
   const standardOnly = choice !== "standard" ? rows.filter((r) => r.status === "standard-only").length : 0;
   const select = (symbol: string) => {
     const m = LIVE_MARKETS.find((x) => x.symbol === symbol);
-    if (m) setMarket(m);
+    if (m) { setMarket(m); syncTradeUrl({ market: m.symbol }); }
     return m;
   };
   const trade = (symbol: string) => {
@@ -206,6 +199,7 @@ function Ticket() {
   const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
   const overSessionCap = sessionLive && agentSession!.maxMargin > 0 && m > agentSession!.maxMargin;
   const useSession = sessionLive && !overSessionCap;
+  const { effective: pendingMode } = useExecutionChoice();
   const erPrice = useErPriceOk(market);
   const erNoPrice = fastMode && erDelegated && erPrice === false;
   const useEr = fastMode && erDelegated && erFreeAddresses.length > 0 && !erNoPrice;
@@ -274,6 +268,9 @@ function Ticket() {
             {useEr ? `${erName}${useSession ? " + 1-click" : ""}` : `Solana · Standard${useSession ? " + 1-click" : ""}`}
           </span>
         </Row>
+        {!useEr && fastMode && !erDelegated && pendingMode !== "standard" && (
+          <p className="pb-1 text-right text-[11px] text-dim" data-testid="session-hint">Trades use Solana until you start a {pendingMode === "private" ? "private" : "Fast"} session.</p>
+        )}
         <Row k="Mainnet Pyth price"><span suppressHydrationWarning>{price ? price$(p) : "—"}</span></Row>
         <Row k="Price age">
           <span suppressHydrationWarning className={price ? (old <= 15 ? "text-up" : old <= maxPriceAge - 10 ? "text-ink" : "text-down") : "text-dim"}>

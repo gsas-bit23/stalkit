@@ -20,7 +20,7 @@ for (const [name, viewport] of Object.entries(sizes)) {
   await page.goto(`${APP}/`); await page.waitForLoadState("networkidle").catch(() => {}); await shot("landing");
   await page.goto(`${APP}/trade?burner=v2`);
   for (const s of ["BTC", "ETH"]) {
-    const img = page.getByRole("tab", { name: new RegExp(`^${s}\\b`) }).locator("img");
+    const img = page.locator(`[data-symbol="${s}"]:visible img`);
     await img.waitFor({ timeout: 30_000 });
     const ok = await img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0);
     console.log(`${name} ${s} icon loaded: ${ok}`);

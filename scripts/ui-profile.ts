@@ -21,7 +21,7 @@ page.on("response", (r: { url(): string; status(): number; text(): Promise<strin
 });
 
 await page.goto(`${APP}/trade?burner=viewer`);
-await page.getByRole("tab", { name: /^SOL\b/ }).locator("img").waitFor({ timeout: 30_000 });
+await page.locator(`[data-symbol="SOL"]:visible`).locator("img").waitFor({ timeout: 30_000 });
 await page.waitForTimeout(3000);
 await page.screenshot({ path: SHOT.replace(".png", "-trade.png") });
 await page.goto(`${APP}/profile/${wallet}`);

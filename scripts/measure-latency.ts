@@ -86,7 +86,7 @@ type Result = { pair: string; latencyMs: number; priceAgeSec: number; optimistic
 const results: Result[] = [];
 
 for (const pair of pairs) {
-  await page.getByRole("tab", { name: new RegExp(`^${pair}\\b`) }).click();
+  await page.locator(`[data-symbol="${pair}"]:visible`).click();
   await page.getByLabel("Margin", { exact: false }).first().fill("10");
   await page.waitForTimeout(300);
 

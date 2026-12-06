@@ -58,7 +58,7 @@ if (await start.isVisible().catch(() => false)) {
 }
 await o.getByText("MagicBlock · Private").first().waitFor({ timeout: 60_000 });
 await o.waitForTimeout(3000);
-await o.getByRole("tab", { name: /^SOL\b/ }).click();
+await o.locator(`[data-symbol="SOL"]:visible`).click();
 await o.getByLabel("Margin", { exact: false }).first().fill("20");
 await o.getByRole("button", { name: /Open long/ }).first().click({ timeout: 120_000 }).catch(async (e: Error) => { await o.screenshot({ path: "/tmp/ui-fail.png" }); throw e; });
 await waitToast(o, "Open long");
