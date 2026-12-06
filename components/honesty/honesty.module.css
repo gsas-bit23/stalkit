@@ -1,0 +1,90 @@
+.sectionFade {
+  animation: honestyFade 0.28s ease-out both;
+}
+
+@keyframes honestyFade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.faqItem {
+  border-radius: 18px;
+  border: 1px solid var(--color-line);
+  background: rgba(245, 242, 255, 0.55);
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.faqItem[open] {
+  background: var(--color-panel);
+  border-color: rgba(124, 92, 255, 0.35);
+}
+
+.faqSummary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.faqSummary::-webkit-details-marker {
+  display: none;
+}
+
+.faqChevron {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-raised);
+  color: var(--color-accent-deep);
+  transition: transform 0.2s ease;
+}
+
+.faqItem[open] .faqChevron {
+  transform: rotate(180deg);
+}
+
+.chapterNavLink {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  border-radius: 14px;
+  padding: 0.625rem 0.75rem;
+  font-size: 0.875rem;
+  color: var(--color-dim);
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.chapterNavLink:hover {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.chapterAnchor {
+  scroll-margin-top: 6rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sectionFade {
+    animation: none;
+  }
+  .faqChevron,
+  .faqItem,
+  .chapterNavLink {
+    transition: none;
+  }
+}
