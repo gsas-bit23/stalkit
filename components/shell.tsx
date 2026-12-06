@@ -29,14 +29,14 @@ export function useAppNavHeight(): number | undefined {
   return h;
 }
 
-/** Below `sm` the header sticks with a negative `top`, so the badges strip (first row on mobile) scrolls away and
+/** Below `lg` (< 1024px) the header sticks with a negative `top`, so the badges strip (first row) scrolls away and
  *  only the brand bar + nav stay pinned. Publishes the pinned height as `--app-nav-h` (+ an event for `useAppNavHeight`). */
 function useStickyHeader(headerRef: RefObject<HTMLElement | null>, brandRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const el = headerRef.current;
     if (!el) return;
     const root = document.documentElement;
-    const mq = window.matchMedia("(max-width: 639.98px)");
+    const mq = window.matchMedia("(max-width: 1023.98px)");
     let last = -1;
     const update = () => {
       const box = el.getBoundingClientRect(), brand = brandRef.current?.getBoundingClientRect();
@@ -124,7 +124,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </span>
           </Link>
 
-          <span data-app-badges className="order-first flex w-full flex-wrap items-center gap-1.5 pt-0.5 sm:order-2 sm:pt-0 lg:order-none lg:w-auto">
+          <span data-app-badges className="order-first flex w-full flex-wrap items-center gap-1.5 pt-0.5 lg:order-none lg:w-auto lg:pt-0">
             <Net on="devnet" />
             <Net on="mainnet" />
             {erDelegated && fastMode ? (
@@ -161,7 +161,7 @@ export function Shell({ children }: { children: ReactNode }) {
             data-fade-left={strip.edges.left || undefined}
             data-fade-right={strip.edges.right || undefined}
             aria-label="Primary"
-            className="no-scrollbar order-2 flex w-full items-center gap-1 overflow-x-auto overscroll-x-contain scroll-px-4 rounded-full border border-line/80 bg-bg/90 p-1 sm:order-last lg:order-none lg:w-auto"
+            className="no-scrollbar order-2 flex w-full items-center gap-1 overflow-x-auto overscroll-x-contain scroll-px-4 rounded-full border border-line/80 bg-bg/90 p-1 lg:order-none lg:w-auto"
           >
             {nav.map(([href, label, n]) => {
               const active = path.startsWith(href);
@@ -170,7 +170,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   key={href}
                   href={href}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap transition-all lg:min-h-[36px] lg:px-3 ${
+                  className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap transition-all lg:min-h-[40px] lg:px-3 ${
                     active
                       ? "studio-pill-active font-semibold text-ink"
                       : "text-dim hover:text-ink"

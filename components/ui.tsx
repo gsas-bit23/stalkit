@@ -81,7 +81,7 @@ export const Field = ({ label, unit, ...p }: InputHTMLAttributes<HTMLInputElemen
   <label className="block text-sm font-medium text-dim">
     {label}
     <span className="mt-1.5 flex min-h-[44px] items-center rounded-2xl border border-line bg-bg/80 px-3.5 transition-colors focus-within:border-accent focus-within:bg-panel focus-within:ring-2 focus-within:ring-accent/20">
-      <input {...p} className="w-full min-w-0 bg-transparent py-2.5 text-sm text-ink placeholder:text-dim/60 outline-none" />
+      <input {...p} className="min-h-[44px] w-full min-w-0 bg-transparent py-2.5 text-sm text-ink placeholder:text-dim/60 outline-none" />
       {unit && <span className="pl-2 font-mono text-xs font-medium text-dim">{unit}</span>}
     </span>
   </label>

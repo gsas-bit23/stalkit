@@ -9,10 +9,10 @@ export const MODES: readonly ExecutionMode[] = ["private", "fast", "standard"] a
 
 export const MODE_SHORT: Record<ExecutionMode, string> = { private: "Private", fast: "Fast", standard: "Standard" };
 
-/** One-line helper under each segment. Private hides amounts, not wallets. */
+/** One-line helper under each segment. Private hides positions, not wallets. */
 export const MODE_HELPER: Record<ExecutionMode, string> = {
-  private: "Amounts hidden in a TEE rollup",
-  fast: "~10 ms rollup trades, public",
+  private: "Positions hidden in a TEE rollup",
+  fast: "~600 ms end-to-end (~10 ms rollup block)",
   standard: "Plain Solana, everything public",
 };
 

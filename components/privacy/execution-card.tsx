@@ -113,7 +113,7 @@ export function ExecutionCard() {
       <div className="space-y-3 text-sm">
         <p className="text-xs text-dim">
           {shown === "private" && "MagicBlock Private Ephemeral Rollup (Intel TDX). Size, side, entry, margin, liquidation price and PnL are hidden from everyone except you, your backup wallet, the liquidation keeper and viewers you choose. Your wallet address stays public."}
-          {shown === "fast" && "MagicBlock public Ephemeral Rollup (Asia). About 10 ms per trade, but anyone can read your positions."}
+          {shown === "fast" && "MagicBlock public Ephemeral Rollup (Asia). ~600 ms end-to-end (~10 ms rollup block), public positions."}
         </p>
         {active === "private" && (
           <div className="rounded-lg border border-line p-3 text-xs">

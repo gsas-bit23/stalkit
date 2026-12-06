@@ -10,6 +10,7 @@ export function MarketsTeaser() {
   return (
     <MarketsTable
       variant="teaser"
+      surface="dark"
       rows={live.map((r) => ({ ...r, status: "live", statusNote: undefined }))}
       loading={loading}
       onTrade={(symbol) => router.push(`/trade?market=${encodeURIComponent(symbol)}`)}

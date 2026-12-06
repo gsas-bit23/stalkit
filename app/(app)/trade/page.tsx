@@ -13,6 +13,7 @@ import { useAppNavHeight } from "@/components/shell";
 import { EXECUTION_LABEL } from "@/lib/private-er";
 import { liquidationPrice, LIVE_MARKETS, MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
 import { parseMarketParam, parseModeParam, rowStatusForMode, syncTradeUrl } from "@/lib/trade-modes";
+import { withProbeSignal } from "@/lib/probe-abort";
 
 const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), { ssr: false, loading: () => <div className="h-[448px] rounded-2xl bg-bg/60" /> });
 const age = (p: PythPrice, now: number) => Math.max(0, Math.round(now - p.publishedAt));
@@ -195,7 +196,7 @@ function useDayChange(product: string | null) {
     set(null);
     if (!product) return;
     const ctl = new AbortController();
-    fetch(`https://api.exchange.coinbase.com/products/${product}/stats`, { signal: ctl.signal }).then((r) => r.json())
+    fetch(`https://api.exchange.coinbase.com/products/${product}/stats`, { signal: withProbeSignal(ctl.signal) }).then((r) => r.json())
       .then((s) => { const c = (Number(s.last) / Number(s.open) - 1) * 100; if (!ctl.signal.aborted && Number.isFinite(c)) set(c); }).catch(() => {});
     return () => ctl.abort();
   }, [product]);

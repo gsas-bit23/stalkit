@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { CandlestickSeries, createChart, LineStyle, type CandlestickData, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import type { Market, Position } from "@/lib/perp";
 import { liquidationPrice } from "@/lib/perp";
+import { withProbeSignal } from "@/lib/probe-abort";
 import { price$ } from "./ui";
 
 const UP = "#0A7557", DOWN = "#D13F5E", PANEL = "#FFFFFF", LINE = "#EDE8FA", DIM = "#5E5A7C", ENTRY = "#6240EB", WARN = "#B7791F";
@@ -37,7 +38,7 @@ export function Chart({ market, positions }: { market: Market; positions: Positi
     series.current = s;
     let last: CandlestickData | null = null, live = true;
     const ctl = new AbortController();
-    const load = () => fetch(`https://api.exchange.coinbase.com/products/${market.chart}/candles?granularity=${RANGES[range]}`, { signal: ctl.signal })
+    const load = () => fetch(`https://api.exchange.coinbase.com/products/${market.chart}/candles?granularity=${RANGES[range]}`, { signal: withProbeSignal(ctl.signal) })
       .then((r) => r.json())
       .then((rows: number[][]) => {
         if (!live) return;

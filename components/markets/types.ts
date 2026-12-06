@@ -49,4 +49,6 @@ export type MarketsTableProps = {
   caption?: string;
   /** Full variant: show only this many rows (selected row always kept) behind a "Show all markets" toggle. */
   collapsedRows?: number;
+  /** Surface theme: "light" (default Soft Studio) or "dark" (native dark landing teaser). */
+  surface?: "light" | "dark";
 };

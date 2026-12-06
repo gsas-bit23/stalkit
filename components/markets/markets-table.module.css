@@ -29,6 +29,54 @@
   position: relative;
 }
 
+/* Dark-surface variant for the dark holographic landing teaser (table internals unchanged) */
+.root[data-surface="dark"] {
+  --mt-bg: #080812;
+  --mt-panel: #0C0C18;
+  --mt-raised: rgba(153, 69, 255, 0.16);
+  --mt-line: rgba(255, 255, 255, 0.12);
+  --mt-ink: #F4F5FA;
+  --mt-dim: #A1A6BE;
+  --mt-accent: #9945FF;
+  --mt-accent-deep: #C4B0FF;
+  --mt-up: #14F195;
+  --mt-up-bg: rgba(20, 241, 149, 0.14);
+  --mt-down: #FF6B8A;
+  --mt-down-bg: rgba(255, 77, 121, 0.16);
+  --mt-warn: #FFB547;
+  --mt-warn-bg: rgba(255, 181, 71, 0.16);
+  --mt-row-hover: rgba(255, 255, 255, 0.04);
+  --mt-row-selected: rgba(153, 69, 255, 0.18);
+  --mt-header-bg: #101020;
+}
+
+.root[data-surface="dark"] .card {
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.root[data-surface="dark"] .td,
+.root[data-surface="dark"] .mobileCard {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.root[data-surface="dark"] .avatarFallback {
+  background: linear-gradient(135deg, rgba(153, 69, 255, 0.3) 0%, rgba(91, 233, 255, 0.2) 100%);
+  color: #F4F5FA;
+}
+
+.root[data-surface="dark"] .skel {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.06) 25%, rgba(255, 255, 255, 0.12) 50%, rgba(255, 255, 255, 0.06) 75%);
+  background-size: 200% 100%;
+}
+
+.root[data-surface="dark"] .seeAllLink:hover {
+  background: rgba(153, 69, 255, 0.28);
+  color: #FFFFFF;
+}
+
 .toolbar {
   margin-bottom: 12px;
   display: flex;
@@ -71,13 +119,13 @@
   border: 0;
 }
 
-/* ------------------------------------------------------------------ Desktop table (>= 640px) */
+/* ------------------------------------------------------------------ Desktop table (>= 1024px) */
 
 .desktopWrap {
   display: none;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 1024px) {
   .desktopWrap {
     display: block;
   }
@@ -243,7 +291,7 @@
   color: var(--mt-dim);
 }
 
-@media (min-width: 640px) and (max-width: 900px) {
+@media (min-width: 1024px) and (max-width: 1180px) {
   .th,
   .td {
     padding-left: 10px;
@@ -259,6 +307,9 @@
   }
   .tdNum {
     font-size: 13px;
+  }
+  .tradeBtn {
+    padding: 0 13px;
   }
 }
 
@@ -625,14 +676,14 @@
   border-radius: 9999px;
 }
 
-/* ------------------------------------------------------------------ Mobile stacked cards (< 640px) */
+/* ------------------------------------------------------------------ Mobile & tablet stacked cards (< 1024px) */
 
 .mobileWrap {
   display: flex;
   flex-direction: column;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 1024px) {
   .mobileWrap {
     display: none;
   }
@@ -816,6 +867,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 13px 20px;
   border-top: 1px solid var(--mt-line);
   background: var(--mt-header-bg);
@@ -840,6 +892,8 @@
   color: var(--mt-accent-deep);
   background: var(--mt-raised);
   text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background-color 150ms ease, color 150ms ease;
 }
 
@@ -901,13 +955,15 @@ button.seeAllLink {
   font-family: inherit;
 }
 
-/* Touch: every control on the stacked mobile layout is at least 44px tall. */
-@media (max-width: 639.98px) {
+/* Touch: every control on the stacked mobile/tablet layout is at least 44px. */
+@media (max-width: 1023.98px) {
   .mobileSortChip,
   .seeAllLink {
     min-height: 44px;
   }
   .mobileSortChip {
+    min-width: 44px;
+    justify-content: center;
     padding: 0 14px;
   }
 }

@@ -10,6 +10,7 @@ import { ViewedToast } from "@/components/landing/ViewedToast";
 import { LandingEffects } from "@/components/landing/LandingEffects";
 import { DecryptText } from "@/components/landing/DecryptText";
 import { MarketsTeaser } from "@/components/landing/MarketsTeaser";
+import { MobileDisclosure } from "@/components/landing/MobileDisclosure";
 
 const MARKETS = [
   { sym: "SOL", pair: "SOL-PERP", lev: "10x" },
@@ -446,6 +447,11 @@ export default function LandingPage() {
                 </article>
               </div>
 
+              {/* Secondary capabilities (Features 05–08): always open on >= 640px, expandable on mobile */}
+              <MobileDisclosure
+                label="Show 4 more capabilities (Rescue, Session keys, Private balances, Pyth)"
+                closeLabel="Show fewer capabilities"
+              >
               {/* Row 3 (Full Spotlight): Feature 5 (Backup-wallet rescue) */}
               <div className="feat-row feat-row--full">
                 <article className="feat-card feat-card--spotlight holo-reveal">
@@ -679,6 +685,7 @@ export default function LandingPage() {
                   </div>
                 </article>
               </div>
+              </MobileDisclosure>
             </div>
           </div>
         </section>
@@ -1027,7 +1034,7 @@ export default function LandingPage() {
             </div>
 
             <div className="faq-list holo-reveal">
-              {FAQS.map((item) => (
+              {FAQS.slice(0, 4).map((item) => (
                 <details
                   key={item.q}
                   className="faq-item"
@@ -1042,6 +1049,22 @@ export default function LandingPage() {
                   <div className="faq-answer">{item.a}</div>
                 </details>
               ))}
+              <MobileDisclosure
+                label={`Show ${FAQS.length - 4} more questions`}
+                closeLabel="Show fewer questions"
+              >
+                {FAQS.slice(4).map((item) => (
+                  <details key={item.q} className="faq-item">
+                    <summary>
+                      {item.q}
+                      <span className="faq-plus" aria-hidden="true">
+                        +
+                      </span>
+                    </summary>
+                    <div className="faq-answer">{item.a}</div>
+                  </details>
+                ))}
+              </MobileDisclosure>
             </div>
           </div>
         </section>

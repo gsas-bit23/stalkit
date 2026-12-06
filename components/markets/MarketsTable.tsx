@@ -169,6 +169,7 @@ export function MarketsTable({
   className = "",
   caption = "Stalkit live perpetual markets",
   collapsedRows,
+  surface = "light",
 }: MarketsTableProps) {
   const [expanded, setExpanded] = useState(false);
   const isTeaser = variant === "teaser";
@@ -257,6 +258,7 @@ export function MarketsTable({
       style={rootStyle}
       data-stuck={isStuck ? "true" : "false"}
       data-has-footer={hasFooter ? "true" : "false"}
+      data-surface={surface}
     >
       {toolbarContent && <div className={styles.toolbar}>{toolbarContent}</div>}
 

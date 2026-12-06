@@ -5,6 +5,7 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import type { MarketRow, MarketStatus } from "@/components/markets/types";
 import { browserRpcUrl } from "@/lib/config";
 import { fetchPrices, getProgram, MARKETS, type Market, type Prices } from "@/lib/perp";
+import { probeFetch, withProbeSignal } from "@/lib/probe-abort";
 
 /** Same staleness threshold as app/(app)/trade/page.tsx (`stale = old > 180`). */
 export const PRICE_STALE_SEC = 180;
@@ -157,14 +158,24 @@ async function fetchCoinbaseStatsBatch(
       }),
     );
     if (i + COINBASE_BATCH_SIZE < products.length && !signal.aborted) {
-      await new Promise((r) => setTimeout(r, COINBASE_BATCH_DELAY_MS));
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(() => {
+          signal.removeEventListener("abort", onAbort);
+          resolve();
+        }, COINBASE_BATCH_DELAY_MS);
+        const onAbort = () => {
+          clearTimeout(t);
+          resolve();
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
     }
   }
   return result;
 }
 
 async function fetchOnChainOpenInterest(markets: Market[]): Promise<Record<string, number>> {
-  const conn = new Connection(browserRpcUrl(), "confirmed");
+  const conn = new Connection(browserRpcUrl(), { commitment: "confirmed", fetch: probeFetch });
   const program = getProgram(conn);
   const pubkeys = markets.map((m) => new PublicKey(m.address));
   const infos = await conn.getMultipleAccountsInfo(pubkeys, "confirmed");
@@ -227,10 +238,10 @@ export function useMarketRows(opts: { prices?: Prices } = {}): UseMarketRowsResu
     };
   }, []);
 
-  // 1. Token icons (fetched once)
+  // 1. Token icons (fetched once, aborted on unmount or pagehide)
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/tokens", { signal: controller.signal })
+    fetch("/api/tokens", { signal: withProbeSignal(controller.signal) })
       .then((r) => (r.ok ? r.json() : {}))
       .then((data: TokenMetaMap) => {
         if (mountedRef.current && data && typeof data === "object") setTokens(data);
@@ -308,7 +319,7 @@ export function useMarketRows(opts: { prices?: Prices } = {}): UseMarketRowsResu
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       controller.abort();
       controller = new AbortController();
-      const batch = await fetchCoinbaseStatsBatch(products, controller.signal);
+      const batch = await fetchCoinbaseStatsBatch(products, withProbeSignal(controller.signal));
       if (mountedRef.current && Object.keys(batch).length > 0) {
         setStats24h((prev) => ({ ...prev, ...batch }));
       }

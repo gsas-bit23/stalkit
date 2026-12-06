@@ -32,23 +32,35 @@ describe("probe abort", () => {
 
 describe("shell + trade mobile polish", () => {
   const shell = src("components/shell.tsx");
-  it("mobile header pins the brand bar + nav; badges strip scrolls away", () => {
-    expect(shell).toContain("(max-width: 639.98px)");
-    expect(shell).toMatch(/order-first[^"]*sm:order-2/);
+  it("mobile/tablet header pins the brand bar + nav; badges strip scrolls away up to 1023px", () => {
+    expect(shell).toContain("(max-width: 1023.98px)");
+    expect(shell).toMatch(/order-first[^"]*lg:order-none/);
     expect(shell).toContain('root.style.setProperty("--app-nav-h"');
   });
   it("nav centres the active tab and fades its scrollable edges", () => {
     expect(shell).toContain('[aria-current="page"]');
     expect(shell).toContain("maskImage");
   });
-  it("footer link and /trade controls are >= 44px on mobile", () => {
+  it("footer link and /trade controls are >= 44px on mobile/tablet", () => {
     expect(shell).toMatch(/footer[\s\S]*min-h-\[44px\][\s\S]*How privacy works/);
     expect(src("components/chart.tsx")).toContain("min-h-[44px] min-w-[44px]");
     expect(src("app/(app)/trade/page.tsx")).toContain("height: 44");
-    expect(src("components/markets/markets-table.module.css")).toMatch(/max-width: 639\.98px[\s\S]*mobileSortChip[\s\S]*min-height: 44px/);
+    expect(src("components/markets/markets-table.module.css")).toMatch(/max-width: 1023\.98px[\s\S]*mobileSortChip[\s\S]*min-height: 44px/);
   });
   it("badges stay exact", () => {
     for (const b of ["Solana · Standard", "MagicBlock · Fast", "MagicBlock · Private"]) expect(shell).toContain(b);
     expect(shell.toLowerCase()).not.toContain("anonymous");
+  });
+  it("QA2 polish invariants: mode copy, 1024px markets card layout, dark landing teaser, nowrap CTA, abort wiring", () => {
+    const modes = src("lib/trade-modes.ts");
+    expect(modes).toContain("Positions hidden in a TEE rollup");
+    expect(modes).toContain("~600 ms end-to-end (~10 ms rollup block)");
+    expect(src("components/privacy/execution-card.tsx")).toContain("~600 ms end-to-end (~10 ms rollup block)");
+    const mtCss = src("components/markets/markets-table.module.css");
+    expect(mtCss).toContain("@media (min-width: 1024px)");
+    expect(mtCss).toContain('.root[data-surface="dark"]');
+    expect(mtCss).toMatch(/\.seeAllLink\s*\{[\s\S]*white-space:\s*nowrap/);
+    expect(src("components/landing/MarketsTeaser.tsx")).toContain('surface="dark"');
+    expect(src("lib/markets-stats.ts")).toContain("withProbeSignal");
   });
 });

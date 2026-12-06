@@ -349,7 +349,7 @@
 }
 
 .holo .btn--sm {
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 18px;
   font-size: 0.74rem;
 }
@@ -426,6 +426,9 @@
 }
 
 .holo .nav-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font-family: var(--h-mono);
   font-size: 0.78rem;
   text-transform: uppercase;
@@ -1901,7 +1904,7 @@
 }
 
 .holo .side-btn {
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px;
   border-radius: 9px;
   border: 1px solid transparent;
@@ -1944,7 +1947,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
+  min-height: 44px;
+  padding: 0 12px;
   border-radius: 10px;
   border: 1px solid var(--h-border-strong);
   background: rgba(6, 6, 12, 0.85);
@@ -1952,6 +1956,8 @@
 
 .holo .input-box input {
   width: 100%;
+  min-height: 44px;
+  padding-block: 10px;
   background: transparent;
   border: none;
   font-family: var(--h-mono);
@@ -1965,7 +1971,8 @@
   width: 100%;
   accent-color: var(--h-cyan);
   cursor: pointer;
-  min-height: 28px;
+  height: 44px;
+  min-height: 44px;
 }
 
 .holo .order-summary {
@@ -2660,6 +2667,164 @@
   }
 }
 
+/* ==========================================================================
+   Mobile Disclosure (collapsible secondary groups on < 640px, open on >= 640px)
+   ========================================================================== */
+.holo .mobile-disclosure {
+  display: contents;
+}
+
+.holo .mobile-disclosure-body {
+  display: contents;
+}
+
+.holo .mobile-disclosure-toggle {
+  display: none;
+}
+
+@media (max-width: 639.98px) {
+  .holo .mobile-disclosure {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .holo .mobile-disclosure-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .holo .mobile-disclosure-body[data-open="false"] {
+    display: none;
+  }
+  .holo .mobile-disclosure-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 16px;
+    border-radius: 14px;
+    border: 1px solid var(--h-border-strong);
+    background: rgba(255, 255, 255, 0.045);
+    color: var(--h-ink);
+    font-family: var(--h-mono);
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-align: left;
+    cursor: pointer;
+  }
+  .holo .mobile-disclosure-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 1px solid var(--h-border-strong);
+    color: var(--h-cyan);
+    flex-shrink: 0;
+  }
+
+  /* Compact chapter rail: horizontal pill indicator above cards, zero card overlap */
+  .holo .chapter-stack {
+    padding-block: 14px 24px;
+  }
+  .holo .chapter-rail-overlay {
+    position: sticky;
+    top: calc(var(--h-nav-h) + 6px);
+    inset: auto;
+    z-index: 25;
+    display: flex;
+    justify-content: center;
+    margin-bottom: 10px;
+    pointer-events: none;
+  }
+  .holo .chapter-rail {
+    position: static;
+    top: auto;
+    transform: none;
+    margin: 0;
+    width: auto;
+    flex-direction: row;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(6, 6, 12, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .holo .chapter-rail-line {
+    display: none;
+  }
+  .holo .chapter-panel {
+    top: calc(var(--h-nav-h) + 58px);
+    min-height: auto;
+  }
+  .holo .chapter-panel-inner {
+    padding: 18px;
+    gap: 12px;
+  }
+  .holo .chapter-media-frame {
+    max-height: 150px;
+  }
+
+  /* Tighter mobile spacing & compact 2-col markets grid */
+  .holo .section {
+    padding-block: 28px;
+  }
+  .holo .section--tight {
+    padding-block: 22px;
+  }
+  .holo .section-head {
+    margin-bottom: 16px;
+    gap: 12px;
+  }
+  .holo .features-stack {
+    gap: 14px;
+  }
+  .holo .feat-card {
+    padding: 18px;
+    gap: 14px;
+  }
+  .holo .step-card {
+    padding: 16px;
+  }
+  .holo .trust-col {
+    padding: 18px;
+  }
+  .holo .cta-band {
+    padding: 24px 18px;
+    gap: 18px;
+  }
+  .holo .privacy-decrypt-band {
+    padding: 22px 18px;
+    gap: 16px;
+  }
+  .holo .markets-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .holo .market-card {
+    padding: 12px;
+    gap: 6px;
+  }
+  .holo .market-sym {
+    font-size: 1rem;
+  }
+  .holo .site-footer {
+    padding-block: 32px 24px;
+  }
+  .holo .footer-col a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding-block: 6px;
+  }
+}
+
 @media (max-width: 600px) {
   .holo .nav-inner {
     gap: 10px;
@@ -2696,15 +2861,6 @@
   .holo .footer-grid {
     grid-template-columns: 1fr;
   }
-  .holo .section {
-    padding-block: 40px;
-  }
-  .holo .section--tight {
-    padding-block: 28px;
-  }
-  .holo .section-head {
-    margin-bottom: 24px;
-  }
   .holo .market-tab {
     min-height: 44px;
     padding: 8px 12px;
@@ -2719,6 +2875,7 @@
   .holo .footer-col a {
     display: inline-flex;
     align-items: center;
+    min-width: 44px;
     min-height: 44px;
     padding-block: 6px;
   }
