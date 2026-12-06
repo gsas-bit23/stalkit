@@ -1,0 +1,139 @@
+/** Regression through the real UI (local production build) with the v2 devnet burner (never printed).
+ *  STEPS=private: selector → MagicBlock · Private → Start private session → open SOL long → close → Exit & settle,
+ *    screenshots shots/regression-private-*-{1440,390}.png, then asserts the trader PDA is owned by the program again.
+ *  STEPS=standard: Standard open/close on a market whose devnet Pyth push account is stale (SYMBOL, default JUP),
+ *    expecting the client to post a fresh Wormhole-verified Pyth update ("fresh Pyth price posted").
+ *  APP_URL=http://localhost:3077 STEPS=private,standard SYMBOL=JUP npx tsx scripts/ui-regression.ts */
+import { createRequire } from "node:module";
+import { LAMPORTS_PER_SOL } from "@solana/web3.js";
+import { connection, deployer, fund, loadKey, send } from "./lib";
+import { PROGRAM_ID, traderPda } from "../lib/perp";
+
+const { chromium } = createRequire("/workspace/node_modules/")("playwright");
+const APP = process.env.APP_URL || "http://localhost:3077", DIR = "/workspace/solperp-notes/v2/shots";
+const STEPS = new Set((process.env.STEPS || "private,standard").split(","));
+const SYMBOL = process.env.SYMBOL || "JUP";
+const key = loadKey("/workspace/solperp-notes/secrets/v2-hermes-trader.json");
+const browser = await chromium.launch();
+const problems: string[] = [], links: string[] = [];
+type Page = any;
+
+async function context() {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  await ctx.addInitScript(([k]: [string]) => localStorage.setItem("burner:v2", k), [JSON.stringify([...key.secretKey])]);
+  const page: Page = await ctx.newPage();
+  page.on("pageerror", (e: Error) => problems.push(e.message));
+  return { ctx, page };
+}
+const mode = (page: Page, m: string) => page.locator(`[data-testid=mode-selector] [data-mode=${m}]`);
+async function shots(page: Page, n: string) {
+  for (const [w, h] of [[1440, 1000], [390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(1500);
+    await page.locator("#ticket").evaluate((el: HTMLElement) => el.scrollIntoView({ block: "start" })).catch(() => {});
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${DIR}/regression-private-${n}-${w}.png` });
+    console.log(`✓ regression-private-${n}-${w}.png`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.waitForTimeout(800);
+}
+async function toastDone(page: Page, label: string, timeout = 240_000) {
+  const toast = page.getByRole("status");
+  const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  await toast.filter({ hasText: new RegExp(`${esc}: done|Error|failed|expired|rejected|No fresh`, "i") }).waitFor({ timeout });
+  const t: string = await toast.innerText();
+  if (!new RegExp(`${esc}: done`).test(t)) throw new Error(`${label}: ${t}`);
+  const href = await toast.getByRole("link", { name: "View" }).getAttribute("href").catch(() => null);
+  if (href) links.push(`${label}: ${href}`);
+  console.log(`✓ ${t.split("\n")[0]}${href ? ` ${href}` : ""}`);
+  await page.getByRole("button", { name: "Dismiss" }).click({ timeout: 3000 }).catch(() => {});
+  return t;
+}
+async function ready(page: Page, url: string) {
+  await page.goto(`${APP}${url}`);
+  await page.locator(`[data-symbol="SOL"]:visible`).first().waitFor({ timeout: 45_000 });
+  await page.getByText("Free collateral", { exact: true }).first().waitFor({ timeout: 45_000 });
+  await page.waitForTimeout(5000);
+  const faucet = page.getByRole("button", { name: "Get 1,000 test mUSDC" });
+  const freeText: string = await page.getByText("Free collateral", { exact: true }).first().locator("xpath=..").innerText();
+  if ((Number(freeText.replace(/[^0-9.]/g, "")) || 0) < 100 && (await faucet.isEnabled().catch(() => false))) { await faucet.click(); await toastDone(page, "Get test money"); }
+}
+async function assertOwner(label: string) {
+  const tPda = traderPda(key.publicKey);
+  let owner = "";
+  for (let i = 0; i < 30; i++) {
+    owner = (await connection.getAccountInfo(tPda, "confirmed"))?.owner.toBase58() ?? "missing";
+    if (owner === PROGRAM_ID.toBase58()) break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  const ok = owner === PROGRAM_ID.toBase58();
+  console.log(`${label}: trader PDA ${tPda.toBase58()} owner ${owner} (${ok ? "Stalkit program ✓" : "NOT Stalkit program"})`);
+  if (!ok) problems.push(`${label}: trader PDA owner ${owner}`);
+}
+
+if ((await connection.getBalance(key.publicKey)) < 0.04 * LAMPORTS_PER_SOL) {
+  await send("fund v2 burner 0.05 SOL", [fund(key.publicKey, 0.05)], deployer);
+}
+
+if (STEPS.has("private")) {
+  const { ctx, page } = await context();
+  await ready(page, "/trade?burner=v2&market=SOL&mode=standard");
+  await page.locator("[data-testid=mode-selector] summary").click().catch(() => {});
+  await mode(page, "private").click();
+  await page.waitForTimeout(800);
+  if ((await mode(page, "private").getAttribute("aria-checked")) !== "true") problems.push("Private not selected");
+  // If a previous interrupted run left the burner in a private session, exit cleanly first
+  const exitFirst = page.getByRole("button", { name: "Exit & settle to Solana" });
+  if (await exitFirst.isVisible().catch(() => false)) {
+    await exitFirst.click({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Start private session" }).waitFor({ timeout: 240_000 });
+    await page.waitForTimeout(2000);
+  }
+  await shots(page, "1-selected");
+  await page.getByRole("button", { name: "Start private session" }).click({ timeout: 30_000 });
+  await page.getByText(/Free slots/).waitFor({ timeout: 240_000 });
+  await page.getByText("MagicBlock · Private").first().waitFor({ timeout: 60_000 });
+  console.log("✓ private session started");
+  await page.waitForTimeout(4000);
+  await shots(page, "2-session");
+  await page.locator(`[data-symbol="SOL"]:visible`).first().click();
+  await page.getByLabel("Margin", { exact: false }).first().fill("20");
+  await page.getByRole("button", { name: /^Open long/ }).first().click({ timeout: 120_000 });
+  await toastDone(page, "Open long");
+  await page.waitForTimeout(5000);
+  await shots(page, "3-open");
+  const row = page.locator("tr", { hasText: /Long .* SOL/ }).first();
+  await row.getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
+  await toastDone(page, "Close position");
+  await page.waitForTimeout(4000);
+  await page.getByRole("button", { name: "Exit & settle to Solana" }).click({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Start private session" }).waitFor({ timeout: 240_000 });
+  console.log("✓ exited private session to Solana");
+  await shots(page, "4-exited");
+  await assertOwner("private exit");
+  await ctx.close();
+}
+
+if (STEPS.has("standard")) {
+  const { ctx, page } = await context();
+  await ready(page, `/trade?burner=v2&market=${SYMBOL}&mode=standard`);
+  await page.getByRole("heading", { level: 1 }).first().waitFor({ timeout: 10_000 });
+  if ((await mode(page, "standard").getAttribute("aria-checked")) !== "true") problems.push("Standard not selected");
+  await page.getByLabel("Margin", { exact: false }).first().fill("20");
+  await page.getByRole("button", { name: /^Open long/ }).first().click({ timeout: 120_000 });
+  const t = await toastDone(page, "Open long");
+  if (!/fresh Pyth price posted/.test(t)) problems.push(`${SYMBOL} open did not post a Pyth update: ${t}`);
+  await page.waitForTimeout(4000);
+  await page.screenshot({ path: `${DIR}/regression-standard-${SYMBOL}-open-1440.png` });
+  const row = page.locator("tr", { hasText: new RegExp(`Long .* ${SYMBOL}`) }).first();
+  await row.getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
+  const c = await toastDone(page, "Close position");
+  if (!/fresh Pyth price posted/.test(c)) console.log(`note: close toast: ${c.split("\n")[0]}`);
+  await ctx.close();
+}
+
+console.log(`tx links:\n${links.join("\n") || "(none)"}`);
+console.log(`problems: ${problems.join("; ") || "none"}`);
+await browser.close();
+if (problems.length) process.exitCode = 1;
