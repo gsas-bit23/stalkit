@@ -1,0 +1,82 @@
+.root {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-height: 44px;
+  font: inherit;
+  max-width: 100%;
+}
+
+.root:focus-visible {
+  outline: 2px solid var(--decrypt-accent, var(--h-cyan, #5be9ff));
+  outline-offset: 6px;
+  border-radius: 8px;
+}
+
+.caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--decrypt-mono, var(--font-dm-mono), var(--h-mono), ui-monospace, SFMono-Regular, monospace);
+  font-size: 0.74rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--decrypt-border, rgba(91, 233, 255, 0.34));
+  background: var(--decrypt-pill-bg, rgba(91, 233, 255, 0.08));
+  color: var(--decrypt-accent, var(--h-cyan, #5be9ff));
+  transition: color 0.25s ease, border-color 0.25s ease, background-color 0.25s ease;
+}
+
+.captionUnlocked {
+  border-color: var(--decrypt-unlocked-border, rgba(20, 241, 149, 0.42));
+  background: var(--decrypt-unlocked-bg, rgba(20, 241, 149, 0.1));
+  color: var(--decrypt-unlocked-color, var(--h-green, #14f195));
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.text {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.textLocked {
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caption {
+    transition: none;
+  }
+}

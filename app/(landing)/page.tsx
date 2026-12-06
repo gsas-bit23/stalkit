@@ -3,10 +3,12 @@ import { APP_NAME, REPO_URL } from "@/lib/config";
 import { BurnerRedirect } from "@/components/landing/BurnerRedirect";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { HeroVisual } from "@/components/landing/HeroVisual";
+import { ChapterStack } from "@/components/landing/ChapterStack";
 import { StatsStrip } from "@/components/landing/StatsStrip";
 import { TradePreview } from "@/components/landing/TradePreview";
 import { ViewedToast } from "@/components/landing/ViewedToast";
 import { LandingEffects } from "@/components/landing/LandingEffects";
+import { DecryptText } from "@/components/landing/DecryptText";
 
 const MARKETS = [
   { sym: "SOL", pair: "SOL-PERP", lev: "10x" },
@@ -172,6 +174,11 @@ export default function LandingPage() {
             </div>
           </div>
         </section>
+
+        {/* ================================================================
+            PINNED COLOUR-SECTION STACK (01 / 02 / 03)
+            ================================================================ */}
+        <ChapterStack />
 
         {/* ================================================================
             LIVE-STATS STRIP + 11-MARKET MARQUEE
@@ -1039,6 +1046,43 @@ export default function LandingPage() {
                   height={256}
                   loading="lazy"
                 />
+              </div>
+            </div>
+          </div>
+        </section>
+        {/* ================================================================
+            PRIVACY DECRYPT BAND (near footer → /private)
+            ================================================================ */}
+        <section id="privacy-decrypt" className="section section--tight">
+          <div className="container">
+            <div className="privacy-decrypt-band">
+              <div className="privacy-decrypt-copy">
+                <DecryptText
+                  text="Your position. Your call who sees it."
+                  textClassName="privacy-decrypt-headline"
+                />
+                <p className="privacy-decrypt-note">
+                  Keep positions hidden on-chain and shield private send amounts with Helius
+                  Privacy Rings. Private balances hide amounts—not wallet addresses.
+                </p>
+              </div>
+              <div className="privacy-decrypt-actions">
+                <Link href="/private" className="btn btn--primary">
+                  Open Private Mode
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M7 17L17 7M9 7h8v8" />
+                  </svg>
+                </Link>
               </div>
             </div>
           </div>

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Syne, Space_Mono } from "next/font/google";
+import { Syne, Space_Mono, DM_Mono } from "next/font/google";
 import { APP_NAME } from "@/lib/config";
 import "./landing.css";
 
@@ -18,6 +18,13 @@ const spaceMono = Space_Mono({
   display: "swap",
 });
 
+const dmMono = DM_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  variable: "--font-dm-mono",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
   title: `${APP_NAME} — Trade perps. Choose who's watching.`,
   description:
@@ -26,7 +33,7 @@ export const metadata: Metadata = {
 
 export default function LandingLayout({ children }: { children: ReactNode }) {
   return (
-    <div className={`holo ${syne.variable} ${spaceMono.variable}`}>
+    <div className={`holo ${syne.variable} ${spaceMono.variable} ${dmMono.variable}`}>
       {children}
     </div>
   );
