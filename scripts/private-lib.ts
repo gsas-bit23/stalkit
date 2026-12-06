@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 import nacl from "tweetnacl";
 import bs58 from "bs58";
 import { confirmErFast } from "../lib/er";
-import { encodePrice, freshPrice, priceInstruction, type SignedPrice } from "../lib/oracle";
+import { encodePrice, priceInstruction, type SignedPrice } from "../lib/oracle";
+import { waitFreshFeed, type Venue } from "../lib/price-feeds";
 import { getTeeToken, redactTokens, TEE_RPC_URL, teeConnection, teeExplorerTx } from "../lib/private-er";
 import { usd, type Market, type MarketInfo } from "../lib/perp";
 import { program } from "./lib";
@@ -52,7 +53,8 @@ export async function teeSend(conn: Connection, step: string, ixs: (Promise<Tran
   return sig;
 }
 
-export const livePrice = async (m: Market) => priceInstruction(await freshPrice(m.symbol, { base: APP, headroom: 20 }));
+/** Waits for a fresh on-chain trustless price on `conn` for `venue` ("er" = Lazer if configured, else Pyth; "l1" = Pyth). */
+export const trustlessPrice = (conn: Connection, m: Market, venue: Venue) => waitFreshFeed(conn, m, venue);
 
 /** Raw JSON-RPC, so we record exactly what each observer gets back. */
 export async function rpc(url: string, method: string, params: unknown[]) {

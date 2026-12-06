@@ -14,10 +14,10 @@ import nacl from "tweetnacl";
 import { DELEGATION_PROGRAM_ID, ER_RPC_URL, waitForOwner } from "../lib/er";
 import * as perp from "../lib/perp";
 import { erOpenPrivate, privacyInstructions, privateSlots, SLOT_SECRET_MESSAGE, slotSecretFromSignature } from "../lib/privacy/program";
-import { TEE_RPC_URL, verifyTee } from "../lib/private-er";
+import { TEE_RPC_URL, TEE_VALIDATOR, verifyTee } from "../lib/private-er";
 import { connection, deployer, fund, ix, loadKey, program, send } from "./lib";
 import { liquidateUnhealthy, livePrices, type PriceSource } from "./keeper";
-import { explorerL1, livePrice, logger, readPosition, readTx, rpc, sent, signTestPrice, teeExplorerTx, teeFor, teeSend, testMarketInfo, TEST_FEED, waitVisible } from "./private-lib";
+import { explorerL1, logger, readPosition, readTx, rpc, sent, signTestPrice, teeExplorerTx, teeFor, teeSend, testMarketInfo, TEST_FEED, trustlessPrice, waitVisible } from "./private-lib";
 
 const NOTES = "/workspace/solperp-notes";
 const log = logger(`${NOTES}/privacy-full/e2e-private.log`);
@@ -43,11 +43,17 @@ async function testMarket(): Promise<perp.Market> {
   const { marketCount } = await program.account.protocol.fetch(perp.PROTOCOL);
   for (let i = perp.MARKETS.length; i < marketCount; i++) {
     const m = await program.account.market.fetchNullable(perp.marketPda(i));
-    if (m && Buffer.from(m.params.feedId).toString("hex") === TEST_FEED) return { ...testMarketInfo(i), address: perp.marketPda(i).toBase58() };
+    if (m && m.oracleCfg.kind === 1 && Buffer.from(m.params.feedId).toString("hex") === TEST_FEED) {
+      const out = { ...testMarketInfo(i), address: perp.marketPda(i).toBase58() };
+      perp.registerMarket(out.address, out);
+      return out;
+    }
   }
   const info = testMarketInfo(marketCount);
-  await l1("list PRIVTEST devnet test market", [ix.addMarket(deployer.publicKey, info)], deployer);
-  return { ...info, address: perp.marketPda(info.index).toBase58() };
+  await l1("list PRIVTEST devnet test market (SignedDemo)", [ix.addMarket(deployer.publicKey, info)], deployer);
+  const out = { ...info, address: perp.marketPda(info.index).toBase58() };
+  perp.registerMarket(out.address, out);
+  return out;
 }
 
 async function main() {
@@ -59,12 +65,20 @@ async function main() {
   row("TEE attestation", integrity.ok ? "PASS" : "FAIL", integrity.detail);
 
   // ---- funding (devnet only, small)
-  const need: [Keypair, number][] = [[owner, 0.04], [agent, 0.03], [keeper, 0.005], [viewer, 0.002], [outsider, 0.002]];
+  const need: [Keypair, number][] = [[owner, 0.04], [agent, 0.03], [keeper, 0.01], [viewer, 0.002], [outsider, 0.002]];
   const fundIxs = [];
   for (const [k, sol] of need) if ((await connection.getBalance(k.publicKey)) < sol * 0.5 * LAMPORTS_PER_SOL) fundIxs.push(fund(k.publicKey, sol));
   if (fundIxs.length) await l1("fund test wallets", fundIxs, deployer);
   const testM = await testMarket();
   const markets = [SOL, testM];
+
+  // ---- keeper Trader on the TEE (er_liquidate credits the liquidation fee to liquidator_trader)
+  const kTrader = perp.traderPda(keeper.publicKey);
+  const kInfo = await connection.getAccountInfo(kTrader);
+  const kSetup: (Promise<TransactionInstruction> | TransactionInstruction)[] = [];
+  if (!kInfo) kSetup.push(ix.initTrader(keeper.publicKey, keeper.publicKey));
+  if (!kInfo?.owner.equals(DELEGATION_PROGRAM_ID)) kSetup.push(ix.delegateAccount(keeper.publicKey, 0, kTrader, TEE_VALIDATOR));
+  if (kSetup.length) await l1("keeper: init + delegate Trader to TEE", kSetup, keeper);
 
   // ---- L1 setup by the owner (public: these are normal Stalkit account txs)
   const t = await perp.fetchTrader(program, owner.publicKey);
@@ -110,8 +124,8 @@ async function main() {
     const p = typeof r.position === "object" ? r.position : null;
     if (p && p.size > 0) {
       const m = p.market === testM.address ? testM : SOL;
-      const price = m === testM ? signTestPrice(oracleSigner, testM.address, 100, now() - 2) : await livePrice(SOL);
-      await teeSend(O.conn, `cleanup: close leftover position in slot ${i}`, [ix.erClose(owner.publicKey, owner.publicKey, ref(i, m))], [owner], [price], log);
+      const prices = m === testM ? [signTestPrice(oracleSigner, testM.address, 100, now() - 2)] : [];
+      await teeSend(O.conn, `cleanup: close leftover position in slot ${i}`, [ix.erClose(owner.publicKey, owner.publicKey, ref(i, m))], [owner], prices, log);
     }
   }
 
@@ -119,10 +133,10 @@ async function main() {
   const targets = [perp.traderPda(owner.publicKey), perp.erLedgerPda(owner.publicKey), ...slots.map((s) => s.address)];
   await teeSend(O.conn, "owner: claim 2 slots + er_set_privacy(trader, ledger, slots; viewers=[])", [px.claimSlot(owner.publicKey, owner.publicKey, slots[0]), px.claimSlot(owner.publicKey, owner.publicKey, slots[1]), px.setPrivacy(owner.publicKey, owner.publicKey, targets, [], true)], [owner], [], log);
 
-  // ---- open with a live signed price
-  const solPx = (await livePrices(SOL)).price;
+  // ---- open with on-chain trustless ER price (MagicBlock Lazer)
+  const solPx = (await trustlessPrice(O.conn, SOL, "er")).price;
   const size = Number(((20 * 3) / solPx).toFixed(4));
-  const openSig = await teeSend(O.conn, `owner: open SOL LONG ${size} (margin 20, ~3x)`, [erOpenPrivate(program, owner.publicKey, owner.publicKey, SOL, slots[0].address, { long: true, size: perp.qty(size), margin: perp.usd(20) })], [owner], [await livePrice(SOL)], log);
+  const openSig = await teeSend(O.conn, `owner: open SOL LONG ${size} (margin 20, ~3x)`, [erOpenPrivate(program, owner.publicKey, owner.publicKey, SOL, slots[0].address, { long: true, size: perp.qty(size), margin: perp.usd(20) })], [owner], [], log);
   await sleep(2000);
 
   // ---- observers
@@ -156,11 +170,11 @@ async function main() {
   row("Viewer after revoke", vRevoke.visible ? "STILL SEES" : "hidden (null)", teeExplorerTx(revoke));
 
   // ---- margin: owner adds, session key removes (1-click path)
-  await teeSend(O.conn, "owner: add_margin 5", [ix.addMargin(owner.publicKey, ref(0), perp.usd(5))], [owner], [], log);
-  await teeSend(A.conn, "session key: agent_remove_margin 5", [ix.agentRemoveMargin(agent.publicKey, owner.publicKey, ref(0), perp.usd(5))], [agent], [await livePrice(SOL)], log);
+  await teeSend(O.conn, "owner: add_margin 5", [ix.addMargin(owner.publicKey, ref(0), perp.usd(5), "er")], [owner], [], log);
+  await teeSend(A.conn, "session key: agent_remove_margin 5", [ix.agentRemoveMargin(agent.publicKey, owner.publicKey, ref(0), perp.usd(5), "er")], [agent], [], log);
   // ---- 1-click: session key opens and closes in slot 1
-  await teeSend(A.conn, "session key: open SOL SHORT in slot 1", [erOpenPrivate(program, agent.publicKey, owner.publicKey, SOL, slots[1].address, { long: false, size: perp.qty(size), margin: perp.usd(15) }, true)], [agent], [await livePrice(SOL)], log);
-  await teeSend(A.conn, "session key: close slot 1", [ix.erClose(agent.publicKey, owner.publicKey, ref(1), true)], [agent], [await livePrice(SOL)], log);
+  await teeSend(A.conn, "session key: open SOL SHORT in slot 1", [erOpenPrivate(program, agent.publicKey, owner.publicKey, SOL, slots[1].address, { long: false, size: perp.qty(size), margin: perp.usd(15) }, true)], [agent], [], log);
+  await teeSend(A.conn, "session key: close slot 1", [ix.erClose(agent.publicKey, owner.publicKey, ref(1), true)], [agent], [], log);
 
   // ---- settle-leak guard, enforced on chain inside the TEE
   for (const [label, undelegate] of [["exit with an open private position", true], ["snapshot to Solana in a private session", false]] as const) {
@@ -169,14 +183,15 @@ async function main() {
     row(`Guard: ${label}`, /PrivatePositionOpen|PrivateSession/.test(r) ? "refused" : r, r.match(/Error Code: (\w+)/)?.[1] ?? "");
   }
 
-  const closeSig = await teeSend(O.conn, "owner: close SOL LONG", [ix.erClose(owner.publicKey, owner.publicKey, ref(0))], [owner], [await livePrice(SOL)], log);
+  const closeSig = await teeSend(O.conn, "owner: close SOL LONG", [ix.erClose(owner.publicKey, owner.publicKey, ref(0))], [owner], [], log);
   row("Close position (TEE)", "ok", teeExplorerTx(closeSig));
 
-  // ---- keeper liquidation of a deliberately under-margined position (devnet test market, scripted price)
+  // ---- keeper liquidation of a deliberately under-margined position (SignedDemo PRIVTEST market)
   const t0 = now() - 2;
   const liqOpen = await teeSend(O.conn, "owner: open PRIVTEST LONG 10 @ 100, margin 110 (9.1x)", [erOpenPrivate(program, owner.publicKey, owner.publicKey, testM, slots[1].address, { long: true, size: perp.qty(10), margin: perp.usd(110) })], [owner], [signTestPrice(oracleSigner, testM.address, 100, t0)], log);
-  const crashed: PriceSource = async (m) => (m.address === testM.address ? { price: 90, ix: signTestPrice(oracleSigner, testM.address, 90, now() - 2) } : livePrices(m));
+  const crashed: PriceSource = async (m, c) => (m.address === testM.address ? { price: 90, ix: signTestPrice(oracleSigner, testM.address, 90, now() - 2) } : livePrices(m, c));
   log("\n## Keeper (member of every private account) scans the TEE with its own token; PRIVTEST oracle price now 90");
+  if (!(await waitVisible(K.url, kTrader))) throw new Error("keeper Trader not visible on TEE");
   const liqSigs = await liquidateUnhealthy(keeper, markets, crashed, log);
   const after = await readPosition(O.url, slots[1].address);
   log(`- slot 1 after keeper: ${after.summary}`);

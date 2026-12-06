@@ -12,7 +12,7 @@ import * as perp from "../lib/perp";
 import { erOpenPrivate, privacyInstructions, privateSlots, SLOT_SECRET_MESSAGE, slotSecretFromSignature } from "../lib/privacy/program";
 import { TEE_RPC_URL } from "../lib/private-er";
 import { connection, deployer, fund, ix, loadKey, program, send } from "./lib";
-import { explorerL1, livePrice, logger, readPosition, teeExplorerTx, teeFor, teeSend, waitVisible } from "./private-lib";
+import { explorerL1, logger, readPosition, teeExplorerTx, teeFor, teeSend, trustlessPrice, waitVisible } from "./private-lib";
 
 const NOTES = "/workspace/solperp-notes";
 const log = logger(`${NOTES}/privacy-full/e2e-rescue-private.log`);
@@ -51,7 +51,8 @@ async function main() {
   const targets = [perp.traderPda(victim.publicKey), perp.erLedgerPda(victim.publicKey), slot.address];
   for (const a of targets) if (!(await waitVisible(V.url, a))) fail(`${a.toBase58()} not on TEE`);
   await teeSend(V.conn, "victim: claim slot + er_set_privacy", [px.claimSlot(victim.publicKey, victim.publicKey, slot), px.setPrivacy(victim.publicKey, victim.publicKey, targets, [], true)], [victim], [], log);
-  const open = await teeSend(V.conn, "victim: open SOL LONG (mid-session, private)", [erOpenPrivate(program, victim.publicKey, victim.publicKey, SOL, slot.address, { long: true, size: perp.qty(0.3), margin: perp.usd(10) })], [victim], [await livePrice(SOL)], log);
+  await trustlessPrice(V.conn, SOL, "er");
+  const open = await teeSend(V.conn, "victim: open SOL LONG (mid-session, private)", [erOpenPrivate(program, victim.publicKey, victim.publicKey, SOL, slot.address, { long: true, size: perp.qty(0.3), margin: perp.usd(10) })], [victim], [], log);
   await new Promise((r) => setTimeout(r, 1500));
   const seenB = await readPosition(B.url, slot.address), seenX = await readPosition(X.url, slot.address);
   log(`- backup (member) sees: ${seenB.summary}`);
@@ -69,13 +70,14 @@ async function main() {
   log(`- Solana after rescue: victim collateral ${vAfter?.collateral}, position owner ${pos.owner.toBase58()}, size ${Number(pos.size) / 1e9}, pending rescue ${led?.pendingRescueCollateral} -> ${led?.pendingRescueTo}`);
   if (vAfter?.collateral !== 0 || !pos.owner.equals(backup.publicKey)) fail("rescue did not move position/collateral");
 
-  const blocked = await send("victim tries to close the rescued position (MUST FAIL)", [livePrice(SOL), ix.close(victim.publicKey, ref)], victim).then(() => false, () => true);
+  await trustlessPrice(connection, SOL, "l1");
+  const blocked = await send("victim tries to close the rescued position (MUST FAIL)", [ix.close(victim.publicKey, ref)], victim).then(() => false, () => true);
   log(`- victim/attacker blocked on Solana: ${blocked}`);
   if (!blocked) fail("SECURITY FAILURE: victim closed rescued position");
 
   const before = (await perp.fetchTrader(program, backup.publicKey))?.collateral ?? 0;
   const claim = await send("backup: claim_er_rescue", [ix.claimErRescue(victim.publicKey, backup.publicKey)], backup);
-  const close = await send("backup: close rescued position on Solana", [livePrice(SOL), ix.close(backup.publicKey, ref)], backup);
+  const close = await send("backup: close rescued position on Solana", [ix.close(backup.publicKey, ref)], backup);
   const fin = await perp.fetchErLedger(program, victim.publicKey);
   if (fin?.deltas.length) await send("settle_er_market", fin.deltas.map((d) => ix.settleErMarket(victim.publicKey, d.market)), backup);
   const after = (await perp.fetchTrader(program, backup.publicKey))?.collateral ?? 0;

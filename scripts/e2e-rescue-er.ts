@@ -10,11 +10,10 @@ import { writeFileSync } from "node:fs";
 import { BN } from "@coral-xyz/anchor";
 import { Connection, Keypair, LAMPORTS_PER_SOL, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import { confirmErFast, DELEGATION_PROGRAM_ID, ER_RPC_URL, ER_SLOT_IDS, ER_VALIDATOR, ER_WS_URL, erExplorerTx, waitForOwner } from "../lib/er";
-import { freshPrice, priceInstruction } from "../lib/oracle";
 import * as perp from "../lib/perp";
+import { waitFreshFeed } from "../lib/price-feeds";
 import { connection, deployer, fund, loadKey, program, send } from "./lib";
 
-const APP = process.env.APP_URL || "https://stalkit.vercel.app";
 const erConn = new Connection(ER_RPC_URL, { commitment: "confirmed", wsEndpoint: ER_WS_URL });
 const ix = perp.instructions(program);
 
@@ -24,16 +23,11 @@ const backup = loadKey("../solperp-notes/secrets/e2e-backup.json");
 const lines: string[] = [];
 const log = (s: string) => { console.log(s); lines.push(s); };
 
-async function sendErTx(label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], signers: Keypair[], pricedSymbols: string[] = []) {
+async function sendErTx(label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], signers: Keypair[]) {
   const all = await Promise.all(ixs);
-  const priceIxs = [];
-  for (const sym of pricedSymbols) {
-    const signed = await freshPrice(sym, { base: APP });
-    priceIxs.push(priceInstruction(signed));
-  }
   const latest = await erConn.getLatestBlockhash("confirmed");
   const tx = new Transaction({ feePayer: signers[0].publicKey, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight })
-    .add(...priceIxs, ...all);
+    .add(...all);
   tx.sign(...signers);
   const t0 = performance.now();
   const sig = await erConn.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 2 });
@@ -96,16 +90,14 @@ async function main() {
     }
   }
 
-  // 3. Victim opens a BTC position mid-session in ER
-  const btc = perp.MARKETS.find((m) => m.symbol === "BTC")!;
-  const posRef = { address: slotPda.toBase58(), market: btc.address };
-  const btcPrice = await freshPrice("BTC", { base: APP });
-  const pNum = Number(btcPrice.price) * 10 ** btcPrice.expo;
+  // 3. Victim opens a SOL position mid-session in ER (trustless MagicBlock Lazer feed)
+  const sol = perp.MARKETS.find((m) => m.symbol === "SOL")!;
+  const posRef = { address: slotPda.toBase58(), market: sol.address };
+  const pNum = (await waitFreshFeed(erConn, sol, "er")).price;
   await sendErTx(
     "victim er_open_position (mid-session)",
-    [ix.erOpen(victim.publicKey, victim.publicKey, btc, { id: slot, long: true, size: perp.qty((10 * 2) / pNum), margin: perp.usd(10) }, false)],
+    [ix.erOpen(victim.publicKey, victim.publicKey, sol, { id: slot, long: true, size: perp.qty((10 * 2) / pNum), margin: perp.usd(10) }, false)],
     [victim],
-    ["BTC"],
   );
 
   // 4. MID-SESSION BACKUP RESCUE IN ER (backup_trader is NOT delegated!)
@@ -130,9 +122,9 @@ async function main() {
   if (!posAfter.owner.equals(backup.publicKey)) throw new Error("Position owner is not backup!");
 
   // 6. Verify attacker/victim CANNOT close or control the rescued position on L1
+  await waitFreshFeed(connection, sol, "l1");
   try {
-    const p = await freshPrice("BTC", { base: APP });
-    await send("victim attempts to close rescued position (MUST FAIL)", [priceInstruction(p), ix.close(victim.publicKey, posRef)], victim);
+    await send("victim attempts to close rescued position (MUST FAIL)", [ix.close(victim.publicKey, posRef)], victim);
     throw new Error("SECURITY FAILURE: victim was able to close rescued position!");
   } catch (e) {
     if (String(e).includes("SECURITY FAILURE")) throw e;
@@ -151,9 +143,8 @@ async function main() {
   log(`✓ [L1] Backup collateral: ${backupBefore} -> ${backupAfter} mUSDC (+${(backupAfter - backupBefore).toFixed(2)})`);
   if (backupAfter <= backupBefore) throw new Error("Backup collateral did not increase after claim_er_rescue!");
 
-  // Close rescued position as backup on L1 and settle ER market delta
-  const closePrice = await freshPrice("BTC", { base: APP });
-  const closeSig = await send("L1 backup closes rescued position", [priceInstruction(closePrice), ix.close(backup.publicKey, posRef)], backup);
+  // Close rescued position as backup on L1 (trustless Pyth receiver feed) and settle ER market delta
+  const closeSig = await send("L1 backup closes rescued position", [ix.close(backup.publicKey, posRef)], backup);
   log(`✓ [L1] backup close rescued position: https://explorer.solana.com/tx/${closeSig}?cluster=devnet`);
 
   const finalLedger = await perp.fetchErLedger(program, victim.publicKey);
