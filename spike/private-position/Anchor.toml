@@ -1,0 +1,13 @@
+[toolchain]
+anchor_version = "0.32.1"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+private_position = "8i5648DKqVmMpJ4QXGhQ9FeJwScjfyz26mv12giMk7fa"
+
+[provider]
+cluster = "devnet"
+wallet = "/workspace/solperp-notes/secrets/devnet-deployer.json"

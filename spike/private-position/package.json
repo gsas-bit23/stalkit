@@ -1,0 +1,17 @@
+{
+  "name": "private-position-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prove": "tsx scripts/prove.ts"
+  },
+  "dependencies": {
+    "@coral-xyz/anchor": "^0.32.1",
+    "@magicblock-labs/ephemeral-rollups-sdk": "^0.20.0",
+    "@solana/web3.js": "^1.99.0",
+    "bs58": "^6.0.0",
+    "tsx": "^4.23.15",
+    "tweetnacl": "^1.0.3",
+    "typescript": "^5.9.3"
+  }
+}
