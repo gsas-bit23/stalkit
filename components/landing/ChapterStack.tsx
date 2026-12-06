@@ -110,6 +110,8 @@ export function ChapterStack() {
   const [mounted, setMounted] = useState(false);
 
   const sentinelRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const panelRefs = useRef<(HTMLElement | null)[]>([]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const videoWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -199,7 +201,46 @@ export function ChapterStack() {
     };
   }, [mounted, reducedMotion, isSmallScreen]);
 
+  // Sync active chapter when swiping horizontal carousel on < 640px
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const mqMobile = window.matchMedia("(max-width: 639.98px)");
+
+    const onScroll = () => {
+      if (!mqMobile.matches) return;
+      const trackRect = track.getBoundingClientRect();
+      let closestIdx = 0;
+      let closestDist = Infinity;
+      panelRefs.current.forEach((panel, idx) => {
+        if (!panel) return;
+        const dist = Math.abs(panel.getBoundingClientRect().left - trackRect.left);
+        if (dist < closestDist) {
+          closestDist = dist;
+          closestIdx = idx;
+        }
+      });
+      setActiveIndex(closestIdx);
+    };
+
+    track.addEventListener("scroll", onScroll, { passive: true });
+    return () => track.removeEventListener("scroll", onScroll);
+  }, []);
+
   const scrollToChapter = (index: number) => {
+    if (typeof window !== "undefined" && window.matchMedia("(max-width: 639.98px)").matches) {
+      const panel = panelRefs.current[index];
+      const track = trackRef.current;
+      if (panel && track) {
+        const targetLeft = panel.offsetLeft - track.offsetLeft;
+        track.scrollTo({
+          left: Math.max(0, targetLeft),
+          behavior: reducedMotion ? "auto" : "smooth",
+        });
+        setActiveIndex(index);
+      }
+      return;
+    }
     const sentinel = sentinelRefs.current[index];
     if (!sentinel) return;
     const navOffset = 87; // 75px nav + 12px top breathing room
@@ -255,11 +296,14 @@ export function ChapterStack() {
       </div>
 
       {/* Pinned colour chapters */}
-      <div className="container chapter-stack-track">
+      <div ref={trackRef} className="container chapter-stack-track">
         {CHAPTERS.map((ch, idx) => (
           <article
             key={ch.id}
             id={ch.id}
+            ref={(el) => {
+              panelRefs.current[idx] = el;
+            }}
             data-theme={ch.theme}
             className={`chapter-panel chapter-panel--${ch.theme}${
               activeIndex === idx ? " is-active" : ""

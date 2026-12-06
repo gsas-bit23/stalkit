@@ -2682,6 +2682,14 @@
   display: none;
 }
 
+.holo .features-carousel {
+  display: contents;
+}
+
+.holo .mobile-carousel-hint {
+  display: none;
+}
+
 @media (max-width: 639.98px) {
   .holo .mobile-disclosure {
     display: flex;
@@ -2731,19 +2739,72 @@
     flex-shrink: 0;
   }
 
-  /* Compact chapter rail: horizontal pill indicator above cards, zero card overlap */
+  /* Visible horizontal scroll-snap affordance on mobile */
+  .holo .mobile-carousel-hint {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    margin: 0 0 8px;
+    font-family: var(--h-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--h-cyan);
+  }
+
+  /* Compact hero on < 640px: hide decorative 3D coin, tighten vertical rhythm */
+  .holo .hero {
+    padding-top: 18px;
+    padding-bottom: 32px;
+  }
+  .holo .hero-coin-stage {
+    display: none;
+  }
+  .holo .hero-meta {
+    margin-bottom: 14px;
+    gap: 8px;
+  }
+  .holo .hero-subhead {
+    margin-top: 14px;
+    margin-bottom: 20px;
+    font-size: 0.94rem;
+    line-height: 1.5;
+  }
+  .holo .hero-ctas {
+    gap: 10px;
+  }
+  .holo .hero-badges {
+    margin-top: 18px;
+    gap: 8px 14px;
+  }
+
+  /* Compact chapter stack: horizontal scroll-snap carousel with 01/02/03 selector */
   .holo .chapter-stack {
-    padding-block: 14px 24px;
+    padding-block: 14px 22px;
+  }
+  .holo .chapter-sentinels {
+    display: none;
   }
   .holo .chapter-rail-overlay {
-    position: sticky;
-    top: calc(var(--h-nav-h) + 6px);
+    position: relative;
+    top: auto;
     inset: auto;
-    z-index: 25;
+    z-index: 5;
     display: flex;
-    justify-content: center;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: 16px;
     margin-bottom: 10px;
-    pointer-events: none;
+    pointer-events: auto;
+  }
+  .holo .chapter-rail-overlay::after {
+    content: "Swipe 01–03 →";
+    font-family: var(--h-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--h-cyan);
   }
   .holo .chapter-rail {
     position: static;
@@ -2763,16 +2824,121 @@
   .holo .chapter-rail-line {
     display: none;
   }
+  .holo .chapter-stack-track {
+    flex-direction: row;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    gap: 12px;
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(91, 233, 255, 0.45) transparent;
+  }
   .holo .chapter-panel {
-    top: calc(var(--h-nav-h) + 58px);
+    position: static;
+    top: auto;
     min-height: auto;
+    flex: 0 0 88%;
+    scroll-snap-align: start;
+    box-shadow: 0 10px 24px rgba(6, 6, 12, 0.35);
   }
   .holo .chapter-panel-inner {
-    padding: 18px;
+    padding: 16px;
     gap: 12px;
+    align-content: start;
+  }
+  .holo .chapter-copy {
+    gap: 10px;
+  }
+  .holo .chapter-title {
+    font-size: clamp(1.24rem, 5.2vw, 1.6rem);
+  }
+  .holo .chapter-body {
+    font-size: 0.85rem;
+    line-height: 1.45;
   }
   .holo .chapter-media-frame {
-    max-height: 150px;
+    max-height: 120px;
+  }
+
+  /* Horizontal scroll-snap carousels for Steps, core Features, and Trust columns */
+  .holo .steps-grid {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    gap: 12px;
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(91, 233, 255, 0.45) transparent;
+  }
+  .holo .steps-grid .step-card {
+    flex: 0 0 84%;
+    scroll-snap-align: start;
+  }
+
+  .holo .features-carousel {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    gap: 12px;
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(91, 233, 255, 0.45) transparent;
+  }
+  .holo .features-carousel > .feat-row {
+    display: contents;
+  }
+  .holo .features-carousel .feat-card {
+    flex: 0 0 86%;
+    scroll-snap-align: start;
+    padding: 16px;
+    gap: 12px;
+  }
+  .holo .features-carousel .mock-box {
+    padding: 12px;
+  }
+
+  .holo .trust-grid {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    gap: 12px;
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(91, 233, 255, 0.45) transparent;
+  }
+  .holo .trust-col {
+    flex: 0 0 88%;
+    scroll-snap-align: start;
+    padding: 16px;
+  }
+  .holo .trust-list {
+    gap: 10px;
+  }
+  .holo .trust-list li span {
+    font-size: 0.84rem;
+    line-height: 1.45;
+  }
+
+  /* Hide decorative coin in CTA band on mobile */
+  .holo .cta-logo-wrap {
+    display: none;
+  }
+
+  /* Compact 2-column links in mobile footer (Product + Resources side-by-side) */
+  .holo .footer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 16px;
+  }
+  .holo .footer-grid > div:first-child,
+  .holo .footer-grid > div:last-child {
+    grid-column: 1 / -1;
   }
 
   /* Tighter mobile spacing & compact 2-col markets grid */
@@ -2862,8 +3028,7 @@
   }
   .holo .privacy-tiers,
   .holo .perm-grid,
-  .holo .rings-flow,
-  .holo .footer-grid {
+  .holo .rings-flow {
     grid-template-columns: 1fr;
   }
   .holo .market-tab {
@@ -2920,5 +3085,11 @@
   }
   .holo .reel-strip {
     transition: none !important;
+  }
+  .holo .chapter-stack-track,
+  .holo .steps-grid,
+  .holo .features-carousel,
+  .holo .trust-grid {
+    scroll-behavior: auto !important;
   }
 }

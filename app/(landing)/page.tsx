@@ -222,6 +222,9 @@ export default function LandingPage() {
               </p>
             </div>
 
+            <p className="mobile-carousel-hint" aria-hidden="true">
+              Swipe · 4 steps →
+            </p>
             <div className="steps-grid">
               {STEPS.map((step) => (
                 <article key={step.num} className="step-card tilt-card holo-reveal">
@@ -260,6 +263,10 @@ export default function LandingPage() {
             </div>
 
             <div className="features-stack">
+              <p className="mobile-carousel-hint" aria-hidden="true">
+                Swipe · 4 core capabilities →
+              </p>
+              <div className="features-carousel">
               {/* Row 1 (7 / 5): Feature 1 + Feature 2 */}
               <div className="feat-row feat-row--7-5">
                 <article className="feat-card tilt-card holo-reveal">
@@ -445,6 +452,7 @@ export default function LandingPage() {
                     </div>
                   </div>
                 </article>
+              </div>
               </div>
 
               {/* Secondary capabilities (Features 05–08): always open on >= 640px, expandable on mobile */}
@@ -723,7 +731,12 @@ export default function LandingPage() {
               <span className="caption-sample">Sample data · Interactive preview</span>
             </div>
 
-            <TradePreview />
+            <MobileDisclosure
+              label="Try interactive terminal preview"
+              closeLabel="Hide terminal preview"
+            >
+              <TradePreview />
+            </MobileDisclosure>
           </div>
         </section>
 
@@ -744,6 +757,10 @@ export default function LandingPage() {
               <span className="caption-sample">Sample data · App-enforced visibility</span>
             </div>
 
+            <MobileDisclosure
+              label="Preview trader profile & sign-to-view alert"
+              closeLabel="Hide profile preview"
+            >
             <div className="profile-stage holo-reveal">
               <ViewedToast />
 
@@ -894,6 +911,7 @@ export default function LandingPage() {
                 </MobileDisclosure>
               </div>
             </div>
+            </MobileDisclosure>
           </div>
         </section>
 
@@ -955,6 +973,9 @@ export default function LandingPage() {
               </p>
             </div>
 
+            <p className="mobile-carousel-hint" aria-hidden="true">
+              Swipe · Hidden vs Public →
+            </p>
             <div className="trust-grid holo-reveal">
               <div className="trust-col trust-col--hidden">
                 <h3>
