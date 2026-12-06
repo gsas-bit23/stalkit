@@ -10,6 +10,7 @@ import { amount, Button, Card, ConnectButton, Countdown, Field, money, price$, R
 import { MarketsTable, useMarketRows } from "@/components/markets";
 import { ErFeedsProvider, useErFeeds, useErPriceOk } from "@/components/trade/er-feeds";
 import { useAppNavHeight } from "@/components/shell";
+import { DocLink, Hint } from "@/components/hint";
 import { EXECUTION_LABEL } from "@/lib/private-er";
 import { liquidationPrice, LIVE_MARKETS, MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
 import { parseMarketParam, parseModeParam, rowStatusForMode, syncTradeUrl } from "@/lib/trade-modes";
@@ -100,7 +101,7 @@ function Trade() {
               )}
               {price && (
                 <span className="text-sm text-dim" suppressHydrationWarning>
-                  Mainnet Pyth, ±{price$(price.conf)}, updated {since(age(price, now))} ago
+                  Pyth ±{price$(price.conf)} · {since(age(price, now))} ago
                 </span>
               )}
             </div>
@@ -170,7 +171,7 @@ function MarketsPicker() {
             <div className="min-w-0">
               <h2 id="markets-heading" className="text-lg font-bold text-ink">Markets</h2>
               <p className="text-xs text-dim">
-                {LIVE_MARKETS.length} live perpetuals · devnet test money · mainnet Pyth prices
+                {LIVE_MARKETS.length} live · mainnet Pyth prices
                 {lastUpdatedAt && <span suppressHydrationWarning> · updated {new Date(lastUpdatedAt).toLocaleTimeString()}</span>}
               </p>
             </div>
@@ -180,7 +181,12 @@ function MarketsPicker() {
                 <span className={`size-1.5 rounded-full ${choice === "private" ? "bg-accent" : choice === "fast" ? "bg-up" : "bg-dim"}`} />
                 {EXECUTION_LABEL[choice]}
               </span>
-              {standardOnly > 0 && <span className="text-dim">{standardOnly} market{standardOnly === 1 ? "" : "s"} Standard only in this mode</span>}
+              {standardOnly > 0 && (
+                <span className="inline-flex items-center gap-1 text-dim">
+                  {standardOnly} Standard only
+                  <Hint label="Standard only" doc="standard-only">These markets have no live MagicBlock price right now, so they trade on Solana only.</Hint>
+                </span>
+              )}
             </div>
           </div>
         }
@@ -270,7 +276,7 @@ function Ticket() {
       <Field label="Margin" unit="mUSDC" inputMode="decimal" value={margin} onChange={(e) => setMargin(e.target.value)} />
       <label className="mt-4 block text-sm font-medium text-dim">
         <span className="flex items-center justify-between">
-          Leverage
+          <span className="inline-flex items-center gap-1">Leverage<Hint label="Leverage" doc="g-leverage">Position size ÷ margin. Gains and losses grow by the same factor.</Hint></span>
           <b className="rounded-full bg-raised px-2.5 py-0.5 font-mono text-sm font-semibold text-accent-deep">{lev}x</b>
         </span>
         <input
@@ -291,17 +297,17 @@ function Ticket() {
           </span>
         </Row>
         {!useEr && fastMode && !erDelegated && pendingMode !== "standard" && (
-          <p className="pb-1 text-right text-[11px] text-dim" data-testid="session-hint">Trades use Solana until you start a {pendingMode === "private" ? "private" : "Fast"} session.</p>
+          <p className="pb-1 text-right text-[11px] text-dim" data-testid="session-hint">Uses Solana until you start a {pendingMode === "private" ? "private" : "Fast"} session.</p>
         )}
-        <Row k="Mainnet Pyth price"><span suppressHydrationWarning>{price ? price$(p) : "—"}</span></Row>
-        <Row k="Price age">
+        <Row k="Pyth price"><span suppressHydrationWarning>{price ? price$(p) : "—"}</span></Row>
+        <Row k={<>Price age<Hint label="Price age" doc="freshness">Pyth prices must be under 60 seconds old to trade.</Hint></>}>
           <span suppressHydrationWarning className={price ? (old <= 15 ? "text-up" : old <= maxPriceAge - 10 ? "text-ink" : "text-down") : "text-dim"}>
             {price ? `${old}s` : "—"}
           </span>
         </Row>
         <Row k="Position size">{amount(size)} {market.symbol}</Row>
-        <Row k="Liquidation price">{size ? price$(liquidationPrice({ market: market.address, long, entry: p, size, margin: m })) : "—"}</Row>
-        <Row k="Fee">{money(fee)} mUSDC</Row>
+        <Row k={<>Liquidation price<Hint label="Liquidation price" doc="g-liquidation">If the price reaches this, anyone may close your position.</Hint></>}>{size ? price$(liquidationPrice({ market: market.address, long, entry: p, size, margin: m })) : "—"}</Row>
+        <Row k={<>Fee<Hint label="Fee" doc="fees">0.1% of position size, on open and on close.</Hint></>}>{money(fee)} mUSDC</Row>
       </div>
       {!me ? <ConnectButton className="w-full" /> : (
         <Button tone={long ? "up" : "down"} className="w-full py-3" disabled={m < 1 || cost > free || !p || stale || erBlockedForL1 || erNoPrice || (fastMode && erDelegated && erFreeAddresses.length === 0)} onClick={submit}>
@@ -313,10 +319,9 @@ function Ticket() {
             : `Open ${long ? "long" : "short"}${useEr ? (erVenue === "private" ? " (private)" : " (ER)") : ""}${useSession ? " · 1-click" : ""}`}
         </Button>
       )}
-      {erNoPrice && <p className="mt-2.5 text-xs text-dim">{market.symbol} has no live price inside MagicBlock rollups right now, so it cannot trade in {erName} mode. Settle your session and use Solana · Standard to trade it.</p>}
-      {overSessionCap && <p className="mt-2.5 text-xs text-dim">Over session limit ({money(agentSession!.maxMargin)} mUSDC): this order will ask your main wallet to sign.</p>}
-      {market.community && <p className="mt-3 text-xs text-dim">{market.symbol} uses a community-maintained Pyth price account. The prices are Pyth's own and are checked before every trade.</p>}
-      {price && old > maxPriceAge - 10 && <p className="mt-3 text-xs text-dim">Pyth refreshes this price about once a minute. Your order will wait for the next update.</p>}
+      {erNoPrice && <p className="mt-2.5 text-xs text-dim">No rollup price for {market.symbol} now. Exit your session to trade it. <DocLink to="standard-only" /></p>}
+      {overSessionCap && <p className="mt-2.5 text-xs text-dim">Over session limit ({money(agentSession!.maxMargin)} mUSDC): your wallet will sign.</p>}
+      {price && old > maxPriceAge - 10 && <p className="mt-3 text-xs text-dim">Waiting for the next Pyth price (about once a minute).</p>}
     </Card>
   );
 }
@@ -344,7 +349,7 @@ function Account() {
       <details className="mt-4 text-sm">
         <summary className="min-h-[44px] flex items-center font-medium text-dim hover:text-ink">Deposit or withdraw</summary>
         <div className="mt-2 space-y-3">
-          {erDelegated && <p className="text-xs text-dim">Deposits &amp; withdrawals run on Solana and will settle your Fast Mode session first.</p>}
+          {erDelegated && <p className="text-xs text-dim">Runs on Solana. Settles your session first.</p>}
           <Field label="Amount" unit="mUSDC" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
           <div className="grid grid-cols-2 gap-2">
             <Button disabled={!n || n > balance} onClick={() => onL1("Deposit", [...setup, ix.deposit(me, usd(n))])}>Deposit</Button>
@@ -352,7 +357,7 @@ function Account() {
               ? <Button disabled={!n || n > trader.collateral} onClick={() => onL1("Request withdrawal", [ix.requestWithdraw(me, usd(n))])}>Request withdrawal</Button>
               : <Button disabled={!n || n > (trader?.collateral ?? 0)} onClick={() => onL1("Withdraw", [ix.createTokenAccount(me), ix.withdraw(me, usd(n))])}>Withdraw</Button>}
           </div>
-          {trader?.backup && <p className="text-xs text-dim">You have a backup wallet, so withdrawals wait out a timelock. Your backup can cancel them.</p>}
+          {trader?.backup && <p className="text-xs text-dim">With a backup set, withdrawals wait out a timelock. <DocLink to="backup" /></p>}
         </div>
       </details>
       {pending > 0 && (

@@ -23,9 +23,9 @@ export default function People() {
       <PageHeader
         badge="Social"
         title="People"
-        subtitle="Find traders, check who follows you, and open profiles with sign-to-view."
+        subtitle="Find and follow traders."
       />
-      <Gate social why="Sign in to find and follow other traders.">
+      <Gate social why="Sign in to find traders.">
         <List />
       </Gate>
     </div>
@@ -61,7 +61,7 @@ function List() {
     <section className={styles.listWell} aria-label="Trader directory">
       <div className="border-b border-line p-4 sm:p-5">
         <Field
-          label="Search by name or wallet address"
+          label="Search"
           placeholder="Name or Solana address…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -124,7 +124,7 @@ function List() {
       {people && !people.length && (
         <div className="p-5">
           {key && key !== me ? (
-            <Empty hint="Private profiles are not listed in search, but you can still request sign-to-view directly.">
+            <Empty hint="Not listed? Private profiles are hidden from search.">
               <Link
                 className="inline-flex min-h-[44px] items-center font-semibold text-accent-deep underline underline-offset-2"
                 href={`/profile/${key}`}
@@ -133,8 +133,8 @@ function List() {
               </Link>
             </Empty>
           ) : (
-            <Empty hint="Try another name, or paste a full Solana wallet address to open their profile.">
-              No one found. Private profiles are not listed.
+            <Empty hint="Try another name, or paste a wallet address.">
+              No one found.
             </Empty>
           )}
         </div>

@@ -5,11 +5,11 @@ import Link from "next/link";
 import { APP_NAME } from "@/lib/config";
 
 const NAV_LINKS = [
-  { href: "#features", label: "Features" },
+  { href: "#chapters", label: "Features" },
   { href: "#how", label: "How it works" },
-  { href: "#trade", label: "Trade" },
-  { href: "#profiles", label: "Profiles" },
+  { href: "#markets", label: "Markets" },
   { href: "#faq", label: "FAQ" },
+  { href: "/docs", label: "Docs" },
 ];
 
 export function LandingNav() {

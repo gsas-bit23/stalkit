@@ -26,7 +26,7 @@ export default function Me() {
             <span>{inbox?.me?.display_name || (me ? short(me) : "Profile")}</span>
           </span>
         }
-        subtitle="Edit your display name, choose who can see your profile, and manage private viewers."
+        subtitle="Name, visibility and private viewers."
         aside={
           me ? (
             <div className="flex flex-wrap items-center gap-2.5">
@@ -41,7 +41,7 @@ export default function Me() {
           ) : undefined
         }
       />
-      <Gate social why="Sign in to edit your profile and choose who can see it.">
+      <Gate social why="Sign in to edit your profile.">
         <div className="space-y-6">
           <CompactPositionsSummary
             positions={positions}
@@ -65,7 +65,7 @@ export default function Me() {
                 }
               >
                 <p className="rounded-2xl border border-line/70 bg-bg/70 px-4 py-3 font-mono text-sm break-all text-dim">
-                  {trader?.backup ?? "No backup wallet yet. If this key is stolen, nothing can stop the thief."}
+                  {trader?.backup ?? "None yet. Without one, a stolen key cannot be stopped."}
                 </p>
               </Card>
             </div>

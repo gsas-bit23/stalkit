@@ -126,7 +126,7 @@ export default function Notifications() {
             <DigitBadge count={unreadCount} label={`${unreadCount} unread notifications`} />
           </span>
         }
-        subtitle="Profile views, follows, messages, and on-chain position alerts."
+        subtitle="Views, follows, messages and position alerts."
         aside={
           unreadCount > 0 ? (
             <Button
@@ -141,7 +141,7 @@ export default function Notifications() {
           ) : undefined
         }
       />
-      <Gate social why="Sign in to see who viewed your profile.">
+      <Gate social why="Sign in to see your alerts.">
         <section className={styles.listWell} aria-label="Notifications by day">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
             <div className="flex items-center gap-2.5">
@@ -171,7 +171,7 @@ export default function Notifications() {
 
           {inbox && !notifications.length ? (
             <div className="p-5">
-              <Empty hint="Profile views, follows, messages, fills, transfers, and rescues show up here as they happen.">
+              <Empty hint="New views, follows and trade alerts show up here.">
                 Nothing yet.
               </Empty>
             </div>

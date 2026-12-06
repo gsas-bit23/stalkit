@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useApp } from "./app-state";
 import { Button, Card, Countdown, Field, money, Row, short, useNow } from "./ui";
+import { DocLink } from "./hint";
 
 const DURATIONS: [string, number][] = [
   ["15 min", 15 * 60],
@@ -32,7 +33,7 @@ export function SessionKeyCard() {
     >
       {activeHere && agentSession ? (
         <div className="space-y-2 text-sm">
-          <p className="text-xs leading-relaxed text-dim">Trades (open, close, margin) sign locally with no wallet popups. Withdrawals, transfers, and backup changes always require your main wallet.</p>
+          <p className="text-xs leading-relaxed text-dim">Trades sign here, no pop-ups. Withdrawals still need your wallet.</p>
           <div className="rounded-2xl border border-line/70 bg-bg/70 px-3.5 py-2">
             <Row k="Delegate"><span className="font-mono text-xs">{short(agentSession.delegate)}</span></Row>
             <Row k="Expires in"><Countdown until={agentSession.expiresAt} /></Row>
@@ -46,7 +47,7 @@ export function SessionKeyCard() {
       ) : activeElsewhere && agentSession ? (
         <div className="space-y-3 text-sm">
           <p className="text-xs leading-relaxed text-dim">
-            Delegate <span className="font-mono font-medium text-ink">{short(agentSession.delegate)}</span> is active on-chain (<Countdown until={agentSession.expiresAt} /> left), but its key is stored in another browser.
+            Key <span className="font-mono font-medium text-ink">{short(agentSession.delegate)}</span> is active in another browser (<Countdown until={agentSession.expiresAt} /> left).
           </p>
           <div className="grid grid-cols-2 gap-2">
             <Button tone="primary" onClick={() => approveSession(duration, cap)}>Replace here</Button>
@@ -56,7 +57,7 @@ export function SessionKeyCard() {
       ) : (
         <div className="space-y-3 text-sm">
           <p className="text-xs leading-relaxed text-dim">
-            Approve once to open, close, and adjust margin without wallet popups. The session key stays in this browser and can never withdraw, transfer, accept, or change your backup wallet.
+            Trade without wallet pop-ups. It can never withdraw. <DocLink to="sessions" />
           </p>
           <div className="grid grid-cols-3 gap-1 rounded-full border border-line bg-bg p-1">
             {DURATIONS.map(([label, secs]) => (

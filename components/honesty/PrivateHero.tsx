@@ -25,8 +25,7 @@ export function PrivateHero() {
           </h1>
 
           <p className="mt-3 max-w-xl text-sm leading-relaxed text-dim sm:text-base">
-            Trade perpetuals inside an attested private rollup so size, side, entry, margin, liquidation price, and PnL
-            stay off public explorers while your session runs—then grant read access only to wallets you pick.
+            Positions hidden on-chain. Your wallet stays public.
           </p>
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -36,23 +35,23 @@ export function PrivateHero() {
             >
               Trade privately
             </Link>
-            <a
-              href="#how-it-works"
+            <Link
+              href="/docs#mode-private"
               className="studio-btn studio-btn-plain inline-flex min-h-[44px] items-center justify-center rounded-full px-5 py-2.5 text-sm font-semibold"
             >
-              How it works
-            </a>
+              Read the full docs
+            </Link>
           </div>
         </div>
 
         <div className="grid shrink-0 grid-cols-2 gap-2.5 rounded-2xl border border-line/80 bg-panel/85 p-3.5 text-xs md:w-64 md:grid-cols-1">
           <div className="rounded-xl border border-accent/20 bg-raised/60 px-3 py-2.5">
-            <p className="font-semibold text-accent-deep">Hidden in session</p>
+            <p className="font-semibold text-accent-deep">Hidden</p>
             <p className="mt-0.5 font-mono text-[11px] text-dim">Size · Side · Entry · PnL</p>
           </div>
           <div className="rounded-xl border border-line bg-bg/80 px-3 py-2.5">
-            <p className="font-semibold text-ink">Always honest</p>
-            <p className="mt-0.5 text-[11px] text-dim">Wallet &amp; session txs stay public on Solana</p>
+            <p className="font-semibold text-ink">Public</p>
+            <p className="mt-0.5 font-mono text-[11px] text-dim">Wallet · Deposits · Withdrawals</p>
           </div>
         </div>
       </div>

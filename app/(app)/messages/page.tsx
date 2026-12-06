@@ -28,7 +28,7 @@ export default function Messages() {
             <DigitBadge count={unreadTotal} label={`${unreadTotal} unread messages`} />
           </span>
         }
-        subtitle="Direct wallet-to-wallet messages stored by this app."
+        subtitle="Not end-to-end encrypted."
       />
       <Gate social why="Sign in to read and send messages.">
         <Suspense><Inbox /></Suspense>
@@ -126,7 +126,7 @@ function Inbox() {
         <ThreadView key={peer} peer={peer} onBack={() => router.push("/messages")} />
       ) : (
         <Card className="hidden md:block">
-          <Empty hint="Select a conversation on the left or paste a wallet address to start a new thread.">
+          <Empty hint="Pick a chat, or paste a wallet address.">
             Pick a conversation or start a new one.
           </Empty>
         </Card>
@@ -189,7 +189,7 @@ function ThreadView({ peer, onBack }: { peer: string; onBack: () => void }) {
 
       <div className={styles.threadScroll} role="log" aria-label={`Messages with ${short(peer)}`}>
         {!messages.length && (
-          <Empty hint="Sign your first message below to start the conversation.">
+          <Empty hint="Say hi below.">
             No messages yet.
           </Empty>
         )}

@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useApp, type Profile } from "./app-state";
 import { Button, Card, Field } from "./ui";
+import { DocLink } from "./hint";
 
 export const VISIBILITY = {
   public: ["Everyone", "Anyone who signs to view"],
@@ -20,7 +21,7 @@ export function ProfileForm({ initial }: { initial: Profile }) {
         <Field label="Bio" maxLength={280} value={f.bio} onChange={(e) => set({ ...f, bio: e.target.value })} />
         <fieldset>
           <legend className="mb-2.5 text-sm font-medium text-dim">
-            Who can see your profile in this app, including your positions, mainnet portfolio and history
+            Who can see your profile <DocLink to="visibility" className="ml-1" />
           </legend>
           <div className="grid gap-2.5 sm:grid-cols-2">
             {Object.entries(VISIBILITY).map(([k, [name, hint]]) => {

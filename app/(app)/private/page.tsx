@@ -4,11 +4,8 @@ import { PublicKey } from "@solana/web3.js";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useApp } from "@/components/app-state";
 import { Button, Card, Field, Gate, money, Row } from "@/components/ui";
-import { HiddenVsVisible } from "@/components/honesty/HiddenVsVisible";
-import { ModesComparison } from "@/components/honesty/ModesComparison";
-import { PrivateFaq } from "@/components/honesty/PrivateFaq";
 import { PrivateHero } from "@/components/honesty/PrivateHero";
-import { PrivateSteps } from "@/components/honesty/PrivateSteps";
+import { DocLink } from "@/components/hint";
 import { openShielded, UNLOCK_MESSAGE, type Shielded } from "@/lib/shielded";
 import { usd } from "@/lib/perp";
 
@@ -17,9 +14,6 @@ export default function Private() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <PrivateHero />
-      <HiddenVsVisible />
-      <div id="modes" className="scroll-mt-24"><ModesComparison /></div>
-      <PrivateSteps />
 
       <section id="private-balance" className="space-y-4 scroll-mt-24">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -30,15 +24,12 @@ export default function Private() {
             </span>
             <h2 className="text-xl font-bold text-ink sm:text-2xl">Private balance</h2>
             <p className="mt-1 max-w-2xl text-sm leading-relaxed text-dim">
-              Send test money to another trader without showing how much. Hides transfer amounts—not sender or receiver
-              wallets. Your backup wallet cannot rescue a private balance.
+              Private balances hide amounts, not wallets. <DocLink to="privacy" className="ml-1" />
             </p>
           </div>
         </div>
         <Gate why="Connect a wallet to use a private balance."><Content key={me} /></Gate>
       </section>
-
-      <PrivateFaq />
     </div>
   );
 }
@@ -76,7 +67,7 @@ function Content() {
         <img src="/art/studio-asset-480.webp" alt="" decoding="async" className="h-full w-auto object-contain drop-shadow-[0_10px_14px_rgba(45,31,112,0.16)]" />
       </div>
       <p className="mx-auto mb-5 max-w-md text-sm leading-relaxed text-dim">
-        Sign once to unlock it. The key is made from your signature and never leaves this browser.
+        Sign once to unlock. The key stays in this browser.
       </p>
       <Button tone="primary" className="px-7" onClick={unlock}>Unlock private balance</Button>
     </Card>

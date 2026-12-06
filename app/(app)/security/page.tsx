@@ -3,7 +3,7 @@ import { useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import { useApp, type Protected } from "@/components/app-state";
 import { label, parseKey, PositionTable } from "@/components/positions";
-import { SecurityChapters } from "@/components/honesty/SecurityChapters";
+import { DocLink } from "@/components/hint";
 import { SessionKeyCard } from "@/components/session-key";
 import { underThreat } from "@/components/shell";
 import { Button, Card, Countdown, Field, Gate, money, PageHeader, short, useNow, Wallet } from "@/components/ui";
@@ -14,7 +14,7 @@ export default function Security() {
       <PageHeader
         badge="Safety net"
         title="Security"
-        subtitle="If your wallet is ever stolen, your backup wallet can stop the thief and pull everything to safety."
+        subtitle="A backup wallet can stop a thief and rescue everything."
         aside={
           <div className="hidden h-24 w-48 overflow-hidden rounded-2xl bg-raised/50 sm:block">
             <img
@@ -26,12 +26,11 @@ export default function Security() {
         }
       />
       <div id="security-settings" className="space-y-5 scroll-mt-24">
-        <Gate why="Connect the wallet you want to protect, or the backup wallet that protects it.">
+        <Gate why="Connect the wallet to protect, or its backup.">
           <Content />
         </Gate>
       </div>
       <HowItWorks />
-      <SecurityChapters />
     </div>
   );
 }
@@ -138,8 +137,8 @@ function Backup() {
     <Card title={has ? "Change backup wallet" : "Choose a backup wallet"}>
       <p className="mb-4 text-sm leading-relaxed text-dim">
         {has
-          ? `Your backup is ${trader!.backup}. Changes take ${Math.round(backupDelay / 60) || 1} minutes, so a thief cannot swap it before your backup reacts.`
-          : "Use a wallet whose key is stored somewhere else, such as a hardware wallet. It will be able to take everything in this account, so it must be yours."}
+          ? `Changes take ${Math.round(backupDelay / 60) || 1} min. Your current backup stays in charge.`
+          : "Use a wallet stored elsewhere, like a hardware wallet. It can take everything."}
       </p>
       <div className="flex flex-wrap items-end gap-2.5">
         <div className="min-w-60 flex-1">
@@ -157,21 +156,20 @@ function Backup() {
 function HowItWorks() {
   const { transferDelay } = useApp();
   const mins = Math.round(transferDelay / 60) || 1;
+  const steps = [
+    `A thief's transfer or withdrawal waits ${mins} min.`,
+    "Your backup sees a countdown.",
+    "Cancel it, or rescue everything in one transaction.",
+  ];
   return (
-    <Card title="What happens if your key is stolen">
-      <ol className="grid gap-3 sm:grid-cols-3">
-        <li className="rounded-2xl border border-line/70 bg-bg/70 p-4 text-sm text-dim">
-          <span className="mb-2 inline-flex size-7 items-center justify-center rounded-full bg-raised font-mono text-xs font-bold text-accent-deep">1</span>
-          <p><b className="font-semibold text-ink">The thief tries to move funds.</b> Sending a position or withdrawing starts a {mins} minute timelock.</p>
-        </li>
-        <li className="rounded-2xl border border-line/70 bg-bg/70 p-4 text-sm text-dim">
-          <span className="mb-2 inline-flex size-7 items-center justify-center rounded-full bg-raised font-mono text-xs font-bold text-accent-deep">2</span>
-          <p><b className="font-semibold text-ink">Your backup wallet sees it.</b> A warning appears in the app with a countdown.</p>
-        </li>
-        <li className="rounded-2xl border border-line/70 bg-bg/70 p-4 text-sm text-dim">
-          <span className="mb-2 inline-flex size-7 items-center justify-center rounded-full bg-raised font-mono text-xs font-bold text-accent-deep">3</span>
-          <p><b className="font-semibold text-ink">You cancel or rescue.</b> One transaction moves every position and all free collateral to the backup, instantly.</p>
-        </li>
+    <Card title="If your key is stolen" aside={<DocLink to="security">Read the full docs</DocLink>}>
+      <ol className="grid gap-2 sm:grid-cols-3">
+        {steps.map((t, i) => (
+          <li key={t} className="flex items-start gap-2.5 rounded-2xl border border-line/70 bg-bg/70 p-3.5 text-sm text-ink">
+            <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-raised font-mono text-xs font-bold text-accent-deep">{i + 1}</span>
+            {t}
+          </li>
+        ))}
       </ol>
     </Card>
   );

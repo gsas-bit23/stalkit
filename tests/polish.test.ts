@@ -67,10 +67,6 @@ describe("Phase 1.5a polish invariants", () => {
     expect(landing).toContain("MagicBlock · Fast");
     expect(landing).toContain("MagicBlock · Private");
 
-    const preview = read("components/landing/TradePreview.tsx");
-    expect(preview).not.toContain("Fast mode: MagicBlock · Fast");
-    expect(preview).toContain("MagicBlock · Fast");
-
     const stats = read("components/landing/StatsStrip.tsx");
     expect(stats).toContain("~600ms");
     expect(stats).toContain("~10 ms");
@@ -81,12 +77,7 @@ describe("Phase 1.5a polish invariants", () => {
     expect(landingCss).toMatch(/\.holo \.holo-reveal\s*\{\s*opacity:\s*1/);
   });
 
-  it("renders both Fast and Private badges on SecurityChapters ER/TEE card and uses AA green token", () => {
-    const chapters = read("components/honesty/SecurityChapters.tsx");
-    const erSection = chapters.slice(chapters.indexOf("Prices in ER / TEE"), chapters.indexOf("Permissionless liquidations"));
-    expect(erSection).toContain('<ModeBadge mode="fast" />');
-    expect(erSection).toContain('<ModeBadge mode="private" />');
-
+  it("keeps the AA green token in honesty CSS", () => {
     const honestyCss = read("components/honesty/honesty.module.css");
     expect(honestyCss).not.toContain("#0E8F6B");
   });

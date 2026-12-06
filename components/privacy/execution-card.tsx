@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useApp } from "@/components/app-state";
 import { useErPriceOk } from "@/components/trade/er-feeds";
 import { Button, Card, Row } from "@/components/ui";
+import { DocLink, Hint } from "@/components/hint";
 import { EXECUTION_LABEL } from "@/lib/private-er";
 import { PRIVATE_SLOT_COUNT } from "@/lib/privacy/program";
 import { ER_SLOT_IDS } from "@/lib/er";
@@ -48,7 +49,7 @@ export function ModeSelector() {
   return (
     <div className="mb-4" data-testid="mode-selector">
       <div className="mb-2 flex items-center justify-between gap-2 text-xs">
-        <span className="font-medium text-dim">Execution</span>
+        <span className="inline-flex items-center gap-1 font-medium text-dim">Mode<Hint label="Mode" doc="modes">Private hides positions. Fast is quick and public. Standard is plain Solana.</Hint></span>
         <span className="flex items-center gap-1.5">
           <span className={`rounded-full px-2 py-0.5 font-semibold ${effective === "private" ? "bg-accent/15 text-accent-deep" : effective === "fast" ? "bg-up/15 text-up" : "bg-raised text-dim"}`} data-testid="mode-badge">
             {EXECUTION_LABEL[effective]}
@@ -92,7 +93,7 @@ export function ModeSelector() {
         <div className="mt-1 space-y-1.5 rounded-xl border border-line/70 bg-bg/70 p-2.5 text-dim">
           {vis.hidden.length > 0 && <p><b className="font-semibold text-ink">Hidden:</b> {vis.hidden.join(" · ")}</p>}
           <p><b className="font-semibold text-ink">Visible:</b> {vis.visible.join(" · ")}</p>
-          <Link href="/private#modes" className="inline-flex min-h-[44px] items-center font-medium text-accent-deep hover:underline lg:min-h-0">Compare all three modes →</Link>
+          <Link href="/docs#modes" className="inline-flex min-h-[44px] items-center font-medium text-accent-deep hover:underline lg:min-h-0">Compare all three modes →</Link>
         </div>
       </details>
     </div>
@@ -112,8 +113,9 @@ export function ExecutionCard() {
     <Card title={`${EXECUTION_LABEL[shown]} session`} aside={<span className={`rounded px-2 py-0.5 text-xs font-medium ${active === "private" ? "bg-accent/15 text-accent" : active ? "bg-up/15 text-up" : "text-dim"}`}>{badge}</span>}>
       <div className="space-y-3 text-sm">
         <p className="text-xs text-dim">
-          {shown === "private" && "MagicBlock Private Ephemeral Rollup (Intel TDX). Size, side, entry, margin, liquidation price and PnL are hidden from everyone except you, your backup wallet, the liquidation keeper and viewers you choose. Your wallet address stays public."}
-          {shown === "fast" && "MagicBlock public Ephemeral Rollup (Asia). ~600 ms end-to-end (~10 ms rollup block), public positions."}
+          {shown === "private" && "Positions hidden from everyone but your list. Your wallet stays public."}
+          {shown === "fast" && "Public rollup. ~600 ms end-to-end (~10 ms rollup block)."}{" "}
+          <DocLink to={shown === "private" ? "mode-private" : "mode-fast"} />
         </p>
         {active === "private" && (
           <div className="rounded-lg border border-line p-3 text-xs">
@@ -129,7 +131,7 @@ export function ExecutionCard() {
             {active === "private" ? (
               <>
                 <Button tone="plain" className="w-full" disabled={openPrivate > 0} onClick={() => commitErSession(true)}>{openPrivate > 0 ? "Close positions to exit" : "Exit & settle to Solana"}</Button>
-                <p className="text-xs text-dim">Private sessions never snapshot open positions to Solana. When you exit, your net balance and per-market totals become public.</p>
+                <p className="text-xs text-dim">Exiting makes your net balance public.</p>
               </>
             ) : (
               <div className="grid grid-cols-2 gap-2 pt-1">

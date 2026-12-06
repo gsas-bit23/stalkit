@@ -56,7 +56,7 @@ export const PageHeader = ({
 }: {
   badge?: string;
   title: ReactNode;
-  subtitle: string;
+  subtitle?: string;
   aside?: ReactNode;
   className?: string;
 }) => (
@@ -71,7 +71,7 @@ export const PageHeader = ({
         </span>
       )}
       <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">{title}</h1>
-      <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-dim">{subtitle}</p>
+      {subtitle && <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-dim">{subtitle}</p>}
     </div>
     {aside && <div className="shrink-0">{aside}</div>}
   </header>
@@ -87,9 +87,9 @@ export const Field = ({ label, unit, ...p }: InputHTMLAttributes<HTMLInputElemen
   </label>
 );
 
-export const Row = ({ k, children }: { k: string; children: ReactNode }) => (
+export const Row = ({ k, children }: { k: ReactNode; children: ReactNode }) => (
   <div className="flex items-baseline justify-between gap-4 py-1.5 text-sm">
-    <span className="text-dim">{k}</span>
+    <span className="inline-flex items-center gap-1 text-dim">{k}</span>
     <span className="text-right font-mono text-sm font-medium text-ink">{children}</span>
   </div>
 );

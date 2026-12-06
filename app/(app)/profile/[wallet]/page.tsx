@@ -64,7 +64,7 @@ export default function ProfilePage() {
         </span>
         <h1 className="font-mono text-xl font-bold text-ink">{short(wallet)}</h1>
         <p className="mt-3 mb-6 text-sm leading-relaxed text-dim">
-          Sign to view this profile. {short(wallet)} will be notified that your wallet looked.
+          {short(wallet)} will be told you looked.
         </p>
         {me ? (
           <Button tone="primary" className="w-full sm:w-auto sm:px-7" onClick={view}>
