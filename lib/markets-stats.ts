@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Connection, PublicKey } from "@solana/web3.js";
-import type { MarketRow } from "@/components/markets/types";
+import type { MarketRow, MarketStatus } from "@/components/markets/types";
 import { browserRpcUrl } from "@/lib/config";
-import { fetchSigned } from "@/lib/oracle";
-import { getProgram, MARKETS, type Market } from "@/lib/perp";
+import { fetchPrices, getProgram, MARKETS, type Market, type Prices } from "@/lib/perp";
+
+/** Same staleness threshold as app/(app)/trade/page.tsx (`stale = old > 180`). */
+export const PRICE_STALE_SEC = 180;
 
 export type Market24hStats = {
   change24h: number | null;
@@ -16,8 +18,14 @@ export type TokenMetaMap = Record<string, { name?: string; logo?: string | null 
 
 export type BuildMarketRowsInput = {
   markets?: Market[];
-  /** Mark price keyed by market address or symbol. */
-  marks: Record<string, number | undefined>;
+  /** Mark price keyed by market address or symbol (legacy/simple form). */
+  marks?: Record<string, number | undefined>;
+  /** Full Pyth prices (with clock-adjusted publishedAt) from fetchPrices(), same as trade page. */
+  prices?: Prices;
+  /** Current timestamp in epoch seconds, used with `prices` for staleness checks. */
+  nowSec?: number;
+  /** Staleness threshold in seconds (defaults to PRICE_STALE_SEC = 180, matching trade page). */
+  staleThresholdSec?: number;
   /** 24h stats keyed by Coinbase product id (e.g. "SOL-USD") or symbol. */
   stats24h: Record<string, Market24hStats | undefined>;
   /** Total open interest in USD, keyed by market address or symbol. */
@@ -47,16 +55,48 @@ export function parseCoinbaseStats(raw: unknown): Market24hStats {
   return { change24h, volume24h };
 }
 
-/** Pure row builder from lib/markets.json + live oracle, 24h stats, and on-chain OI. */
+/** Derive market status from lib/markets.json (`paused`, `lazerId`) and trade-page staleness rules. */
+export function resolveMarketStatus(
+  m: Pick<Market, "paused" | "lazerId">,
+  price: { publishedAt: number } | undefined,
+  nowSec: number,
+  staleThresholdSec = PRICE_STALE_SEC,
+): { status: MarketStatus; statusNote?: string } {
+  if (m.paused) {
+    return { status: "paused", statusNote: "Price feed paused on devnet" };
+  }
+  if (price && Number.isFinite(price.publishedAt)) {
+    const ageSec = Math.max(0, Math.round(nowSec - price.publishedAt));
+    if (ageSec > staleThresholdSec) {
+      return {
+        status: "paused",
+        statusNote: `Price feed stale (${ageSec}s old) — waiting for Pyth update`,
+      };
+    }
+  }
+  if (!m.lazerId) {
+    return {
+      status: "standard-only",
+      statusNote: "Uses Solana Pyth feed (no MagicBlock Lazer real-time feed)",
+    };
+  }
+  return { status: "live" };
+}
+
+/** Pure row builder from lib/markets.json + live Pyth prices, 24h stats, and on-chain OI. */
 export function buildMarketRows({
   markets = MARKETS,
-  marks,
+  marks = {},
+  prices,
+  nowSec = Date.now() / 1000,
+  staleThresholdSec = PRICE_STALE_SEC,
   stats24h,
   openInterest,
   tokens = {},
 }: BuildMarketRowsInput): MarketRow[] {
   return markets.map((m) => {
-    const markVal = marks[m.address] ?? marks[m.symbol];
+    const pythPrice = prices?.[m.address];
+    const markVal = pythPrice?.price ?? marks[m.address] ?? marks[m.symbol];
     const mark = typeof markVal === "number" && Number.isFinite(markVal) ? markVal : null;
 
     const stat = (m.chart ? stats24h[m.chart] : undefined) ?? stats24h[m.symbol];
@@ -69,6 +109,8 @@ export function buildMarketRows({
     const tokenMeta = tokens[m.symbol];
     const icon = tokenMeta?.logo ?? undefined;
 
+    const { status, statusNote } = resolveMarketStatus(m, pythPrice, nowSec, staleThresholdSec);
+
     return {
       symbol: m.symbol,
       name: m.name,
@@ -79,8 +121,8 @@ export function buildMarketRows({
       openInterest: oi,
       // Stalkit devnet program has no funding rate mechanism.
       funding: null,
-      status: m.paused ? "paused" : "live",
-      statusNote: m.paused ? "Price feed paused on devnet" : undefined,
+      status,
+      statusNote,
     };
   });
 }
@@ -168,7 +210,7 @@ export type UseMarketRowsResult = {
  * - Never invents numbers: unavailable fields remain null ("—").
  */
 export function useMarketRows(): UseMarketRowsResult {
-  const [marks, setMarks] = useState<Record<string, number | undefined>>({});
+  const [prices, setPrices] = useState<Prices>({});
   const [stats24h, setStats24h] = useState<Record<string, Market24hStats | undefined>>({});
   const [openInterest, setOpenInterest] = useState<Record<string, number | undefined>>({});
   const [tokens, setTokens] = useState<TokenMetaMap>({});
@@ -205,20 +247,12 @@ export function useMarketRows(): UseMarketRowsResult {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       inFlight = true;
       try {
-        const signed = await fetchSigned();
+        const next = await fetchPrices();
         if (!mountedRef.current) return;
-        const next: Record<string, number> = {};
-        for (const s of signed) {
-          const val = Number(s.price) * 10 ** s.expo;
-          if (Number.isFinite(val)) {
-            next[s.market] = val;
-            next[s.symbol] = val;
-          }
-        }
-        setMarks(next);
+        setPrices(next);
         setLastUpdatedAt(Date.now());
       } catch {
-        // Keep last known marks on transient error
+        // Keep last known prices on transient error
       } finally {
         inFlight = false;
         if (mountedRef.current) setLoading(false);
@@ -324,8 +358,16 @@ export function useMarketRows(): UseMarketRowsResult {
   }, []);
 
   const rows = useMemo(
-    () => buildMarketRows({ markets: MARKETS, marks, stats24h, openInterest, tokens }),
-    [marks, stats24h, openInterest, tokens],
+    () =>
+      buildMarketRows({
+        markets: MARKETS,
+        prices,
+        nowSec: (lastUpdatedAt ?? Date.now()) / 1000,
+        stats24h,
+        openInterest,
+        tokens,
+      }),
+    [prices, lastUpdatedAt, stats24h, openInterest, tokens],
   );
 
   return { rows, loading, lastUpdatedAt };

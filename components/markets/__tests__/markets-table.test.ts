@@ -9,7 +9,12 @@ import {
   sortMarketRows,
 } from "../format";
 import type { MarketRow } from "../types";
-import { buildMarketRows, parseCoinbaseStats } from "@/lib/markets-stats";
+import {
+  PRICE_STALE_SEC,
+  buildMarketRows,
+  parseCoinbaseStats,
+  resolveMarketStatus,
+} from "@/lib/markets-stats";
 import { MARKETS } from "@/lib/perp";
 
 describe("markets table formatters", () => {
@@ -130,5 +135,52 @@ describe("markets-stats builders", () => {
       status: "paused",
       statusNote: "Price feed paused on devnet",
     });
+  });
+
+  it("derives live, standard-only, and stale/paused status from lib/markets.json and trade-page staleness", () => {
+    const sol = MARKETS.find((m) => m.symbol === "SOL")!;
+    const jitosol = MARKETS.find((m) => m.symbol === "JITOSOL")!;
+    const ray = MARKETS.find((m) => m.symbol === "RAY")!;
+    const nowSec = 1_750_000_000;
+
+    // Fresh Lazer market -> live
+    expect(resolveMarketStatus(sol, { publishedAt: nowSec - 10 }, nowSec)).toEqual({
+      status: "live",
+    });
+
+    // Fresh non-Lazer market (no lazerId in lib/markets.json) -> standard-only
+    expect(jitosol.lazerId).toBeUndefined();
+    expect(resolveMarketStatus(jitosol, { publishedAt: nowSec - 10 }, nowSec)).toMatchObject({
+      status: "standard-only",
+    });
+
+    // Paused in lib/markets.json -> paused regardless of price
+    expect(ray.paused).toBe(true);
+    expect(resolveMarketStatus(ray, { publishedAt: nowSec - 5 }, nowSec)).toMatchObject({
+      status: "paused",
+    });
+
+    // Stale price (> 180s, matching trade/page.tsx) -> paused
+    const stale = resolveMarketStatus(
+      sol,
+      { publishedAt: nowSec - PRICE_STALE_SEC - 15 },
+      nowSec,
+    );
+    expect(stale.status).toBe("paused");
+    expect(stale.statusNote).toContain("stale");
+
+    // buildMarketRows reads from Prices map (same shape as fetchPrices / app-state)
+    const rows = buildMarketRows({
+      markets: [sol, jitosol],
+      prices: {
+        [sol.address]: { price: 151.4, conf: 0.05, publishedAt: nowSec - 12 },
+        [jitosol.address]: { price: 175.2, conf: 0.08, publishedAt: nowSec - 15 },
+      },
+      nowSec,
+      stats24h: {},
+      openInterest: {},
+    });
+    expect(rows[0]).toMatchObject({ symbol: "SOL", mark: 151.4, status: "live" });
+    expect(rows[1]).toMatchObject({ symbol: "JITOSOL", mark: 175.2, status: "standard-only" });
   });
 });
