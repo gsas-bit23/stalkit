@@ -1,0 +1,285 @@
+/* Soft Studio Phase 5 — Social surfaces (Notifications, Messages, People, Profile) */
+
+.surface {
+  --soc-bg: var(--color-bg, #F5F2FF);
+  --soc-panel: var(--color-panel, #FFFFFF);
+  --soc-raised: var(--color-raised, #EFEAFF);
+  --soc-line: var(--color-line, #E1DAF5);
+  --soc-ink: var(--color-ink, #19143A);
+  --soc-dim: var(--color-dim, #5E5A7C);
+  --soc-accent: var(--color-accent, #7C5CFF);
+  --soc-accent-deep: var(--color-accent-deep, #6240EB);
+  --soc-up: var(--color-up, #0A7557);
+  --soc-up-bg: var(--color-up-bg, #EBFBF4);
+  --soc-down: var(--color-down, #C42B4F);
+  --soc-down-bg: var(--color-down-bg, #FFF0F3);
+  --soc-warn: #8F5A0E;
+  --soc-warn-bg: #FFF5E4;
+  --soc-row-hover: #F7F4FF;
+  --soc-header-bg: rgba(252, 251, 255, 0.96);
+  --soc-sticky-top: var(--app-nav-h, 64px);
+}
+
+/* Outer card well without overflow:hidden so position:sticky headers pin cleanly under app nav */
+.listWell {
+  border-radius: var(--radius-card, 24px);
+  background: var(--soc-panel, #FFFFFF);
+  border: 1px solid var(--soc-line, #E1DAF5);
+  box-shadow: var(--shadow-studio);
+}
+
+/* Sticky section / date header */
+.stickyHeader {
+  position: sticky;
+  top: var(--soc-sticky-top, var(--app-nav-h, 64px));
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px;
+  background: var(--soc-header-bg, rgba(252, 251, 255, 0.96));
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--soc-line, #E1DAF5);
+  border-bottom: 1px solid var(--soc-line, #E1DAF5);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--soc-dim, #5E5A7C);
+}
+
+.stickyHeaderFirst {
+  border-top: 0;
+  border-top-left-radius: calc(var(--radius-card, 24px) - 1px);
+  border-top-right-radius: calc(var(--radius-card, 24px) - 1px);
+}
+
+/* Table-style Soft Studio row (People, Notifications, Trades feed) */
+.listRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid rgba(225, 218, 245, 0.72);
+  background: transparent;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.listRow:last-child {
+  border-bottom: 0;
+}
+
+.listRow:hover {
+  background: var(--soc-row-hover, #F7F4FF);
+}
+
+/* Modest one-time enter fade */
+@keyframes socialEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.enterOnce {
+  animation: socialEnter 260ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) both;
+}
+
+/* Trading alert accent & arrival flash keyframes */
+@keyframes alertFlashUp {
+  0% {
+    background-color: var(--flash-up, rgba(10, 117, 87, 0.22));
+  }
+  100% {
+    background-color: rgba(235, 251, 244, 0.55);
+  }
+}
+
+@keyframes alertFlashDown {
+  0% {
+    background-color: var(--flash-down, rgba(196, 43, 79, 0.22));
+  }
+  100% {
+    background-color: rgba(255, 240, 243, 0.58);
+  }
+}
+
+@keyframes alertFlashWarn {
+  0% {
+    background-color: rgba(183, 121, 31, 0.22);
+  }
+  100% {
+    background-color: rgba(255, 245, 228, 0.65);
+  }
+}
+
+.alertUp {
+  border-left: 3px solid var(--soc-up, #0A7557);
+  background-color: rgba(235, 251, 244, 0.55);
+}
+
+.alertDown {
+  border-left: 3px solid var(--soc-down, #C42B4F);
+  background-color: rgba(255, 240, 243, 0.58);
+}
+
+.alertWarn {
+  border-left: 3px solid var(--color-warn, #B7791F);
+  background-color: rgba(255, 245, 228, 0.65);
+}
+
+.alertUnread {
+  background-color: rgba(239, 234, 255, 0.62);
+}
+
+.flashUp {
+  animation: alertFlashUp 520ms ease-out both;
+}
+
+.flashDown {
+  animation: alertFlashDown 520ms ease-out both;
+}
+
+.flashWarn {
+  animation: alertFlashWarn 520ms ease-out both;
+}
+
+/* Unread count pill with tiny digit swap animation */
+@keyframes digitSwap {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.digitBadge {
+  display: inline-flex;
+  min-width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 7px;
+  border-radius: 9999px;
+  background: var(--soc-accent-deep, #6240EB);
+  color: #FFFFFF;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+
+.digitValue {
+  display: inline-block;
+  animation: digitSwap 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Messages sticky composer (mobile-first, safe-area aware) */
+.composerBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 12;
+  margin-top: 12px;
+  padding-top: 12px;
+  padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #FFFFFF 18%, #FFFFFF 100%);
+}
+
+/* Thread scroller — native scroll only (never Lenis) */
+.threadScroll {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 18px;
+  border: 1px solid rgba(225, 218, 245, 0.8);
+  background: rgba(245, 242, 255, 0.55);
+  padding: 14px;
+  min-height: 260px;
+  max-height: min(56vh, 460px);
+}
+
+/* Conversation row */
+.threadRow {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  border-radius: 16px;
+  border: 1px solid transparent;
+  padding: 10px 12px;
+  text-align: left;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.threadRow:hover {
+  background: var(--soc-row-hover, #F7F4FF);
+}
+
+.threadRowActive {
+  border-color: rgba(124, 92, 255, 0.35);
+  background: var(--soc-raised, #EFEAFF);
+}
+
+/* Mobile-friendly tightening */
+@media (max-width: 639px) {
+  .stickyHeader {
+    padding: 9px 14px;
+  }
+
+  .listRow {
+    padding: 12px 14px;
+  }
+
+  .composerBar {
+    position: sticky;
+    bottom: 0;
+    margin-left: -20px;
+    margin-right: -20px;
+    margin-bottom: -20px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--soc-line, #E1DAF5);
+    border-bottom-left-radius: var(--radius-card, 24px);
+    border-bottom-right-radius: var(--radius-card, 24px);
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(8px);
+  }
+}
+
+/* Reduced motion: disable enter fade, flash animations (keep static tint), and digit swap */
+@media (prefers-reduced-motion: reduce) {
+  .enterOnce,
+  .flashUp,
+  .flashDown,
+  .flashWarn,
+  .digitValue {
+    animation: none !important;
+  }
+
+  .alertUp,
+  .flashUp {
+    background-color: var(--soc-up-bg, #EBFBF4);
+  }
+
+  .alertDown,
+  .flashDown {
+    background-color: var(--soc-down-bg, #FFF0F3);
+  }
+
+  .alertWarn,
+  .flashWarn {
+    background-color: var(--soc-warn-bg, #FFF5E4);
+  }
+}
