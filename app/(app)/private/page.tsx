@@ -4,42 +4,41 @@ import { PublicKey } from "@solana/web3.js";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useApp } from "@/components/app-state";
 import { Button, Card, Field, Gate, money, Row } from "@/components/ui";
-import { WhatIsHidden } from "@/components/privacy/what-is-hidden";
+import { HiddenVsVisible } from "@/components/honesty/HiddenVsVisible";
+import { ModesComparison } from "@/components/honesty/ModesComparison";
+import { PrivateFaq } from "@/components/honesty/PrivateFaq";
+import { PrivateHero } from "@/components/honesty/PrivateHero";
+import { PrivateSteps } from "@/components/honesty/PrivateSteps";
 import { openShielded, UNLOCK_MESSAGE, type Shielded } from "@/lib/shielded";
 import { usd } from "@/lib/perp";
 
 export default function Private() {
   const { me } = useApp();
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <div>
-        <span className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 text-xs font-semibold text-accent-deep">
-          <span className="size-1.5 rounded-full bg-accent" />
-          Devnet beta
-        </span>
-        <h1 className="text-2xl font-bold text-ink sm:text-3xl">Private balance</h1>
-        <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-dim">
-          Send test money to another trader without showing how much. Powered by Helius Privacy Rings, a devnet beta.
-        </p>
-      </div>
-      <Gate why="Connect a wallet to use a private balance."><Content key={me} /></Gate>
-      <Card title="What is hidden, and what is not">
-        <ul className="space-y-2.5 text-sm text-dim [&_b]:font-semibold [&_b]:text-ink">
-          <li className="rounded-2xl border border-line/70 bg-bg/70 px-4 py-3">
-            <b>Hidden:</b> the amount of a private send. Once you have sent or received one, your private balance is hidden too.
-          </li>
-          <li className="rounded-2xl border border-line/70 bg-bg/70 px-4 py-3">
-            <b>Public:</b> which wallets are involved, and every amount you add or withdraw. This does not unlink your wallets.
-          </li>
-          <li className="rounded-2xl border border-line/70 bg-bg/70 px-4 py-3">
-            <b>Also public:</b> your trading account and backup wallet. Your positions are public too, unless you trade in MagicBlock · Private mode (below).
-          </li>
-          <li className="rounded-2xl border border-line/70 bg-bg/70 px-4 py-3">
-            Your backup wallet cannot rescue a private balance.
-          </li>
-        </ul>
-      </Card>
-      <WhatIsHidden />
+    <div className="mx-auto max-w-5xl space-y-6">
+      <PrivateHero />
+      <HiddenVsVisible />
+      <ModesComparison />
+      <PrivateSteps />
+
+      <section id="private-balance" className="space-y-4 scroll-mt-24">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <span className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 text-xs font-semibold text-accent-deep">
+              <span className="size-1.5 rounded-full bg-accent" />
+              Devnet beta · Helius Privacy Rings
+            </span>
+            <h2 className="text-xl font-bold text-ink sm:text-2xl">Private balance</h2>
+            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-dim">
+              Send test money to another trader without showing how much. Hides transfer amounts—not sender or receiver
+              wallets. Your backup wallet cannot rescue a private balance.
+            </p>
+          </div>
+        </div>
+        <Gate why="Connect a wallet to use a private balance."><Content key={me} /></Gate>
+      </section>
+
+      <PrivateFaq />
     </div>
   );
 }
