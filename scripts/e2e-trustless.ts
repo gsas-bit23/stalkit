@@ -58,7 +58,7 @@ async function getSignedDemoMarket(): Promise<perp.Market> {
       return out;
     }
   }
-  fail("SignedDemo PRIVTEST market not found on devnet (run scripts/configure-oracles.ts first)");
+  throw new Error("SignedDemo PRIVTEST market not found on devnet (run scripts/configure-oracles.ts first)");
 }
 
 /** Sends a tx with skipPreflight=true expecting an on-chain error, and returns { sig, errLine }. */
