@@ -158,12 +158,21 @@
     display: none;
   }
 
+  /* Let two-word headers ("Open interest") wrap so the table fits the 728px card
+     instead of spilling ~45px past it (hidden by html overflow-x: clip). */
+  .th {
+    white-space: normal;
+    line-height: 1.25;
+  }
+
   .sortBtn {
     min-height: 44px;
     min-width: 44px;
     padding: 4px;
     margin: -4px;
     gap: 3px;
+    white-space: normal;
+    text-align: inherit;
   }
 }
 

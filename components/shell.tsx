@@ -80,9 +80,11 @@ function useNavStrip(path: string) {
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [measure]);
-  const fade = 38;
+  // Fully clear under the ‹ / › chip (0–34px), then fade tabs in, so text never runs under the chip.
+  const clear = 34, fade = 70;
+  const l = edges.left ? [clear, fade] : [0, 0], r = edges.right ? [clear, fade] : [0, 0];
   const mask = edges.left || edges.right
-    ? `linear-gradient(to right, ${edges.left ? "transparent" : "#000"} 0, #000 ${edges.left ? fade : 0}px, #000 calc(100% - ${edges.right ? fade : 0}px), ${edges.right ? "transparent" : "#000"} 100%)`
+    ? `linear-gradient(to right, transparent ${l[0]}px, #000 ${l[1]}px, #000 calc(100% - ${r[1]}px), transparent calc(100% - ${r[0]}px))`
     : undefined;
   return { ref, onScroll: measure, style: mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined, edges };
 }
@@ -154,7 +156,7 @@ export function Shell({ children }: { children: ReactNode }) {
             )}
           </div>
 
-          <div className="relative order-2 w-full lg:order-none lg:w-auto">
+          <div className="relative order-2 w-full rounded-full border border-line/80 bg-bg/90 lg:order-none lg:w-auto">
             <nav
               ref={strip.ref}
               onScroll={strip.onScroll}
@@ -162,7 +164,7 @@ export function Shell({ children }: { children: ReactNode }) {
               data-fade-left={strip.edges.left || undefined}
               data-fade-right={strip.edges.right || undefined}
               aria-label="Primary"
-              className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto overscroll-x-contain scroll-px-4 rounded-full border border-line/80 bg-bg/90 p-1 lg:w-auto"
+              className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto overscroll-x-contain scroll-px-4 rounded-full p-1 lg:w-auto"
             >
               {nav.map(([href, label, n]) => {
                 const active = path.startsWith(href);

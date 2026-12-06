@@ -2910,6 +2910,9 @@
     -webkit-overflow-scrolling: touch;
     gap: 12px;
     padding-bottom: 6px;
+    /* Keep the first card on the 16px page gutter instead of flush to the viewport edge */
+    padding-inline: 16px;
+    scroll-padding-inline: 16px;
     scrollbar-width: thin;
     scrollbar-color: rgba(91, 233, 255, 0.45) transparent;
   }

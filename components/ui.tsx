@@ -178,7 +178,7 @@ export function Gate({ why, social, children }: { why: string; social?: boolean;
   const { me, session, signIn } = useApp();
   if (me && (!social || session)) return <>{children}</>;
   return (
-    <Card className="animate-fade-up mx-auto mt-6 max-w-md text-center">
+    <Card className="animate-fade-up mt-6 text-center sm:py-10">
       <div className="mx-auto mb-4 flex size-24 items-center justify-center rounded-3xl bg-raised/80 p-3">
         <img src="/art/studio-asset-480.webp" alt="" decoding="async" className="h-full w-auto object-contain drop-shadow-[0_10px_14px_rgba(45,31,112,0.16)]" />
       </div>
@@ -186,7 +186,7 @@ export function Gate({ why, social, children }: { why: string; social?: boolean;
         <span className="size-1.5 rounded-full bg-accent" />
         {me ? "Wallet signature" : "Connect wallet"}
       </span>
-      <p className="mb-6 text-sm leading-relaxed text-dim">{why}</p>
+      <p className="mx-auto mb-6 max-w-md text-sm leading-relaxed text-dim">{why}</p>
       {me ? (
         <>
           <Button tone="primary" className="w-full sm:w-auto sm:px-7" onClick={signIn}>Sign in with wallet</Button>
