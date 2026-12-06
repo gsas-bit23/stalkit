@@ -20,7 +20,7 @@ const MARKETS = [
   { sym: "JTO", pair: "JTO-PERP", lev: "5x" },
   { sym: "mSOL", pair: "MSOL-PERP", lev: "5x" },
   { sym: "INF", pair: "INF-PERP", lev: "3x" },
-  { sym: "JLP", pair: "JLP-PERP", lev: "5x" },
+  { sym: "JLP", pair: "JLP-PERP", lev: "3x" },
   { sym: "ORE", pair: "ORE-PERP", lev: "3x" },
 ] as const;
 
@@ -70,8 +70,8 @@ const FAQS = [
     a: "It can only open positions, close positions, and adjust margin—subject to an expiry (up to 7 days) and an optional per-trade margin cap. Enforced on-chain, it can never withdraw funds, transfer positions, change your backup wallet, or approve other keys. The key stays in your browser and can be revoked anytime.",
   },
   {
-    q: "Are private balances anonymous?",
-    a: "No. Powered by Helius Privacy Rings on devnet, private balances hide the AMOUNT of a private send only. The wallets involved, as well as amounts added or withdrawn, remain public. They do not make wallets anonymous or unlinkable.",
+    q: "Do private balances hide my wallet address?",
+    a: "No. Powered by Helius Privacy Rings on devnet, private balances hide the AMOUNT of a private send only. The wallets involved, as well as amounts added or withdrawn, remain public. They do not hide wallet addresses or make wallets unlinkable.",
   },
   {
     q: "Which markets are supported?",
@@ -578,8 +578,8 @@ export default function LandingPage() {
                       <li>Wallets involved remain public on Solana</li>
                     </ul>
                     <p className="honest-note">
-                      Private balances hide send AMOUNTS only—they do not make wallets anonymous or
-                      unlinkable.
+                      Private balances hide send amounts only—sender and receiver wallet addresses
+                      remain public on Solana.
                     </p>
                   </div>
 
@@ -607,24 +607,25 @@ export default function LandingPage() {
                 <article className="feat-card holo-reveal">
                   <div className="oracle-split">
                     <div>
-                      <span className="feat-index">08 / Oracle-priced execution</span>
-                      <h3 className="feat-title">Mainnet Pyth prices at ~1.3 s trades</h3>
+                      <span className="feat-index">08 / Trustless oracle execution</span>
+                      <h3 className="feat-title">Trustless Pyth prices &amp; MagicBlock execution</h3>
                       <p className="feat-desc">
-                        Live mainnet Pyth prices are relayed by a signed oracle and verified
-                        on-chain in the exact same transaction—checking signature, market, feed,
-                        price age (75 s guard), and confidence. Because pools are priced by Pyth
-                        rather than a vAMM, a whale or thief cannot push the pool price to drain
-                        you.
+                        On <strong>Solana · Standard</strong>, every real market reads Pyth Solana
+                        Receiver (<code>PriceUpdateV2</code>) accounts directly on-chain—checking
+                        full Wormhole verification, feed ID, price age (60 s guard), and
+                        confidence (≤ 1%) with no Stalkit server in the loop. Because pools are
+                        priced by Pyth rather than a vAMM, a whale or thief cannot push the pool
+                        price to drain you.
                       </p>
                       <ul className="feat-bullets">
                         <li>
-                          Prefetched prices, priority fees, and optimistic UI:{" "}
-                          <strong>~1.3 s median</strong> click-to-confirmed on devnet (5 trades:
-                          0.85 s min, 1.4 s max)
+                          Prefetched fees, blockhashes, and optimistic UI on Solana, or sub-second
+                          execution via <strong>MagicBlock · Fast</strong> and{" "}
+                          <strong>MagicBlock · Private</strong>
                         </li>
                         <li>
-                          Live price age in seconds displayed on every trade, with optional{" "}
-                          <strong>Fast mode: MagicBlock · Fast</strong>
+                          Live price age in seconds displayed on every trade (60 s guard on Solana,
+                          30 s on MagicBlock Real-Time Oracle)
                         </li>
                       </ul>
                     </div>
@@ -641,28 +642,28 @@ export default function LandingPage() {
                         }}
                       >
                         <span className="mono" style={{ fontSize: "0.74rem", color: "var(--h-cyan)" }}>
-                          SAME-TX ORACLE VERIFICATION
+                          TRUSTLESS ON-CHAIN PRICE CHECKS
                         </span>
                         <span className="mini-pill mini-pill--green">2s ago</span>
                       </div>
                       <div className="oracle-checks">
-                        <span className="oracle-check">✓ Signature</span>
-                        <span className="oracle-check">✓ Market ID</span>
-                        <span className="oracle-check">✓ Pyth Feed</span>
-                        <span className="oracle-check">✓ Age &lt; 75s</span>
-                        <span className="oracle-check">✓ Confidence</span>
+                        <span className="oracle-check">✓ Wormhole Verified</span>
+                        <span className="oracle-check">✓ Feed Owner</span>
+                        <span className="oracle-check">✓ Pyth Feed ID</span>
+                        <span className="oracle-check">✓ Age ≤ 60s</span>
+                        <span className="oracle-check">✓ Conf ≤ 1%</span>
                       </div>
                       <div className="kv-row">
                         <span className="muted">Pricing model</span>
                         <span className="mono">Pyth Oracle Pool (not vAMM)</span>
                       </div>
                       <div className="kv-row">
-                        <span className="muted">Measured devnet latency</span>
-                        <span className="mono pnl-pos">1.3 s median (0.85–1.4 s)</span>
+                        <span className="muted">Execution modes</span>
+                        <span className="mono">Solana · Standard / ER / TEE</span>
                       </div>
                       <div className="kv-row">
-                        <span className="muted">Fast mode</span>
-                        <span className="mini-pill mini-pill--purple">MagicBlock · Fast</span>
+                        <span className="muted">Rollup modes</span>
+                        <span className="mini-pill mini-pill--purple">MagicBlock · Fast / Private</span>
                       </div>
                     </div>
                   </div>
@@ -913,9 +914,17 @@ export default function LandingPage() {
               <div className="trust-col trust-col--hidden">
                 <h3>
                   <span className="mini-pill mini-pill--purple">Hidden</span>
-                  Private send amounts
+                  Private positions &amp; send amounts
                 </h3>
                 <ul className="trust-list">
+                  <li>
+                    <strong>Open positions in MagicBlock · Private</strong>
+                    <span>
+                      During a private Intel TDX session, open position size, side, entry price,
+                      margin, liquidation price, and live PnL are hidden from public observers and
+                      only readable by you, your backup, the keeper, and viewers you choose.
+                    </span>
+                  </li>
                   <li>
                     <strong>Amount of a private send (Beta)</strong>
                     <span>
@@ -944,22 +953,23 @@ export default function LandingPage() {
                   <li>
                     <strong>Wallets involved</strong>
                     <span>
-                      Private balances do not make wallets anonymous or unlinkable. Sender and
-                      receiver addresses remain public.
+                      Private balances hide transfer amounts only—sender and receiver wallet
+                      addresses remain public on Solana.
                     </span>
                   </li>
                   <li>
                     <strong>Amounts added &amp; withdrawn</strong>
                     <span>
-                      Deposits into and withdrawals out of private balances are public on-chain
-                      transactions.
+                      Deposits into and withdrawals out of private balances or trading accounts are
+                      public on-chain transactions.
                     </span>
                   </li>
                   <li>
-                    <strong>Positions, trading accounts &amp; backup wallets</strong>
+                    <strong>Standard / Fast positions, session boundaries &amp; backup wallets</strong>
                     <span>
-                      All perp positions, collateral accounts, session keys, and registered backup
-                      wallets live in public Solana accounts.
+                      Positions in Solana · Standard and MagicBlock · Fast, session delegation and
+                      net exit settlement, session keys, and registered backup wallets live in
+                      public Solana accounts.
                     </span>
                   </li>
                   <li>

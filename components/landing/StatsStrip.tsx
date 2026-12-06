@@ -39,9 +39,9 @@ const BASE_STATS: StatItem[] = [
   },
   {
     id: "guard",
-    value: "75s",
+    value: "60s",
     label: "On-chain guard",
-    note: "Mainnet Pyth price age shown in sec",
+    note: "Trustless Pyth price age (30s in ER)",
   },
   {
     id: "privacy",
