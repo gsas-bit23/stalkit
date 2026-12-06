@@ -3,17 +3,18 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "@/components/app-state";
 import { parseKey } from "@/components/positions";
-import { Button, Card, Empty, Field, Gate, short } from "@/components/ui";
+import { Button, Card, Empty, Field, Gate, PageHeader, short } from "@/components/ui";
 
 type Person = { wallet: string; display_name: string | null; bio: string | null; visibility: string; following: boolean; follows_me: boolean };
 
 export default function People() {
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-ink sm:text-3xl">People</h1>
-        <p className="mt-1 text-sm text-dim">Find traders, check who follows you, and open profiles with sign-to-view.</p>
-      </div>
+    <div className="mx-auto max-w-3xl space-y-6">
+      <PageHeader
+        badge="Social"
+        title="People"
+        subtitle="Find traders, check who follows you, and open profiles with sign-to-view."
+      />
       <Gate social why="Sign in to find and follow other traders."><List /></Gate>
     </div>
   );

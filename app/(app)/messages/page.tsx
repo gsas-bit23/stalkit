@@ -3,17 +3,18 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useApp } from "@/components/app-state";
 import { parseKey } from "@/components/positions";
-import { ago, Button, Card, Empty, Field, Gate, short, Wallet } from "@/components/ui";
+import { ago, Button, Card, Empty, Field, Gate, PageHeader, short, Wallet } from "@/components/ui";
 
 type Message = { id: number; sender: string; body: string; created_at: string };
 
 export default function Messages() {
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-ink sm:text-3xl">Messages</h1>
-        <p className="mt-1 text-sm text-dim">Direct wallet-to-wallet messages stored by this app.</p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        badge="Inbox"
+        title="Messages"
+        subtitle="Direct wallet-to-wallet messages stored by this app."
+      />
       <Gate social why="Sign in to read and send messages.">
         <Suspense><Inbox /></Suspense>
       </Gate>

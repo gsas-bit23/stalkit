@@ -1,6 +1,6 @@
 "use client";
 import { useApp, type Notification } from "@/components/app-state";
-import { ago, Button, Card, Empty, Gate, Wallet } from "@/components/ui";
+import { ago, Button, Card, Empty, Gate, PageHeader, Wallet } from "@/components/ui";
 import { explorerTx } from "@/lib/config";
 
 const TEXT: Record<string, string> = {
@@ -45,11 +45,12 @@ export default function Notifications() {
   const { inbox, get, refreshInbox } = useApp();
   const unread = inbox?.notifications.some((n) => !n.read);
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-ink sm:text-3xl">Notifications</h1>
-        <p className="mt-1 text-sm text-dim">Profile views, follows, messages, and on-chain position alerts.</p>
-      </div>
+    <div className="mx-auto max-w-3xl space-y-6">
+      <PageHeader
+        badge="Alerts"
+        title="Notifications"
+        subtitle="Profile views, follows, messages, and on-chain position alerts."
+      />
       <Gate social why="Sign in to see who viewed your profile.">
         <Card
           title="Recent"

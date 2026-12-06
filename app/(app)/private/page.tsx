@@ -73,7 +73,7 @@ function Content() {
   if (!ring) return (
     <Card className="animate-fade-up text-center">
       <div className="mx-auto mb-4 flex size-24 items-center justify-center rounded-3xl bg-raised/80 p-3">
-        <img src="/art/studio-asset-480.webp" alt="" loading="lazy" className="h-full w-auto object-contain drop-shadow-[0_10px_14px_rgba(45,31,112,0.16)]" />
+        <img src="/art/studio-asset-480.webp" alt="" decoding="async" className="h-full w-auto object-contain drop-shadow-[0_10px_14px_rgba(45,31,112,0.16)]" />
       </div>
       <p className="mx-auto mb-5 max-w-md text-sm leading-relaxed text-dim">
         Sign once to unlock it. The key is made from your signature and never leaves this browser.

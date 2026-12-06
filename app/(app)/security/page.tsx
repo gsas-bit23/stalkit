@@ -6,30 +6,25 @@ import { label, parseKey, PositionTable } from "@/components/positions";
 import { SecurityChapters } from "@/components/honesty/SecurityChapters";
 import { SessionKeyCard } from "@/components/session-key";
 import { underThreat } from "@/components/shell";
-import { Button, Card, Countdown, Field, Gate, money, short, useNow, Wallet } from "@/components/ui";
+import { Button, Card, Countdown, Field, Gate, money, PageHeader, short, useNow, Wallet } from "@/components/ui";
 
 export default function Security() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="studio-card flex flex-col items-start justify-between gap-4 overflow-hidden bg-gradient-to-r from-panel via-[#FAF8FF] to-raised/90 p-5 sm:flex-row sm:items-center sm:p-6">
-        <div className="min-w-0">
-          <span className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 text-xs font-semibold text-accent-deep">
-            <span className="size-1.5 rounded-full bg-accent" />
-            Safety net
-          </span>
-          <h1 className="text-2xl font-bold text-ink sm:text-3xl">Security</h1>
-          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-dim">
-            If your wallet is ever stolen, your backup wallet can stop the thief and pull everything to safety.
-          </p>
-        </div>
-        <div className="hidden h-24 w-48 shrink-0 overflow-hidden rounded-2xl bg-raised/50 sm:block">
-          <img
-            src="/art/studio-desk-800.webp"
-            alt=""
-            className="h-full w-full scale-110 object-cover object-right mix-blend-multiply"
-          />
-        </div>
-      </div>
+      <PageHeader
+        badge="Safety net"
+        title="Security"
+        subtitle="If your wallet is ever stolen, your backup wallet can stop the thief and pull everything to safety."
+        aside={
+          <div className="hidden h-24 w-48 overflow-hidden rounded-2xl bg-raised/50 sm:block">
+            <img
+              src="/art/studio-desk-800.webp"
+              alt=""
+              className="h-full w-full scale-110 object-cover object-right mix-blend-multiply"
+            />
+          </div>
+        }
+      />
       <div id="security-settings" className="space-y-5 scroll-mt-24">
         <Gate why="Connect the wallet you want to protect, or the backup wallet that protects it.">
           <Content />
