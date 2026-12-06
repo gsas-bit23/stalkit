@@ -20,7 +20,7 @@ import { liquidateUnhealthy, livePrices, type PriceSource } from "./keeper";
 import { explorerL1, logger, readPosition, readTx, rpc, sent, signTestPrice, teeExplorerTx, teeFor, teeSend, testMarketInfo, TEST_FEED, trustlessPrice, waitVisible } from "./private-lib";
 
 const NOTES = "/workspace/solperp-notes";
-const log = logger(`${NOTES}/privacy-full/e2e-private.log`);
+const log = logger(process.env.OUT || `${NOTES}/privacy-full/e2e-private.log`);
 const S = `${NOTES}/secrets`;
 function key(name: string) {
   const path = `${S}/${name}.json`;

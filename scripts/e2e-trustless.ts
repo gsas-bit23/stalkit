@@ -17,11 +17,11 @@ import * as perp from "../lib/perp";
 import { pythFeedAccount, waitFreshFeed } from "../lib/price-feeds";
 import { erOpenPrivate, privacyInstructions, privateSlots, SLOT_SECRET_MESSAGE, slotSecretFromSignature } from "../lib/privacy/program";
 import { TEE_VALIDATOR } from "../lib/private-er";
-import { connection, deployer, fund, ix, loadKey, program, send } from "./lib";
+import { connection, deployer, fund, ix, loadKey, program, send, sendPricedL1 } from "./lib";
 import { explorerL1, logger, readPosition, signTestPrice, teeExplorerTx, teeFor, teeSend, testMarketInfo, TEST_FEED, waitVisible } from "./private-lib";
 
 const NOTES = "/workspace/solperp-notes";
-const log = logger(`${NOTES}/privacy-full/e2e-trustless.log`);
+const log = logger(process.env.OUT || `${NOTES}/privacy-full/e2e-trustless.log`);
 const erConn = new Connection(ER_RPC_URL, { commitment: "confirmed", wsEndpoint: ER_WS_URL });
 const px = privacyInstructions(program);
 
@@ -131,17 +131,15 @@ async function main() {
   // =========================================================================
   // (a) Standard (Solana L1) open + close with Pyth receiver PriceUpdateV2
   // =========================================================================
-  log("\n## (a) Standard (Solana L1) open/close with Pyth receiver PriceUpdateV2 (SOL shard-0)");
-  const l1Feed = await waitFreshFeed(connection, SOL, "l1");
-  log(`SOL L1 Pyth feed ${l1Feed.account}: price=$${l1Feed.price.toFixed(4)}, age=${l1Feed.age}s, source=${l1Feed.source}`);
+  log("\n## (a) Standard (Solana L1) open/close with Pyth receiver PriceUpdateV2 (SOL, push or posted)");
   const l1PosId = new BN(Date.now());
   const l1PosPda = perp.positionPda(trader.publicKey, l1PosId);
   const l1Ref = { address: l1PosPda.toBase58(), market: SOL.address };
-  const l1OpenSig = await send("L1 open SOL LONG (Pyth receiver, NO signed price)", [
+  const l1OpenSig = await sendPricedL1("L1 open SOL LONG (Pyth receiver, NO signed price)", SOL, [
     ix.open(trader.publicKey, SOL, { id: l1PosId, long: true, size: perp.qty(0.25), margin: perp.usd(10) }),
   ], trader);
   log(`✓ [L1] open SOL LONG: ${explorerL1(l1OpenSig)}`);
-  const l1CloseSig = await send("L1 close SOL LONG (Pyth receiver, NO signed price)", [
+  const l1CloseSig = await sendPricedL1("L1 close SOL LONG (Pyth receiver, NO signed price)", SOL, [
     ix.close(trader.publicKey, l1Ref),
   ], trader);
   log(`✓ [L1] close SOL LONG: ${explorerL1(l1CloseSig)}`);

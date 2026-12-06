@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, sendAndConfirmTransaction, SystemProgram, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import { priorityFee } from "../lib/fees";
 import { freshPrice, priceInstruction } from "../lib/oracle";
-import { getProgram, instructions, MARKETS, marketPda, type Market, type MarketInfo } from "../lib/perp";
+import { getProgram, instructions, MARKETS, marketPda, PROGRAM_ID, type Market, type MarketInfo } from "../lib/perp";
+import { feedStatus } from "../lib/price-feeds";
+import { buildPostedPriceTxs, consumerTxIndex, fetchPythUpdates } from "../lib/pyth-post";
 
 const helius = process.env.HELIUS_API_KEY && `https://devnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}`;
 const RPC = process.env.RPC_URL || helius || "https://api.devnet.solana.com";
@@ -27,6 +29,56 @@ export async function send(label: string, ixs: (Promise<TransactionInstruction> 
   const sig = await sendAndConfirmTransaction(connection, new Transaction().add(await priorityFee(APP_URL), ...all), signers, { commitment: "confirmed" });
   console.log(`✓ ${label}\n  ${isLocal ? `local tx ${sig}` : `https://explorer.solana.com/tx/${sig}?cluster=devnet`}`);
   return sig;
+}
+/** Sends an L1 instruction bundle that reads a Pyth price feed. Uses the sponsored shard-0 push account when
+ *  fresh (<=50s old); otherwise posts a fresh Wormhole-verified Pyth update via /api/oracle/update + lib/pyth-post.ts
+ *  and closes the temporary update account afterwards. */
+export async function sendPricedL1(
+  label: string,
+  m: Market,
+  ixs: (Promise<TransactionInstruction> | TransactionInstruction)[],
+  ...signers: Keypair[]
+) {
+  const s = await feedStatus(connection, m, "l1");
+  if (s.ok && s.age <= 50) return send(label, ixs, ...signers);
+  const all = await Promise.all(ixs);
+  const u = await fetchPythUpdates([m.feedId], { base: APP_URL });
+  const txs = await buildPostedPriceTxs({
+    connection,
+    payer: signers[0].publicKey,
+    feedIds: [m.feedId],
+    updates: u.map((x) => x.update),
+    ixs: all,
+    microLamports: 5_000,
+  });
+  const mainIdx = consumerTxIndex(txs, PROGRAM_ID);
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+  const sigs: string[] = [];
+  let mainErr: unknown = null;
+  for (let i = 0; i < txs.length; i++) {
+    const { tx, signers: ephem } = txs[i];
+    if (mainErr && i <= mainIdx) continue;
+    tx.message.recentBlockhash = blockhash;
+    const req = new Set(tx.message.staticAccountKeys.slice(0, tx.message.header.numRequiredSignatures).map((k) => k.toBase58()));
+    const needed = [...signers, ...ephem].filter((k) => req.has(k.publicKey.toBase58()));
+    tx.sign(needed);
+    try {
+      const sig = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: false, maxRetries: 3 });
+      const c = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+      if (c.value.err) throw new Error(`${label}: ${sig} failed ${JSON.stringify(c.value.err)}`);
+      sigs[i] = sig;
+    } catch (e) {
+      if (i === mainIdx) {
+        mainErr = e;
+        continue;
+      }
+      if (!mainErr) throw e;
+    }
+  }
+  if (mainErr) throw mainErr;
+  const main = sigs[mainIdx];
+  console.log(`✓ ${label} (posted fresh Pyth update, source ${u[0].source})\n  ${isLocal ? `local tx ${main}` : `https://explorer.solana.com/tx/${main}?cluster=devnet`}`);
+  return main;
 }
 export const fund = (to: PublicKey, sol: number) => SystemProgram.transfer({ fromPubkey: deployer.publicKey, toPubkey: to, lamports: Math.round(sol * LAMPORTS_PER_SOL) });
 

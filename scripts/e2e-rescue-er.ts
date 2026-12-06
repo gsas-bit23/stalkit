@@ -12,7 +12,7 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, Transaction, type TransactionIns
 import { confirmErFast, DELEGATION_PROGRAM_ID, ER_RPC_URL, ER_SLOT_IDS, ER_VALIDATOR, ER_WS_URL, erExplorerTx, waitForOwner } from "../lib/er";
 import * as perp from "../lib/perp";
 import { waitFreshFeed } from "../lib/price-feeds";
-import { connection, deployer, fund, loadKey, program, send } from "./lib";
+import { connection, deployer, fund, loadKey, program, send, sendPricedL1 } from "./lib";
 
 const erConn = new Connection(ER_RPC_URL, { commitment: "confirmed", wsEndpoint: ER_WS_URL });
 const ix = perp.instructions(program);
@@ -58,6 +58,32 @@ async function main() {
   const bInfo = await connection.getAccountInfo(bPda, "confirmed");
   if (bInfo?.owner.equals(DELEGATION_PROGRAM_ID)) {
     throw new Error("Expected backup_trader to be undelegated on L1 for this test");
+  }
+
+  // Pre-cleanup: if a previous interrupted run left a pending rescue, open slot, or unsettled delta on L1, recover it first
+  const preLedger = await perp.fetchErLedger(program, victim.publicKey).catch(() => null);
+  if (preLedger && preLedger.pendingRescueCollateral > 0) {
+    const preClaimIxs: Promise<TransactionInstruction>[] = [
+      ...(!bInfo ? [ix.initTrader(backup.publicKey, backup.publicKey)] : []),
+      ix.claimErRescue(victim.publicKey, backup.publicKey),
+    ];
+    const claimPre = await send("pre-cleanup: claim pending_rescue from earlier run", preClaimIxs, backup);
+    log(`✓ [L1] pre-cleanup claim_er_rescue: https://explorer.solana.com/tx/${claimPre}?cluster=devnet`);
+  }
+  const preSlotInfo = await connection.getAccountInfo(slotPda, "confirmed");
+  if (preSlotInfo && preSlotInfo.owner.equals(perp.PROGRAM_ID)) {
+    const prePos = await program.account.position.fetchNullable(slotPda).catch(() => null);
+    if (prePos && !prePos.size.isZero()) {
+      const mkt = perp.MARKETS.find((m) => m.address === prePos.market.toBase58()) ?? perp.MARKETS.find((m) => m.symbol === "SOL")!;
+      const closer = prePos.owner.equals(backup.publicKey) ? backup : victim;
+      const closePre = await sendPricedL1("pre-cleanup: close leftover position in slot 0", mkt, [ix.close(closer.publicKey, { address: slotPda.toBase58(), market: mkt.address })], closer);
+      log(`✓ [L1] pre-cleanup close slot 0: https://explorer.solana.com/tx/${closePre}?cluster=devnet`);
+    }
+  }
+  const preLedger2 = await perp.fetchErLedger(program, victim.publicKey).catch(() => null);
+  if (preLedger2 && preLedger2.deltas.length > 0) {
+    const settlePre = await send("pre-cleanup: settle_er_market", preLedger2.deltas.map((d) => ix.settleErMarket(victim.publicKey, d.market)), backup);
+    log(`✓ [L1] pre-cleanup settle_er_market: https://explorer.solana.com/tx/${settlePre}?cluster=devnet`);
   }
 
   // 1. Setup victim on L1: ensure trader, backup set, collateral >= 50, er_ledger, slot
@@ -122,9 +148,8 @@ async function main() {
   if (!posAfter.owner.equals(backup.publicKey)) throw new Error("Position owner is not backup!");
 
   // 6. Verify attacker/victim CANNOT close or control the rescued position on L1
-  await waitFreshFeed(connection, sol, "l1");
   try {
-    await send("victim attempts to close rescued position (MUST FAIL)", [ix.close(victim.publicKey, posRef)], victim);
+    await sendPricedL1("victim attempts to close rescued position (MUST FAIL)", sol, [ix.close(victim.publicKey, posRef)], victim);
     throw new Error("SECURITY FAILURE: victim was able to close rescued position!");
   } catch (e) {
     if (String(e).includes("SECURITY FAILURE")) throw e;
@@ -143,8 +168,8 @@ async function main() {
   log(`✓ [L1] Backup collateral: ${backupBefore} -> ${backupAfter} mUSDC (+${(backupAfter - backupBefore).toFixed(2)})`);
   if (backupAfter <= backupBefore) throw new Error("Backup collateral did not increase after claim_er_rescue!");
 
-  // Close rescued position as backup on L1 (trustless Pyth receiver feed) and settle ER market delta
-  const closeSig = await send("L1 backup closes rescued position", [ix.close(backup.publicKey, posRef)], backup);
+  // Close rescued position as backup on L1 (trustless Pyth receiver feed or posted update) and settle ER market delta
+  const closeSig = await sendPricedL1("L1 backup closes rescued position", sol, [ix.close(backup.publicKey, posRef)], backup);
   log(`✓ [L1] backup close rescued position: https://explorer.solana.com/tx/${closeSig}?cluster=devnet`);
 
   const finalLedger = await perp.fetchErLedger(program, victim.publicKey);
