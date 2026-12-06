@@ -79,7 +79,7 @@ export function Chart({ market, positions }: { market: Market; positions: Positi
             <button
               key={r}
               onClick={() => setRange(r)}
-              className={`min-h-[44px] min-w-[44px] rounded-full px-3 text-xs font-semibold transition-all sm:min-h-[36px] sm:min-w-0 ${
+              className={`min-h-[44px] min-w-[44px] rounded-full px-3 text-xs font-semibold transition-all lg:min-h-[36px] lg:min-w-0 ${
                 r === range ? "studio-pill-active text-ink" : "text-dim hover:text-ink"
               }`}
             >

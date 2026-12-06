@@ -88,11 +88,11 @@ export function ModeSelector() {
       </div>
       {gated && <p className="mt-2 text-xs text-dim" data-testid="mode-gate-reason">{gated}{active ? " Exit your session to trade it." : ""}</p>}
       <details className="mt-2 text-xs">
-        <summary className="flex min-h-[44px] cursor-pointer items-center font-medium text-dim hover:text-ink sm:min-h-[32px]">What&apos;s visible in this mode</summary>
+        <summary className="flex min-h-[44px] cursor-pointer items-center font-medium text-dim hover:text-ink lg:min-h-[32px]">What&apos;s visible in this mode</summary>
         <div className="mt-1 space-y-1.5 rounded-xl border border-line/70 bg-bg/70 p-2.5 text-dim">
           {vis.hidden.length > 0 && <p><b className="font-semibold text-ink">Hidden:</b> {vis.hidden.join(" · ")}</p>}
           <p><b className="font-semibold text-ink">Visible:</b> {vis.visible.join(" · ")}</p>
-          <Link href="/private#modes" className="inline-flex min-h-[44px] items-center font-medium text-accent-deep hover:underline sm:min-h-0">Compare all three modes →</Link>
+          <Link href="/private#modes" className="inline-flex min-h-[44px] items-center font-medium text-accent-deep hover:underline lg:min-h-0">Compare all three modes →</Link>
         </div>
       </details>
     </div>
