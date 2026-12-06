@@ -97,7 +97,7 @@ pub fn upsert_permission<'info>(
     require_keys_eq!(*permission.key, expected, PerpError::BadPermission);
     require_keys_eq!(*p.permission_program.key, PERMISSION_PROGRAM_ID, PerpError::BadPermission);
     let args = EphemeralMembersArgs { is_private: true, members };
-    if permission.owner == &PERMISSION_PROGRAM_ID && permission.lamports() > 0 {
+    if permission_exists(permission) {
         UpdateEphemeralPermissionCpi {
             payer: target.clone(),
             permissioned_account: target.clone(),
@@ -149,7 +149,13 @@ pub fn classify<'info>(ai: &'info AccountInfo<'info>, owner: &Pubkey, trader_key
     Ok(Target::Ledger(l.bump))
 }
 
+/// Ephemeral accounts hold 0 lamports on the ER (their rent sits in the ephemeral vault), so existence
+/// is "owned by the Permission Program and has data".
+pub fn permission_exists(permission: &AccountInfo) -> bool {
+    permission.owner == &PERMISSION_PROGRAM_ID && permission.data_len() > 0
+}
+
 /// A permission account that exists on this ER means the session is private.
 pub fn is_private_session(permission: &AccountInfo) -> bool {
-    permission.owner == &PERMISSION_PROGRAM_ID && permission.lamports() > 0
+    permission_exists(permission)
 }

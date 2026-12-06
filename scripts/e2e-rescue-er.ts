@@ -164,7 +164,7 @@ async function main() {
 
   const deployerSol = (await connection.getBalance(deployer.publicKey)) / LAMPORTS_PER_SOL;
   log(`PASS — Mid-session ER backup rescue verified end-to-end. Deployer SOL remaining: ${deployerSol.toFixed(6)} SOL`);
-  writeFileSync("../solperp-notes/e2e-rescue-er.txt", lines.join("\n") + "\n");
+  writeFileSync(process.env.OUT || "../solperp-notes/e2e-rescue-er.txt", lines.join("\n") + "\n");
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });
