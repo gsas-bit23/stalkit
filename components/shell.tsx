@@ -110,7 +110,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
       <header ref={headerRef} data-app-nav className="sticky top-0 z-30 border-b border-line/80 bg-panel/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:gap-y-2.5 sm:px-5 sm:py-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:gap-y-2.5 sm:px-5 sm:py-3 lg:gap-x-3">
           <Link ref={brandRef} href="/trade" className="group flex min-h-[44px] items-center gap-2.5 pr-1">
             <img
               src="/art/studio-logo-192.webp"
@@ -170,7 +170,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   key={href}
                   href={href}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap transition-all lg:min-h-[36px] ${
+                  className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap transition-all lg:min-h-[36px] lg:px-3 ${
                     active
                       ? "studio-pill-active font-semibold text-ink"
                       : "text-dim hover:text-ink"

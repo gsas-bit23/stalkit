@@ -83,10 +83,11 @@ function useAppState() {
   useEffect(() => { erBlockhashRef.current = null; }, [erConn]);
 
   // ---- prefetch signed prices every 2s so pressing Trade needs no extra price round trip
-  // ---- background probes stop with the page: abort in-flight polling on pagehide / unmount (no failed-request noise)
+  // ---- background probes stop with the page: abort in-flight polling on pagehide. Not on unmount: the provider
+  // remounts once on load (wallet adapter), and aborting there would only cancel requests the remount re-issues.
   useEffect(() => {
     window.addEventListener("pagehide", abortProbes);
-    return () => { window.removeEventListener("pagehide", abortProbes); abortProbes(); };
+    return () => window.removeEventListener("pagehide", abortProbes);
   }, []);
 
   useEffect(() => {
