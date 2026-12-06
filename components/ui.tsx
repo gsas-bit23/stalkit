@@ -184,7 +184,7 @@ export function Gate({ why, social, children }: { why: string; social?: boolean;
       </div>
       <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-3 py-1 text-xs font-semibold text-accent-deep">
         <span className="size-1.5 rounded-full bg-accent" />
-        {me ? "Wallet signature" : "Connect wallet"}
+        {me ? "Wallet signature" : "Wallet needed"}
       </span>
       <p className="mx-auto mb-6 max-w-md text-sm leading-relaxed text-dim">{why}</p>
       {me ? (

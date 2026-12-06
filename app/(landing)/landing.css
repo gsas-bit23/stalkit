@@ -840,7 +840,7 @@
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   align-items: center;
   gap: clamp(24px, 4vw, 56px);
-  padding: clamp(28px, 4.5vw, 60px) clamp(64px, 7.5vw, 96px) clamp(28px, 4.5vw, 60px) clamp(24px, 4.5vw, 60px);
+  padding: clamp(28px, 4.5vw, 60px) clamp(24px, 4.5vw, 60px);
 }
 
 .holo .chapter-copy {
@@ -2640,6 +2640,12 @@
   }
 }
 
+@media (min-width: 640px) and (max-width: 1399.98px) {
+  .holo .chapter-stack-track {
+    padding-right: calc(44px + clamp(8px, 1.8vw, 24px) + 16px);
+  }
+}
+
 @media (max-width: 860px) {
   .holo .nav-links,
   .holo .nav-actions .btn--ghost {
@@ -2687,6 +2693,9 @@
     padding: 6px 7px;
     font-size: 0.64rem;
   }
+  .holo .chapter-stack-track {
+    padding-right: 68px;
+  }
   .holo .chapter-panel {
     top: calc(var(--h-nav-h) + 8px);
     min-height: auto;
@@ -2695,7 +2704,7 @@
     grid-template-columns: 1fr;
     align-content: start;
     gap: 16px;
-    padding: 28px 54px 28px 24px;
+    padding: 28px 24px;
   }
   .holo .chapter-copy {
     gap: 12px;
@@ -2714,7 +2723,7 @@
     border-radius: 16px;
   }
   .holo .chapter-rail {
-    margin-right: 4px;
+    margin-right: 8px;
   }
   .holo .chapter-rail-pill {
     min-width: 28px;
