@@ -13,8 +13,9 @@ function useActiveSection(ids: string[]) {
     const visible = new Map<string, number>();
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) {
-        if (e.isIntersecting) visible.set(e.target.id, e.boundingClientRect.top);
-        else visible.delete(e.target.id);
+        const id = e.target.id.replace(/^sec-/, "");
+        if (e.isIntersecting) visible.set(id, e.boundingClientRect.top);
+        else visible.delete(id);
       }
       // The first section (in page order) that is on screen wins.
       const first = ids.find((id) => visible.has(id));

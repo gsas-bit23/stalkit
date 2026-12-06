@@ -102,8 +102,7 @@ const termIds = new Set(GLOSSARY.map((t) => t.id));
 export const isGlossaryId = (id: string) => termIds.has(id);
 
 const marketRows: Inline[][] = MARKETS.map((m) => [
-  `**${m.symbol}**`,
-  m.name,
+  `**${m.symbol}** ${m.name}`,
   `${m.maxLeverage}x`,
   m.paused
     ? "Paused"
@@ -206,7 +205,7 @@ export const DOCS: DocSection[] = [
     keywords: ["sol", "btc", "eth", "hype", "ray", "jitosol", "jup", "pyth", "jto", "msol", "inf", "jlp", "ore", "paused", "standard only", "leverage", "list"],
     blocks: [
       { kind: "p", text: `Stalkit lists ${MARKETS.length} markets. ${LIVE_MARKET_COUNT} are live. Each market has its own price feed, leverage limit and money pool, so a loss in one market cannot drain another.` },
-      { kind: "table", caption: "All markets", head: ["Market", "Name", "Max leverage", "Modes"], rows: marketRows },
+      { kind: "table", caption: "All markets", head: ["Market", "Max leverage", "Modes"], rows: marketRows },
       { kind: "sub", id: "paused", title: "Why HYPE and RAY are paused" },
       { kind: "p", text: "Nobody keeps a fresh Pyth price for them on Solana mainnet. Without a fresh price the program refuses to trade, so they are paused." },
       { kind: "sub", id: "standard-only", title: "Why some markets are Standard only" },

@@ -165,7 +165,7 @@ export function Shell({ children }: { children: ReactNode }) {
               data-fade-left={strip.edges.left || undefined}
               data-fade-right={strip.edges.right || undefined}
               aria-label="Primary"
-              className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto overscroll-x-contain scroll-px-4 rounded-full p-1 lg:w-auto"
+              className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto lg:gap-0.5 overscroll-x-contain scroll-px-4 rounded-full p-1 lg:w-auto"
             >
               {nav.map(([href, label, n]) => {
                 const active = path.startsWith(href);
@@ -174,7 +174,7 @@ export function Shell({ children }: { children: ReactNode }) {
                     key={href}
                     href={href}
                     aria-current={active ? "page" : undefined}
-                    className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap transition-all sm:px-3.5 lg:min-h-[40px] lg:px-3 ${
+                    className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap transition-all sm:px-3.5 lg:min-h-[40px] lg:px-2.5 lg:text-[13px] ${
                       active
                         ? "studio-pill-active font-semibold text-ink"
                         : "text-dim hover:text-ink"

@@ -88,28 +88,30 @@ export function Steps({ items }: { items: { title: string; body: string }[] }) {
   );
 }
 
-/** Comparison table: a real table from 640px, stacked cards below so nothing scrolls sideways. */
+/** Comparison table. Up to 3 columns it is a real table at every width; wider tables become stacked cards
+ *  below 640px so nothing scrolls sideways. */
 export function CompareTable({ caption, head, rows }: { caption: string; head: string[]; rows: string[][] }) {
+  const narrow = head.length <= 3;
   return (
     <figure className="my-4">
-      <div className="hidden overflow-hidden rounded-2xl border border-line sm:block">
+      <div className={`overflow-hidden rounded-2xl border border-line ${narrow ? "" : "hidden sm:block"}`}>
         <table className="w-full border-collapse text-left text-sm">
           <caption className="sr-only">{caption}</caption>
           <thead className="bg-raised/60">
-            <tr>{head.map((h, i) => <th key={i} scope="col" className="px-3.5 py-2.5 text-xs font-semibold text-ink">{h}</th>)}</tr>
+            <tr>{head.map((h, i) => <th key={i} scope="col" className="px-3 py-2.5 text-xs font-semibold text-ink sm:px-3.5">{h}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-line/70">
             {rows.map((r, i) => (
               <tr key={i} className="align-top">
                 {r.map((c, j) => j === 0
-                  ? <th key={j} scope="row" className="px-3.5 py-2.5 font-medium text-ink"><Inline text={c} /></th>
-                  : <td key={j} className="px-3.5 py-2.5 text-dim"><Inline text={c} /></td>)}
+                  ? <th key={j} scope="row" className="px-3 py-2.5 font-medium text-ink sm:px-3.5"><Inline text={c} /></th>
+                  : <td key={j} className="px-3 py-2.5 text-dim sm:px-3.5"><Inline text={c} /></td>)}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <ul className="space-y-2 sm:hidden" aria-label={caption}>
+      {!narrow && <ul className="space-y-2 sm:hidden" aria-label={caption}>
         {rows.map((r, i) => (
           <li key={i} className="rounded-2xl border border-line/80 bg-bg/70 p-3.5 text-sm">
             <p className="font-semibold text-ink"><Inline text={r[0] || head[0]} /></p>
@@ -123,7 +125,7 @@ export function CompareTable({ caption, head, rows }: { caption: string; head: s
             </dl>
           </li>
         ))}
-      </ul>
+      </ul>}
     </figure>
   );
 }
