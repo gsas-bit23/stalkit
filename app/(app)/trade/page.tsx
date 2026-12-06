@@ -7,7 +7,9 @@ import { Positions, Incoming } from "@/components/positions";
 import { SessionKeyCard } from "@/components/session-key";
 import { ExecutionCard } from "@/components/privacy/execution-card";
 import { amount, Button, Card, ConnectButton, Countdown, Field, Logo, money, price$, Row, useNow } from "@/components/ui";
-import { liquidationPrice, LIVE_MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
+import { getErConnection } from "@/lib/er";
+import { feedStatus } from "@/lib/price-feeds";
+import { liquidationPrice, LIVE_MARKETS, positionPda, px, qty, usd, type Market, type Position, type PythPrice } from "@/lib/perp";
 
 const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), { ssr: false, loading: () => <div className="h-[448px] rounded-2xl bg-bg/60" /> });
 const age = (p: PythPrice, now: number) => Math.max(0, Math.round(now - p.publishedAt));
@@ -151,6 +153,23 @@ function useDayChange(product: string | null) {
   return change;
 }
 
+/** Whether MagicBlock rollups have a live price for this market right now. Markets without a Lazer feed (and
+ *  any Lazer feed MagicBlock does not publish) read a cloned Solana Pyth account inside the rollup, which devnet
+ *  does not keep fresh, so they trade in Solana · Standard only. Checked on the public Fast ER; the Private TEE
+ *  gets the same MagicBlock oracle accounts. */
+function useErPrice(m: Market, on: boolean) {
+  const [ok, setOk] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    const check = () => feedStatus(getErConnection(), m, "er").then((s) => live && setOk(s.ok)).catch(() => live && setOk(false));
+    setOk(null); void check();
+    const t = setInterval(check, 15_000);
+    return () => { live = false; clearInterval(t); };
+  }, [m, on]);
+  return ok;
+}
+
 function Ticket() {
   const {
     me, publicKey, market, prices, trader, maxPriceAge,
@@ -167,7 +186,9 @@ function Ticket() {
   const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
   const overSessionCap = sessionLive && agentSession!.maxMargin > 0 && m > agentSession!.maxMargin;
   const useSession = sessionLive && !overSessionCap;
-  const useEr = fastMode && erDelegated && erFreeAddresses.length > 0;
+  const erPrice = useErPrice(market, fastMode && erDelegated);
+  const erNoPrice = fastMode && erDelegated && erPrice === false;
+  const useEr = fastMode && erDelegated && erFreeAddresses.length > 0 && !erNoPrice;
   const erName = erVenue === "private" ? "MagicBlock · Private" : "MagicBlock · Fast";
   const erBlockedForL1 = !fastMode && erDelegated;
   // Entry pays the confidence spread, so size a hair under the cap instead of failing at full leverage.
@@ -243,14 +264,16 @@ function Ticket() {
         <Row k="Fee">{money(fee)} mUSDC</Row>
       </div>
       {!me ? <ConnectButton className="w-full" /> : (
-        <Button tone={long ? "up" : "down"} className="w-full py-3" disabled={m < 1 || cost > free || !p || stale || erBlockedForL1 || (fastMode && erDelegated && erFreeAddresses.length === 0)} onClick={submit}>
+        <Button tone={long ? "up" : "down"} className="w-full py-3" disabled={m < 1 || cost > free || !p || stale || erBlockedForL1 || erNoPrice || (fastMode && erDelegated && erFreeAddresses.length === 0)} onClick={submit}>
           {stale ? "Waiting for a Pyth price"
+            : erNoPrice ? "Solana · Standard only for this market"
             : erBlockedForL1 ? "Settle Fast Mode to trade on Solana"
             : (fastMode && erDelegated && erFreeAddresses.length === 0) ? "All slots open (close one)"
             : cost > free ? "Not enough collateral"
             : `Open ${long ? "long" : "short"}${useEr ? (erVenue === "private" ? " (private)" : " (ER)") : ""}${useSession ? " · 1-click" : ""}`}
         </Button>
       )}
+      {erNoPrice && <p className="mt-2.5 text-xs text-dim">{market.symbol} has no live price inside MagicBlock rollups right now, so it cannot trade in {erName} mode. Settle your session and use Solana · Standard to trade it.</p>}
       {overSessionCap && <p className="mt-2.5 text-xs text-dim">Over session limit ({money(agentSession!.maxMargin)} mUSDC): this order will ask your main wallet to sign.</p>}
       {market.community && <p className="mt-3 text-xs text-dim">{market.symbol} uses a community-maintained Pyth price account. The prices are Pyth's own and are checked before every trade.</p>}
       {price && old > maxPriceAge - 10 && <p className="mt-3 text-xs text-dim">Pyth refreshes this price about once a minute. Your order will wait for the next update.</p>}
