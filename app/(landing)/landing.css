@@ -434,6 +434,7 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--h-ink-muted);
+  white-space: nowrap;
   transition: color 0.2s ease;
   padding-block: 8px;
 }
@@ -2332,6 +2333,11 @@
   gap: 8px;
 }
 
+.holo .market-card-top .ticker-lev {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .holo .market-sym {
   font-family: var(--h-display);
   font-weight: 800;
@@ -2572,6 +2578,19 @@
 /* ==========================================================================
    Responsive Breakpoints (Mobile-first down to 390px, zero overflow)
    ========================================================================== */
+@media (max-width: 1180px) and (min-width: 861px) {
+  .holo .nav-links {
+    gap: 18px;
+  }
+  .holo .hero-content {
+    max-width: calc(100% - 265px);
+  }
+  .holo .hero-coin-stage {
+    right: 2%;
+    width: clamp(200px, 22vw, 250px);
+  }
+}
+
 @media (max-width: 1120px) {
   .holo .stats-grid {
     grid-template-columns: repeat(3, 1fr);
@@ -2650,19 +2669,33 @@
     z-index: 5;
   }
   .holo .steps-grid,
-  .holo .trust-grid,
-  .holo .cta-band {
+  .holo .trust-grid {
     grid-template-columns: 1fr;
+  }
+  .holo .positions-wrap {
+    padding: 12px 10px;
+  }
+  .holo .positions-table {
+    min-width: 0;
+    font-size: 0.68rem;
+  }
+  .holo .positions-table th,
+  .holo .positions-table td {
+    padding: 10px 4px;
+  }
+  .holo .positions-table .tbl-btn {
+    padding: 6px 7px;
+    font-size: 0.64rem;
   }
   .holo .chapter-panel {
     top: calc(var(--h-nav-h) + 8px);
-    min-height: calc(100svh - var(--h-nav-h) - 16px);
+    min-height: auto;
   }
   .holo .chapter-panel-inner {
     grid-template-columns: 1fr;
-    align-content: center;
-    gap: 14px;
-    padding: 18px 52px 18px 18px;
+    align-content: start;
+    gap: 16px;
+    padding: 28px 54px 28px 24px;
   }
   .holo .chapter-copy {
     gap: 12px;
@@ -2773,15 +2806,23 @@
   /* Visible horizontal scroll-snap affordance on mobile */
   .holo .mobile-carousel-hint {
     display: flex;
+    width: fit-content;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: center;
     gap: 6px;
-    margin: 0 0 8px;
+    margin: 0 0 10px auto;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(91, 233, 255, 0.28);
+    background: rgba(91, 233, 255, 0.08);
     font-family: var(--h-mono);
     font-size: 0.7rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--h-cyan);
+  }
+  .holo .cta-band {
+    grid-template-columns: 1fr;
   }
 
   /* Compact hero on < 640px: hide decorative 3D coin, tighten vertical rhythm */
@@ -2832,6 +2873,12 @@
   }
   .holo .chapter-rail-overlay::after {
     content: "Swipe 01–03 →";
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(91, 233, 255, 0.28);
+    background: rgba(91, 233, 255, 0.08);
     font-family: var(--h-mono);
     font-size: 0.7rem;
     letter-spacing: 0.06em;

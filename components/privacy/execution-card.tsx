@@ -58,7 +58,7 @@ export function ModeSelector() {
           )}
         </span>
       </div>
-      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-line bg-bg p-1" role="radiogroup" aria-label="Execution mode">
+      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-line bg-bg p-1 lg:grid-cols-1 xl:grid-cols-3" role="radiogroup" aria-label="Execution mode">
         {MODES.map((c) => {
           const can = canPick(c), on = effective === c;
           return (
@@ -72,7 +72,7 @@ export function ModeSelector() {
               disabled={!can.ok && !on}
               title={can.ok ? EXECUTION_LABEL[c] : can.reason}
               onClick={() => pick(c)}
-              className={`flex min-h-[52px] flex-col items-center justify-center rounded-xl px-1.5 py-1.5 text-center transition-all disabled:cursor-not-allowed disabled:opacity-45 ${
+              className={`flex min-h-[52px] flex-col items-center justify-center rounded-xl px-1.5 py-1.5 text-center transition-all disabled:cursor-not-allowed disabled:opacity-45 lg:min-h-[44px] lg:flex-row lg:items-center lg:justify-between lg:gap-2 lg:px-3 lg:py-2 lg:text-left xl:min-h-[52px] xl:flex-col xl:justify-center xl:gap-0 xl:px-1.5 xl:py-1.5 xl:text-center ${
                 on
                   ? c === "private" ? "bg-panel text-ink shadow-[0_4px_12px_-6px_rgba(124,92,255,0.45)] ring-1 ring-accent/50"
                     : c === "fast" ? "bg-panel text-ink shadow-[0_4px_12px_-6px_rgba(16,185,129,0.4)] ring-1 ring-up/40"
@@ -80,8 +80,8 @@ export function ModeSelector() {
                   : "text-dim hover:bg-panel/70 hover:text-ink"
               }`}
             >
-              <span className="text-[11px] font-semibold leading-tight sm:text-xs">{EXECUTION_LABEL[c]}</span>
-              <span className="mt-0.5 text-[10px] leading-tight text-dim">{can.ok ? MODE_HELPER[c] : "Unavailable"}</span>
+              <span className="text-[11px] font-semibold leading-tight sm:text-xs lg:shrink-0">{EXECUTION_LABEL[c]}</span>
+              <span className="mt-0.5 text-[10px] leading-tight text-dim lg:mt-0 lg:text-right xl:mt-0.5 xl:text-center">{can.ok ? MODE_HELPER[c] : "Unavailable"}</span>
             </button>
           );
         })}

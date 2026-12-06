@@ -114,7 +114,7 @@ function TokenAvatar({ symbol, icon }: { symbol: string; icon?: string }) {
         alt=""
         width={34}
         height={34}
-        loading="lazy"
+        loading="eager"
         onError={() => setFailed(true)}
         className={styles.avatar}
       />

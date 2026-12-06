@@ -38,9 +38,9 @@ export function Button({ tone = "plain", className = "", onClick, ...p }: Button
 export const Card = ({ title, aside, children, className = "" }: { title?: string; aside?: ReactNode; children: ReactNode; className?: string }) => (
   <section className={`studio-card p-5 sm:p-6 ${className}`}>
     {title && (
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-ink">{title}</h2>
-        {aside}
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <h2 className="min-w-[12rem] flex-1 text-lg font-bold text-ink">{title}</h2>
+        {aside && <div className="shrink-0">{aside}</div>}
       </div>
     )}
     {children}

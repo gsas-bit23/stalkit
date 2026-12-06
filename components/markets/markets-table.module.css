@@ -119,15 +119,58 @@
   border: 0;
 }
 
-/* ------------------------------------------------------------------ Desktop table (>= 1024px) */
+/* ------------------------------------------------------------------ Desktop & tablet table (>= 768px) */
 
 .desktopWrap {
   display: none;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .desktopWrap {
     display: block;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .th {
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    padding: 11px 6px;
+  }
+
+  .td {
+    padding: 11px 6px;
+  }
+
+  .th:first-child,
+  .td:first-child {
+    padding-left: 12px;
+  }
+
+  .th:last-child,
+  .td:last-child {
+    padding-right: 12px;
+  }
+
+  /* Hide Funding column on tablet so remaining 5 columns + Trade button breathe cleanly */
+  .th:nth-child(6),
+  .td:nth-child(6) {
+    display: none;
+  }
+
+  .sortBtn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 4px;
+    margin: -4px;
+    gap: 3px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .th:nth-child(6),
+  .td:nth-child(6) {
+    display: table-cell;
   }
 }
 
@@ -529,6 +572,35 @@
   cursor: not-allowed;
 }
 
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .marketCell {
+    gap: 8px;
+  }
+
+  .avatar,
+  .avatarFallback {
+    width: 28px;
+    height: 28px;
+  }
+
+  .tdNum {
+    font-size: 13px;
+  }
+
+  .changePill {
+    font-size: 12px;
+    padding: 3px 7px;
+  }
+
+  .tradeBtn {
+    height: 44px;
+    min-height: 44px;
+    min-width: 60px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+}
+
 /* ------------------------------------------------------------------ Cell Flash Keyframes */
 
 @keyframes flashUpA {
@@ -676,14 +748,14 @@
   border-radius: 9999px;
 }
 
-/* ------------------------------------------------------------------ Mobile & tablet stacked cards (< 1024px) */
+/* ------------------------------------------------------------------ Mobile stacked cards (< 768px) */
 
 .mobileWrap {
   display: flex;
   flex-direction: column;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .mobileWrap {
     display: none;
   }

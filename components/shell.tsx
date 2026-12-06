@@ -80,7 +80,7 @@ function useNavStrip(path: string) {
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [measure]);
-  const fade = 28;
+  const fade = 38;
   const mask = edges.left || edges.right
     ? `linear-gradient(to right, ${edges.left ? "transparent" : "#000"} 0, #000 ${edges.left ? fade : 0}px, #000 calc(100% - ${edges.right ? fade : 0}px), ${edges.right ? "transparent" : "#000"} 100%)`
     : undefined;
@@ -154,38 +154,56 @@ export function Shell({ children }: { children: ReactNode }) {
             )}
           </div>
 
-          <nav
-            ref={strip.ref}
-            onScroll={strip.onScroll}
-            style={strip.style}
-            data-fade-left={strip.edges.left || undefined}
-            data-fade-right={strip.edges.right || undefined}
-            aria-label="Primary"
-            className="no-scrollbar order-2 flex w-full items-center gap-1 overflow-x-auto overscroll-x-contain scroll-px-4 rounded-full border border-line/80 bg-bg/90 p-1 lg:order-none lg:w-auto"
-          >
-            {nav.map(([href, label, n]) => {
-              const active = path.startsWith(href);
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  aria-current={active ? "page" : undefined}
-                  className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap transition-all lg:min-h-[40px] lg:px-3 ${
-                    active
-                      ? "studio-pill-active font-semibold text-ink"
-                      : "text-dim hover:text-ink"
-                  }`}
-                >
-                  {label}
-                  {!!n && (
-                    <span className="ml-1.5 inline-flex min-w-[20px] items-center justify-center rounded-full bg-accent-deep px-1.5 py-0.5 text-[11px] font-bold text-white">
-                      {n}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
+          <div className="relative order-2 w-full lg:order-none lg:w-auto">
+            <nav
+              ref={strip.ref}
+              onScroll={strip.onScroll}
+              style={strip.style}
+              data-fade-left={strip.edges.left || undefined}
+              data-fade-right={strip.edges.right || undefined}
+              aria-label="Primary"
+              className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto overscroll-x-contain scroll-px-4 rounded-full border border-line/80 bg-bg/90 p-1 lg:w-auto"
+            >
+              {nav.map(([href, label, n]) => {
+                const active = path.startsWith(href);
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    aria-current={active ? "page" : undefined}
+                    className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap transition-all sm:px-3.5 lg:min-h-[40px] lg:px-3 ${
+                      active
+                        ? "studio-pill-active font-semibold text-ink"
+                        : "text-dim hover:text-ink"
+                    }`}
+                  >
+                    {label}
+                    {!!n && (
+                      <span className="ml-1.5 inline-flex min-w-[20px] items-center justify-center rounded-full bg-accent-deep px-1.5 py-0.5 text-[11px] font-bold text-white">
+                        {n}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </nav>
+            {strip.edges.left && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border border-line/80 bg-panel/95 text-sm font-semibold text-accent-deep shadow-xs md:hidden"
+              >
+                ‹
+              </span>
+            )}
+            {strip.edges.right && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border border-line/80 bg-panel/95 text-sm font-semibold text-accent-deep shadow-xs md:hidden"
+              >
+                ›
+              </span>
+            )}
+          </div>
         </div>
       </header>
 
