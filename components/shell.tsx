@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { APP_NAME, REPO_URL, explorerTx } from "@/lib/config";
 import { erExplorerTx } from "@/lib/er";
@@ -10,39 +10,89 @@ import { Button, ConnectButton, Net, short } from "./ui";
 
 export const underThreat = (t: Protected) => t.positions.some((p) => p.pendingOwner) || t.withdrawReadyAt > 0 || t.backupReadyAt > 0;
 
-/** Measures the sticky app header and publishes it as `--app-nav-h` (used by sticky table headers). */
+const NAV_H_EVENT = "app-nav-h";
+const readNavH = () => {
+  if (typeof document === "undefined") return undefined;
+  const v = parseFloat(document.documentElement.style.getPropertyValue("--app-nav-h"));
+  return v > 0 ? v : undefined;
+};
+
+/** The visible height of the stuck app header (what `--app-nav-h` holds), for sticky table headers. */
 export function useAppNavHeight(): number | undefined {
   const [h, setH] = useState<number | undefined>(undefined);
   useEffect(() => {
-    const header = document.querySelector<HTMLElement>("header[data-app-nav]");
-    if (!header) return;
-    const update = () => {
-      const v = Math.round(header.getBoundingClientRect().height);
-      if (v > 0) setH(v);
-    };
-    update();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(update);
-    ro.observe(header);
-    return () => ro.disconnect();
+    setH(readNavH());
+    const on = (e: Event) => setH((e as CustomEvent<number>).detail);
+    window.addEventListener(NAV_H_EVENT, on);
+    return () => window.removeEventListener(NAV_H_EVENT, on);
   }, []);
   return h;
+}
+
+/** Below `sm` the header sticks with a negative `top`, so the badges strip (first row on mobile) scrolls away and
+ *  only the brand bar + nav stay pinned. Publishes the pinned height as `--app-nav-h` (+ an event for `useAppNavHeight`). */
+function useStickyHeader(headerRef: RefObject<HTMLElement | null>, brandRef: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const mq = window.matchMedia("(max-width: 639.98px)");
+    let last = -1;
+    const update = () => {
+      const box = el.getBoundingClientRect(), brand = brandRef.current?.getBoundingClientRect();
+      // Pinned part starts 4px above the brand bar; everything above it (the badges strip) scrolls away.
+      const offset = mq.matches && brand ? Math.max(0, Math.round(brand.top - box.top - 4)) : 0;
+      el.style.top = offset ? `-${offset}px` : "";
+      const pinned = Math.round(box.height) - offset;
+      if (pinned <= 0 || pinned === last) return;
+      last = pinned;
+      root.style.setProperty("--app-nav-h", `${pinned}px`);
+      window.dispatchEvent(new CustomEvent(NAV_H_EVENT, { detail: pinned }));
+    };
+    update();
+    mq.addEventListener("change", update);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    ro?.observe(el);
+    return () => { mq.removeEventListener("change", update); ro?.disconnect(); };
+  }, [headerRef, brandRef]);
+}
+
+/** Horizontally scrollable pill nav: keeps the active tab centred on route change and fades the edge that has more. */
+function useNavStrip(path: string) {
+  const ref = useRef<HTMLElement | null>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const measure = useCallback(() => {
+    const n = ref.current;
+    if (!n) return;
+    const left = n.scrollLeft > 2, right = n.scrollLeft + n.clientWidth < n.scrollWidth - 2;
+    setEdges((e) => (e.left === left && e.right === right ? e : { left, right }));
+  }, []);
+  useEffect(() => {
+    const n = ref.current;
+    const active = n?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (n && active && n.scrollWidth > n.clientWidth) {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      n.scrollTo({ left: active.offsetLeft - (n.clientWidth - active.offsetWidth) / 2, behavior: reduce ? "auto" : "smooth" });
+    }
+    measure();
+  }, [path, measure]);
+  useEffect(() => {
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
+  const fade = 28;
+  const mask = edges.left || edges.right
+    ? `linear-gradient(to right, ${edges.left ? "transparent" : "#000"} 0, #000 ${edges.left ? fade : 0}px, #000 calc(100% - ${edges.right ? fade : 0}px), ${edges.right ? "transparent" : "#000"} 100%)`
+    : undefined;
+  return { ref, onScroll: measure, style: mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined, edges };
 }
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const headerRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    const el = headerRef.current;
-    if (!el) return;
-    const root = document.documentElement;
-    const update = () => root.style.setProperty("--app-nav-h", `${Math.round(el.getBoundingClientRect().height)}px`);
-    update();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const brandRef = useRef<HTMLAnchorElement | null>(null);
+  useStickyHeader(headerRef, brandRef);
+  const strip = useNavStrip(path);
   const { me, inbox, incoming, guarded, toast, setToast, deployed, erDelegated, erVenue, fastMode, lastLatencyMs } = useApp();
   const { disconnect, wallet } = useWallet();
   const unread = inbox?.notifications.filter((n) => !n.read).length ?? 0;
@@ -60,8 +110,8 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
       <header ref={headerRef} data-app-nav className="sticky top-0 z-30 border-b border-line/80 bg-panel/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3 sm:px-5">
-          <Link href="/trade" className="group flex min-h-[44px] items-center gap-2.5 pr-1">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:gap-y-2.5 sm:px-5 sm:py-3 lg:gap-x-3">
+          <Link ref={brandRef} href="/trade" className="group flex min-h-[44px] items-center gap-2.5 pr-1">
             <img
               src="/art/studio-logo-192.webp"
               alt=""
@@ -74,7 +124,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </span>
           </Link>
 
-          <span className="order-2 flex w-full flex-wrap items-center gap-1.5 lg:order-none lg:w-auto">
+          <span data-app-badges className="order-first flex w-full flex-wrap items-center gap-1.5 pt-0.5 sm:order-2 sm:pt-0 lg:order-none lg:w-auto">
             <Net on="devnet" />
             <Net on="mainnet" />
             {erDelegated && fastMode ? (
@@ -105,8 +155,13 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
 
           <nav
+            ref={strip.ref}
+            onScroll={strip.onScroll}
+            style={strip.style}
+            data-fade-left={strip.edges.left || undefined}
+            data-fade-right={strip.edges.right || undefined}
             aria-label="Primary"
-            className="no-scrollbar order-last flex w-full items-center gap-1 overflow-x-auto rounded-full border border-line/80 bg-bg/90 p-1 lg:order-none lg:w-auto"
+            className="no-scrollbar order-2 flex w-full items-center gap-1 overflow-x-auto overscroll-x-contain scroll-px-4 rounded-full border border-line/80 bg-bg/90 p-1 sm:order-last lg:order-none lg:w-auto"
           >
             {nav.map(([href, label, n]) => {
               const active = path.startsWith(href);
@@ -115,7 +170,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   key={href}
                   href={href}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap transition-all lg:min-h-[36px] ${
+                  className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap transition-all lg:min-h-[36px] lg:px-3 ${
                     active
                       ? "studio-pill-active font-semibold text-ink"
                       : "text-dim hover:text-ink"
@@ -157,7 +212,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <footer className="mt-8 border-t border-line/80 bg-panel/65">
         <div className="mx-auto max-w-7xl px-4 py-5 text-xs leading-relaxed text-dim sm:px-5">
           Trades are devnet test money only. Prices, portfolios and wallet history are read from mainnet. Profile privacy is enforced by this app, not by the chain: Solana accounts are public, so anyone can read positions directly from the network, except positions held in MagicBlock · Private mode, which the private rollup hides from everyone but the owner's list.{" "}
-          <a className="font-medium text-accent-deep underline underline-offset-2 hover:text-ink" href={`${REPO_URL}#what-is-and-is-not-private`}>
+          <a className="inline-flex min-h-[44px] items-center font-medium text-accent-deep underline underline-offset-2 hover:text-ink sm:inline sm:min-h-0" href={`${REPO_URL}#what-is-and-is-not-private`}>
             How privacy works
           </a>
         </div>

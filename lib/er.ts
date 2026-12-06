@@ -1,4 +1,5 @@
 import { Connection, PublicKey } from "@solana/web3.js";
+import { probeFetch } from "./probe-abort";
 
 /** MagicBlock Devnet Asia Ephemeral Rollup (verified in magicblock-spike.md). No API key required. */
 export const ER_RPC_URL = "https://devnet-as.magicblock.app";
@@ -37,7 +38,7 @@ export const erExplorerTx = (sig: string) =>
 let _erConn: Connection | null = null;
 export function getErConnection(): Connection {
   if (!_erConn) {
-    _erConn = new Connection(ER_RPC_URL, { commitment: "confirmed", wsEndpoint: ER_WS_URL });
+    _erConn = new Connection(ER_RPC_URL, { commitment: "confirmed", wsEndpoint: ER_WS_URL, fetch: probeFetch });
   }
   return _erConn;
 }

@@ -1,9 +1,11 @@
 /** Phase 1.1b/1.2 proof against the local production build: markets table on /trade + Private/Fast/Standard
  *  selector. Uses the v2 devnet burner (loaded into localStorage, never printed).
- *  APP_URL=http://localhost:3077 STEPS=shots,trade,video npx tsx scripts/ui-table-trade.ts */
+ *  APP_URL=http://localhost:3077 STEPS=shots,trade,video npx tsx scripts/ui-table-trade.ts
+ *  STEPS=fast runs only the Fast SOL open → close → Exit & settle leg and asserts the trader PDA is back on the program. */
 import { createRequire } from "node:module";
 import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { loadKey } from "./lib";
+import { connection, loadKey } from "./lib";
+import { PROGRAM_ID, traderPda } from "../lib/perp";
 
 const { chromium } = createRequire("/workspace/node_modules/")("playwright");
 const APP = process.env.APP_URL || "http://localhost:3077", DIR = "/workspace/solperp-notes/v2/shots";
@@ -120,7 +122,7 @@ if (STEPS.has("shots")) {
   }
 }
 
-if (STEPS.has("trade")) {
+if (STEPS.has("trade") || STEPS.has("fast")) {
   const { ctx, page } = await context("desktop");
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.goto(`${APP}/trade?burner=v2&mode=standard`);
@@ -134,6 +136,7 @@ if (STEPS.has("trade")) {
   const freeText: string = await page.getByText("Free collateral", { exact: true }).first().locator("xpath=..").innerText();
   if ((Number(freeText.replace(/[^0-9.]/g, "")) || 0) < 100 && (await faucet.isEnabled().catch(() => false))) { await faucet.click(); await toastDone(page, "Get test money"); }
 
+  if (STEPS.has("trade")) {
   // --- Standard: pick BTC from the table's Trade button, open + close
   await rowOf(page, "BTC").getByRole("button", { name: "Trade" }).click();
   await page.waitForTimeout(800);
@@ -148,6 +151,7 @@ if (STEPS.has("trade")) {
   const btcRow = page.locator("tr", { hasText: /Long .* BTC/ }).first();
   await btcRow.getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
   await toastDone(page, "Close position");
+  }
 
   // --- Fast: select via the ticket segment, start session, pick SOL from table row click, open + close, settle
   await mode(page, "fast").click();
@@ -171,6 +175,17 @@ if (STEPS.has("trade")) {
   await page.getByRole("button", { name: /Exit (&|and) settle/ }).click({ timeout: 30_000 });
   await page.getByText(/Settled to Solana: done|Settle ER market deltas: done/).waitFor({ timeout: 240_000 });
   console.log("✓ Fast session settled to Solana");
+  // The trader account must be owned by the Stalkit program again (undelegated), not the delegation program.
+  const tPda = traderPda(key.publicKey);
+  let owner = "";
+  for (let i = 0; i < 30; i++) {
+    owner = (await connection.getAccountInfo(tPda, "confirmed"))?.owner.toBase58() ?? "missing";
+    if (owner === PROGRAM_ID.toBase58()) break;
+    await page.waitForTimeout(2000);
+  }
+  console.log(`trader PDA ${tPda.toBase58()} owner: ${owner} (${owner === PROGRAM_ID.toBase58() ? "Stalkit program ✓" : "NOT Stalkit program"})`);
+  console.log(`  https://explorer.solana.com/address/${tPda.toBase58()}?cluster=devnet`);
+  if (owner !== PROGRAM_ID.toBase58()) problems.push(`trader PDA owner after settle is ${owner}, expected ${PROGRAM_ID.toBase58()}`);
   await ctx.close();
 }
 
@@ -189,3 +204,4 @@ if (STEPS.has("video")) {
 console.log(`tx links:\n${links.join("\n") || "(none)"}`);
 console.log(`problems: ${problems.join("; ") || "none"}`);
 await browser.close();
+if (problems.length) process.exitCode = 1;

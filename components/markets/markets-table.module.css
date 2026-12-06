@@ -900,3 +900,14 @@ button.seeAllLink {
   cursor: pointer;
   font-family: inherit;
 }
+
+/* Touch: every control on the stacked mobile layout is at least 44px tall. */
+@media (max-width: 639.98px) {
+  .mobileSortChip,
+  .seeAllLink {
+    min-height: 44px;
+  }
+  .mobileSortChip {
+    padding: 0 14px;
+  }
+}
