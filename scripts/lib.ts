@@ -39,10 +39,21 @@ export async function sendPricedL1(
   ixs: (Promise<TransactionInstruction> | TransactionInstruction)[],
   ...signers: Keypair[]
 ) {
-  const s = await feedStatus(connection, m, "l1");
-  if (s.ok && s.age <= 50) return send(label, ixs, ...signers);
+  let u: Awaited<ReturnType<typeof fetchPythUpdates>> | null = null;
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const s = await feedStatus(connection, m, "l1");
+    if (s.ok && s.age <= 50) return send(label, ixs, ...signers);
+    try {
+      u = await fetchPythUpdates([m.feedId], { base: APP_URL });
+      break;
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 4) await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+  if (!u) throw lastErr;
   const all = await Promise.all(ixs);
-  const u = await fetchPythUpdates([m.feedId], { base: APP_URL });
   const txs = await buildPostedPriceTxs({
     connection,
     payer: signers[0].publicKey,

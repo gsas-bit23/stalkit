@@ -43,6 +43,19 @@ async function main() {
 
   const [slot] = privateSlots(victim.publicKey, slotSecretFromSignature(nacl.sign.detached(new TextEncoder().encode(SLOT_SECRET_MESSAGE), victim.secretKey)), 1);
   const ref = { address: slot.address.toBase58(), market: SOL.address };
+  // Pre-cleanup: if a previous interrupted run left a pending rescue, open rescued slot, or unsettled delta on L1, clear it first
+  const preLed = await perp.fetchErLedger(program, victim.publicKey).catch(() => null);
+  if (preLed && preLed.pendingRescueCollateral > 0) await send("pre-cleanup: claim_er_rescue", [ix.claimErRescue(victim.publicKey, backup.publicKey)], backup);
+  const preSlot = await connection.getAccountInfo(slot.address, "confirmed");
+  if (preSlot && preSlot.owner.equals(perp.PROGRAM_ID)) {
+    const prePos = await program.account.position.fetchNullable(slot.address).catch(() => null);
+    if (prePos && !prePos.size.isZero()) {
+      const closer = prePos.owner.equals(backup.publicKey) ? backup : victim;
+      await sendPricedL1("pre-cleanup: close leftover rescued slot", SOL, [ix.close(closer.publicKey, ref)], closer);
+    }
+  }
+  const preLed2 = await perp.fetchErLedger(program, victim.publicKey).catch(() => null);
+  if (preLed2?.deltas.length) await send("pre-cleanup: settle_er_market", preLed2.deltas.map((d) => ix.settleErMarket(victim.publicKey, d.market)), backup);
   if (!(await connection.getAccountInfo(slot.address))) await send("session key: init_private_slot", [px.initPrivateSlot(agent.publicKey, slot.seed)], agent);
   const s1 = await send("victim: delegate Trader + ErLedger to TEE", [px.delegatePrivateAccount(victim.publicKey, 0), px.delegatePrivateAccount(victim.publicKey, 1)], victim);
   const s2 = await send("session key: delegate private slot to TEE", [px.delegatePrivateSlot(agent.publicKey, slot.seed)], agent);
