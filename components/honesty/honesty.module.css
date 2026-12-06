@@ -31,7 +31,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 1rem 1.25rem;
+  min-height: 44px;
+  padding: 0.875rem 1.25rem;
   font-weight: 600;
   color: var(--color-ink);
   cursor: pointer;
@@ -62,8 +63,9 @@
   display: flex;
   align-items: center;
   gap: 0.625rem;
+  min-height: 44px;
   border-radius: 14px;
-  padding: 0.625rem 0.75rem;
+  padding: 0.5rem 0.75rem;
   font-size: 0.875rem;
   color: var(--color-dim);
   transition: background-color 0.16s ease, color 0.16s ease;
@@ -75,7 +77,7 @@
 }
 
 .chapterAnchor {
-  scroll-margin-top: 6rem;
+  scroll-margin-top: calc(var(--app-nav-h, 72px) + 1.5rem);
 }
 
 /* Soft Studio light-theme token overrides for DecryptText inside PrivateHero */
@@ -83,9 +85,9 @@
   --decrypt-accent: var(--color-accent-deep, #5B38D6);
   --decrypt-border: rgba(124, 92, 255, 0.34);
   --decrypt-pill-bg: rgba(124, 92, 255, 0.1);
-  --decrypt-unlocked-border: rgba(18, 163, 122, 0.36);
-  --decrypt-unlocked-bg: #EBFBF4;
-  --decrypt-unlocked-color: #0E8F6B;
+  --decrypt-unlocked-border: rgba(10, 117, 87, 0.36);
+  --decrypt-unlocked-bg: var(--color-up-bg, #EBFBF4);
+  --decrypt-unlocked-color: var(--color-up, #0A7557);
 }
 
 @media (prefers-reduced-motion: reduce) {

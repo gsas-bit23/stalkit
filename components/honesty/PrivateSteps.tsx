@@ -44,10 +44,10 @@ export function PrivateSteps() {
                 <h3 className="text-base font-bold text-ink">{step.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-dim">{step.body}</p>
               </div>
-              <div className="mt-4 pt-2">
+              <div className="mt-3 pt-1">
                 <Link
                   href={step.cta.href}
-                  className="text-xs font-semibold text-accent-deep underline decoration-accent/40 underline-offset-4 transition-colors hover:text-ink"
+                  className="inline-flex min-h-[44px] items-center text-xs font-semibold text-accent-deep underline decoration-accent/40 underline-offset-4 transition-colors hover:text-ink"
                 >
                   {step.cta.label} →
                 </Link>

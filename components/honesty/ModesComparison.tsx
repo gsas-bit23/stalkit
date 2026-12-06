@@ -17,7 +17,7 @@ const MODES: ModeSpec[] = [
   {
     mode: "standard",
     venue: "Solana L1 (devnet)",
-    speed: "~L1 confirmation",
+    speed: "~1.3 s median (Solana L1)",
     visibility: "Public on-chain — anyone can read positions and trade history.",
     priceSource: "Trustless Pyth Solana Receiver (PriceUpdateV2 verified on-chain; no Stalkit server).",
     trust: "Solana validators, Pyth network, and single devnet program upgrade key.",
@@ -26,7 +26,7 @@ const MODES: ModeSpec[] = [
   {
     mode: "fast",
     venue: "MagicBlock Ephemeral Rollup (devnet-as)",
-    speed: "~600 ms (measured in e2e logs)",
+    speed: "~600 ms end-to-end (~10 ms ER block)",
     visibility: "Public on the ER — sub-second execution, but anyone can inspect open positions.",
     priceSource: "MagicBlock Real-Time Oracle (plus cloned L1 Pyth accounts for non-Lazer feeds).",
     trust: "MagicBlock ER operator, MagicBlock oracle pusher, and devnet upgrade key.",
@@ -35,7 +35,7 @@ const MODES: ModeSpec[] = [
   {
     mode: "private",
     venue: "MagicBlock Private ER on Intel TDX TEE (devnet-tee)",
-    speed: "~600 ms (measured in e2e logs)",
+    speed: "~600 ms end-to-end (~10 ms ER block)",
     visibility: "Hidden from public observers. Readable by you, backup wallet, liquidation keeper, session key, and up to 8 chosen viewers.",
     priceSource: "MagicBlock Real-Time Oracle inside the TEE (plus cloned L1 Pyth accounts).",
     trust: "MagicBlock TEE hardware & operator, MagicBlock oracle pusher, and devnet upgrade key.",

@@ -53,7 +53,7 @@ export function SecurityChapters() {
           <a
             key={c.id}
             href={`#${c.id}`}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-line bg-panel px-3.5 py-1.5 text-xs font-semibold text-ink shadow-xs transition-colors hover:border-accent/40 hover:bg-raised"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-panel px-3.5 py-2 text-xs font-semibold text-ink shadow-xs transition-colors hover:border-accent/40 hover:bg-raised"
           >
             <span className="font-mono text-accent-deep">{c.num}</span>
             <span>{c.title}</span>
@@ -207,9 +207,12 @@ export function SecurityChapters() {
                 </div>
 
                 <div className="rounded-2xl border border-line/80 bg-bg/70 p-4">
-                  <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-bold text-ink">Prices in ER / TEE</h3>
-                    <ModeBadge mode="fast" />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <ModeBadge mode="fast" />
+                      <ModeBadge mode="private" />
+                    </div>
                   </div>
                   <p className="text-xs leading-relaxed text-dim">
                     Inside MagicBlock rollups, Lazer-configured markets read MagicBlock’s Real-Time Oracle pushed by{" "}

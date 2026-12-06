@@ -47,6 +47,36 @@ export const Card = ({ title, aside, children, className = "" }: { title?: strin
   </section>
 );
 
+export const PageHeader = ({
+  badge,
+  title,
+  subtitle,
+  aside,
+  className = "",
+}: {
+  badge?: string;
+  title: ReactNode;
+  subtitle: string;
+  aside?: ReactNode;
+  className?: string;
+}) => (
+  <header
+    className={`studio-card flex flex-col items-start justify-between gap-4 overflow-hidden bg-gradient-to-r from-panel via-[#FAF8FF] to-raised/90 p-5 sm:flex-row sm:items-center sm:p-6 ${className}`}
+  >
+    <div className="min-w-0">
+      {badge && (
+        <span className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 text-xs font-semibold text-accent-deep">
+          <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+          {badge}
+        </span>
+      )}
+      <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">{title}</h1>
+      <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-dim">{subtitle}</p>
+    </div>
+    {aside && <div className="shrink-0">{aside}</div>}
+  </header>
+);
+
 export const Field = ({ label, unit, ...p }: InputHTMLAttributes<HTMLInputElement> & { label: string; unit?: string }) => (
   <label className="block text-sm font-medium text-dim">
     {label}
@@ -91,7 +121,7 @@ export const Empty = ({ children, hint }: { children: ReactNode; hint?: string }
     <img
       src="/art/studio-asset-480.webp"
       alt=""
-      loading="lazy"
+      decoding="async"
       className="mb-3 h-24 w-auto object-contain drop-shadow-[0_12px_18px_rgba(45,31,112,0.14)]"
     />
     <p className="max-w-sm text-sm font-medium text-ink">{children}</p>
@@ -150,7 +180,7 @@ export function Gate({ why, social, children }: { why: string; social?: boolean;
   return (
     <Card className="animate-fade-up mx-auto mt-6 max-w-md text-center">
       <div className="mx-auto mb-4 flex size-24 items-center justify-center rounded-3xl bg-raised/80 p-3">
-        <img src="/art/studio-asset-480.webp" alt="" loading="lazy" className="h-full w-auto object-contain drop-shadow-[0_10px_14px_rgba(45,31,112,0.16)]" />
+        <img src="/art/studio-asset-480.webp" alt="" decoding="async" className="h-full w-auto object-contain drop-shadow-[0_10px_14px_rgba(45,31,112,0.16)]" />
       </div>
       <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-3 py-1 text-xs font-semibold text-accent-deep">
         <span className="size-1.5 rounded-full bg-accent" />
