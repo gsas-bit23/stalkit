@@ -107,6 +107,7 @@ export function Shell({ children }: { children: ReactNode }) {
     ["/security", "Security", threats.length],
     ["/private", "Private"],
     ["/profile", "Profile"],
+    ["/docs", "Docs"],
   ];
 
   return (
@@ -230,13 +231,13 @@ export function Shell({ children }: { children: ReactNode }) {
       </main>
 
       <footer className="mt-8 border-t border-line/80 bg-panel/65">
-        <div className="mx-auto max-w-7xl px-4 py-5 text-xs leading-relaxed text-dim sm:px-5">
-          <p className="lg:inline">
-            Trades are devnet test money only. Prices, portfolios and wallet history are read from mainnet. Profile privacy is enforced by this app, not by the chain: Solana accounts are public, so anyone can read positions directly from the network, except positions held in MagicBlock · Private mode, which the private rollup hides from everyone but the owner&apos;s list.
-          </p>{" "}
-          <a className="mt-1 inline-flex min-h-[44px] items-center font-medium text-accent-deep underline underline-offset-2 hover:text-ink lg:mt-0 lg:inline lg:min-h-0" href={`${REPO_URL}#what-is-and-is-not-private`}>
-            How privacy works
-          </a>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-dim sm:px-5">
+          <p>Devnet test money only. Private mode hides positions, not wallets.</p>
+          <nav aria-label="Footer" className="flex flex-wrap items-center gap-x-4">
+            <Link className="inline-flex min-h-[44px] items-center font-medium text-accent-deep hover:underline lg:min-h-[32px]" href="/docs">Docs</Link>
+            <Link className="inline-flex min-h-[44px] items-center font-medium text-accent-deep hover:underline lg:min-h-[32px]" href="/docs#privacy">How privacy works</Link>
+            <a className="inline-flex min-h-[44px] items-center font-medium text-accent-deep hover:underline lg:min-h-[32px]" href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
+          </nav>
         </div>
       </footer>
 
