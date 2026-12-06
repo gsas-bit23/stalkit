@@ -3,13 +3,14 @@ import { useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import { useApp, type Protected } from "@/components/app-state";
 import { label, parseKey, PositionTable } from "@/components/positions";
+import { SecurityChapters } from "@/components/honesty/SecurityChapters";
 import { SessionKeyCard } from "@/components/session-key";
 import { underThreat } from "@/components/shell";
 import { Button, Card, Countdown, Field, Gate, money, short, useNow, Wallet } from "@/components/ui";
 
 export default function Security() {
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="mx-auto max-w-5xl space-y-6">
       <div className="studio-card flex flex-col items-start justify-between gap-4 overflow-hidden bg-gradient-to-r from-panel via-[#FAF8FF] to-raised/90 p-5 sm:flex-row sm:items-center sm:p-6">
         <div className="min-w-0">
           <span className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 text-xs font-semibold text-accent-deep">
@@ -29,10 +30,13 @@ export default function Security() {
           />
         </div>
       </div>
-      <Gate why="Connect the wallet you want to protect, or the backup wallet that protects it.">
-        <Content />
-      </Gate>
+      <div id="security-settings" className="space-y-5 scroll-mt-24">
+        <Gate why="Connect the wallet you want to protect, or the backup wallet that protects it.">
+          <Content />
+        </Gate>
+      </div>
       <HowItWorks />
+      <SecurityChapters />
     </div>
   );
 }
