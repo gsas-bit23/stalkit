@@ -6,7 +6,7 @@ resolution = true
 skip-lint = false
 
 [programs.devnet]
-solperp = "6cFXZQPsovqiTkEpMmjmYS4zBVWZd5H2zAG2eF1koZH2"
+solperp = "76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd"
 
 [provider]
 cluster = "devnet"

@@ -5,7 +5,7 @@
  * IDL can be found at `target/idl/solperp.json`.
  */
 export type Solperp = {
-  "address": "6cFXZQPsovqiTkEpMmjmYS4zBVWZd5H2zAG2eF1koZH2",
+  "address": "76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd",
   "metadata": {
     "name": "solperp",
     "version": "0.1.0",
@@ -1056,6 +1056,70 @@ export type Solperp = {
           }
         },
         {
+          "name": "ledgerPermission",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  109,
+                  105,
+                  115,
+                  115,
+                  105,
+                  111,
+                  110,
+                  58
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "erLedger"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                136,
+                161,
+                10,
+                196,
+                33,
+                152,
+                1,
+                214,
+                246,
+                106,
+                29,
+                60,
+                6,
+                152,
+                192,
+                102,
+                169,
+                175,
+                212,
+                217,
+                180,
+                252,
+                231,
+                71,
+                151,
+                141,
+                209,
+                5,
+                168,
+                212,
+                103,
+                82
+              ]
+            }
+          }
+        },
+        {
           "name": "magicProgram",
           "address": "Magic11111111111111111111111111111111111111"
         },
@@ -1118,38 +1182,38 @@ export type Solperp = {
             "program": {
               "kind": "const",
               "value": [
-                83,
-                82,
-                48,
-                68,
-                5,
-                113,
-                253,
-                18,
-                212,
-                136,
-                237,
-                181,
-                0,
-                77,
-                127,
-                31,
-                62,
-                98,
-                4,
-                184,
-                96,
+                90,
+                131,
+                20,
+                164,
+                114,
+                166,
                 130,
-                134,
-                169,
-                159,
-                240,
-                8,
-                35,
-                89,
-                182,
-                236,
-                1
+                238,
+                49,
+                18,
+                65,
+                170,
+                237,
+                37,
+                82,
+                183,
+                150,
+                218,
+                215,
+                121,
+                52,
+                62,
+                125,
+                15,
+                18,
+                206,
+                30,
+                46,
+                142,
+                140,
+                94,
+                160
               ]
             }
           }
@@ -1231,7 +1295,7 @@ export type Solperp = {
         },
         {
           "name": "ownerProgram",
-          "address": "6cFXZQPsovqiTkEpMmjmYS4zBVWZd5H2zAG2eF1koZH2"
+          "address": "76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd"
         },
         {
           "name": "delegationProgram",
@@ -1250,6 +1314,375 @@ export type Solperp = {
         {
           "name": "id",
           "type": "u64"
+        },
+        {
+          "name": "validator",
+          "type": {
+            "option": "pubkey"
+          }
+        }
+      ]
+    },
+    {
+      "name": "delegatePrivateAccount",
+      "docs": [
+        "L1: tops the Trader (kind 0) or ErLedger (kind 1) up with the permission rent, then delegates it."
+      ],
+      "discriminator": [
+        24,
+        205,
+        215,
+        14,
+        137,
+        125,
+        102,
+        42
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "bufferPda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                90,
+                131,
+                20,
+                164,
+                114,
+                166,
+                130,
+                238,
+                49,
+                18,
+                65,
+                170,
+                237,
+                37,
+                82,
+                183,
+                150,
+                218,
+                215,
+                121,
+                52,
+                62,
+                125,
+                15,
+                18,
+                206,
+                30,
+                46,
+                142,
+                140,
+                94,
+                160
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegationRecordPda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegationProgram"
+            }
+          }
+        },
+        {
+          "name": "delegationMetadataPda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegationProgram"
+            }
+          }
+        },
+        {
+          "name": "pda",
+          "writable": true
+        },
+        {
+          "name": "ownerProgram",
+          "address": "76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd"
+        },
+        {
+          "name": "delegationProgram",
+          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "kind",
+          "type": "u8"
+        },
+        {
+          "name": "validator",
+          "type": {
+            "option": "pubkey"
+          }
+        }
+      ]
+    },
+    {
+      "name": "delegatePrivateSlot",
+      "docs": [
+        "L1: tops a private slot up with the permission rent, then delegates it. Any wallet may pay."
+      ],
+      "discriminator": [
+        182,
+        5,
+        132,
+        80,
+        48,
+        104,
+        13,
+        29
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "bufferPda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                90,
+                131,
+                20,
+                164,
+                114,
+                166,
+                130,
+                238,
+                49,
+                18,
+                65,
+                170,
+                237,
+                37,
+                82,
+                183,
+                150,
+                218,
+                215,
+                121,
+                52,
+                62,
+                125,
+                15,
+                18,
+                206,
+                30,
+                46,
+                142,
+                140,
+                94,
+                160
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegationRecordPda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegationProgram"
+            }
+          }
+        },
+        {
+          "name": "delegationMetadataPda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegationProgram"
+            }
+          }
+        },
+        {
+          "name": "pda",
+          "writable": true
+        },
+        {
+          "name": "ownerProgram",
+          "address": "76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd"
+        },
+        {
+          "name": "delegationProgram",
+          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "seed",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
         },
         {
           "name": "validator",
@@ -1372,6 +1805,51 @@ export type Solperp = {
       ]
     },
     {
+      "name": "erClaimPrivateSlot",
+      "docs": [
+        "ER: the owner (or their session key) proves `sha256(owner || nonce) == seed` and takes the slot.",
+        "Run it in the same transaction as `er_set_privacy` so the slot is never readable while owned."
+      ],
+      "discriminator": [
+        11,
+        223,
+        22,
+        46,
+        137,
+        112,
+        7,
+        53
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "owner"
+        },
+        {
+          "name": "agentSession",
+          "optional": true
+        },
+        {
+          "name": "position",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "nonce",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "erClosePosition",
       "docs": [
         "Closes a position inside the ER (owner or approved session key) and clears the slot for reuse."
@@ -1407,6 +1885,102 @@ export type Solperp = {
           "docs": [
             "Read-only on L1 so base-layer trades are never blocked."
           ],
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "erLedger",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  114,
+                  95,
+                  108,
+                  101,
+                  100,
+                  103,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "oracle"
+        },
+        {
+          "name": "instructions"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "erLiquidate",
+      "docs": [
+        "ER liquidation, for positions that live in a (private) ER session. Permissionless like",
+        "`liquidate`; in practice only the keeper can see private positions, because it is a member.",
+        "The liquidation fee stays in the market pool (the keeper's Trader is not in the session)."
+      ],
+      "discriminator": [
+        213,
+        138,
+        42,
+        169,
+        149,
+        159,
+        87,
+        50
+      ],
+      "accounts": [
+        {
+          "name": "liquidator",
+          "signer": true
+        },
+        {
+          "name": "market",
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "owner",
           "relations": [
             "position"
           ]
@@ -1580,32 +2154,10 @@ export type Solperp = {
         },
         {
           "name": "position",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  115,
-                  105,
-                  116,
-                  105,
-                  111,
-                  110
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "owner"
-              },
-              {
-                "kind": "arg",
-                "path": "id"
-              }
-            ]
-          }
+          "docs": [
+            "The wallet-seeded slot `[b\"position\", owner, id]`, or a private slot the owner has claimed."
+          ],
+          "writable": true
         },
         {
           "name": "oracle"
@@ -1634,6 +2186,109 @@ export type Solperp = {
         {
           "name": "limitPrice",
           "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "erSetPrivacy",
+      "docs": [
+        "ER: creates (private) or rewrites the permission of each `(account, permission)` pair in",
+        "`remaining_accounts`: the owner's Trader, ErLedger and claimed private slots. Members are",
+        "rebuilt every time: owner + backup + keeper + session key + `viewers` (max 8)."
+      ],
+      "discriminator": [
+        72,
+        213,
+        229,
+        21,
+        44,
+        172,
+        206,
+        191
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "owner"
+        },
+        {
+          "name": "agentSession",
+          "optional": true
+        },
+        {
+          "name": "trader",
+          "docs": [
+            "Read for the backup wallet. May also be one of the targets in `remaining_accounts`."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "privacyConfig",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  118,
+                  97,
+                  99,
+                  121,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "permissionProgram",
+          "address": "ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1"
+        },
+        {
+          "name": "ephemeralVault",
+          "writable": true,
+          "address": "MagicVau1t999999999999999999999999999999999"
+        },
+        {
+          "name": "magicProgram",
+          "address": "Magic11111111111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "viewers",
+          "type": {
+            "vec": "pubkey"
+          }
         }
       ]
     },
@@ -1908,6 +2563,66 @@ export type Solperp = {
         {
           "name": "id",
           "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "initPrivateSlot",
+      "docs": [
+        "L1: creates an empty private Position slot at `[b\"ppos\", seed]`, `seed = sha256(owner || nonce)`.",
+        "Any wallet may pay (the app uses the session key), so the owner's wallet never touches it on L1."
+      ],
+      "discriminator": [
+        141,
+        1,
+        163,
+        213,
+        24,
+        135,
+        217,
+        90
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  112,
+                  111,
+                  115
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "seed"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "seed",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
         }
       ]
     },
@@ -2947,6 +3662,89 @@ export type Solperp = {
       ]
     },
     {
+      "name": "setKeeper",
+      "docs": [
+        "Admin: the keeper is a member of every private account, so it can see and liquidate positions."
+      ],
+      "discriminator": [
+        102,
+        94,
+        23,
+        78,
+        157,
+        222,
+        243,
+        214
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "privacyConfig",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  118,
+                  97,
+                  99,
+                  121,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "keeper",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
       "name": "setOracle",
       "docs": [
         "Sets who may sign prices and how old they may be. Takes effect at once: the admin is trusted here,",
@@ -3313,6 +4111,19 @@ export type Solperp = {
       ]
     },
     {
+      "name": "privacyConfig",
+      "discriminator": [
+        165,
+        149,
+        218,
+        209,
+        148,
+        237,
+        242,
+        159
+      ]
+    },
+    {
       "name": "protocol",
       "discriminator": [
         45,
@@ -3464,6 +4275,31 @@ export type Solperp = {
       "code": 6024,
       "name": "nothingToClaim",
       "msg": "No pending ER rescue collateral to claim"
+    },
+    {
+      "code": 6025,
+      "name": "privateSession",
+      "msg": "Private session: close every position before leaving; snapshots to Solana are disabled"
+    },
+    {
+      "code": 6026,
+      "name": "privatePositionOpen",
+      "msg": "A private position is still open"
+    },
+    {
+      "code": 6027,
+      "name": "tooManyViewers",
+      "msg": "At most 8 viewers"
+    },
+    {
+      "code": 6028,
+      "name": "badPermission",
+      "msg": "Wrong permission account"
+    },
+    {
+      "code": 6029,
+      "name": "badPrivateSlot",
+      "msg": "Not a private position slot"
     }
   ],
   "types": [
@@ -3735,6 +4571,25 @@ export type Solperp = {
           {
             "name": "isLong",
             "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "privacyConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "keeper",
+            "docs": [
+              "Member of every private account; runs liquidations inside the TEE."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }

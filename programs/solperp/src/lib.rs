@@ -7,12 +7,18 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, Transfer};
 use ephemeral_rollups_sdk::anchor::{commit, delegate, ephemeral};
+use ephemeral_rollups_sdk::access_control::structs::PERMISSION_SEED;
+use ephemeral_rollups_sdk::consts::{EPHEMERAL_VAULT_ID, MAGIC_PROGRAM_ID, PERMISSION_PROGRAM_ID};
 use ephemeral_rollups_sdk::cpi::DelegateConfig;
 use ephemeral_rollups_sdk::ephem::{commit_accounts, commit_and_undelegate_accounts};
 
 pub mod oracle;
+pub mod privacy;
+use privacy::*;
 
-declare_id!("6cFXZQPsovqiTkEpMmjmYS4zBVWZd5H2zAG2eF1koZH2");
+// Branch feat/onchain-privacy deploys to its own devnet program so production (6cFXZQ…koZH2) is untouched.
+// To point back at main: restore that id here, in Anchor.toml and in lib/idl/solperp.json ("address").
+declare_id!("76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd");
 
 pub const BPS: u128 = 10_000;
 /// Prices carry 10 decimals so that sub-cent tokens keep their precision.
@@ -434,6 +440,22 @@ pub mod solperp {
             require_keys_eq!(s.key(), expected, PerpError::Unauthorized);
             s.check(ctx.accounts.trader.wallet, caller_key, now()?)?;
         }
+        if is_private_session(&ctx.accounts.ledger_permission) {
+            // Private mode never snapshots to Solana, and only leaves once every position is closed,
+            // so no size, side, entry or margin ever reaches the base layer.
+            require!(undelegate, PerpError::PrivateSession);
+            require!(ctx.accounts.er_ledger.deltas.iter().all(|d| d.oi_long_delta == 0 && d.oi_short_delta == 0), PerpError::PrivatePositionOpen);
+        }
+        for ai in ctx.remaining_accounts {
+            if is_private_slot(ai) {
+                let mut p: Account<Position> = Account::try_from(ai)?;
+                require!(p.size == 0, PerpError::PrivatePositionOpen);
+                require!(undelegate, PerpError::PrivateSession);
+                // Forget the owner before the slot goes back to Solana, so it does not link to the wallet.
+                p.owner = Pubkey::default();
+                p.exit(&crate::ID)?;
+            }
+        }
         if undelegate {
             ctx.accounts.trader.exit(&crate::ID)?;
             ctx.accounts.er_ledger.exit(&crate::ID)?;
@@ -456,6 +478,10 @@ pub mod solperp {
 
     /// Commits and undelegates a single delegated `Position` owned by `caller` (e.g., after accepting a transfer in ER).
     pub fn undelegate_position(ctx: Context<UndelegatePosition>) -> Result<()> {
+        if is_private_slot(&ctx.accounts.position.to_account_info()) {
+            require!(ctx.accounts.position.size == 0, PerpError::PrivatePositionOpen);
+            ctx.accounts.position.owner = Pubkey::default();
+        }
         ctx.accounts.position.exit(&crate::ID)?;
         let pos_ai = ctx.accounts.position.to_account_info();
         commit_and_undelegate_accounts(&ctx.accounts.caller, vec![&pos_ai], &ctx.accounts.magic_context, &ctx.accounts.magic_program, None)?;
@@ -477,6 +503,10 @@ pub mod solperp {
                 p.exit(&crate::ID)?;
             } else {
                 require!(p.owner == victim || p.owner == Pubkey::default(), PerpError::Unauthorized);
+                if is_private_slot(ai) {
+                    p.owner = Pubkey::default();
+                    p.exit(&crate::ID)?;
+                }
             }
         }
         if with_collateral {
@@ -540,6 +570,106 @@ pub mod solperp {
                 break;
             }
         }
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------- Private mode (MagicBlock TEE)
+
+    /// Admin: the keeper is a member of every private account, so it can see and liquidate positions.
+    pub fn set_keeper(ctx: Context<SetKeeper>, keeper: Pubkey) -> Result<()> {
+        require!(keeper != Pubkey::default(), PerpError::BadWallet);
+        ctx.accounts.privacy_config.set_inner(PrivacyConfig { keeper, bump: ctx.bumps.privacy_config });
+        Ok(())
+    }
+
+    /// L1: creates an empty private Position slot at `[b"ppos", seed]`, `seed = sha256(owner || nonce)`.
+    /// Any wallet may pay (the app uses the session key), so the owner's wallet never touches it on L1.
+    pub fn init_private_slot(ctx: Context<InitPrivateSlot>, seed: [u8; 32]) -> Result<()> {
+        write_trailer(&ctx.accounts.position.to_account_info(), &seed, ctx.bumps.position)
+    }
+
+    /// L1: tops the Trader (kind 0) or ErLedger (kind 1) up with the permission rent, then delegates it.
+    pub fn delegate_private_account(ctx: Context<DelegateAccount>, kind: u8, validator: Option<Pubkey>) -> Result<()> {
+        let owner = ctx.accounts.owner.key();
+        top_up(&ctx.accounts.owner, &ctx.accounts.pda, &ctx.accounts.system_program)?;
+        let cfg = DelegateConfig { validator, ..Default::default() };
+        match kind {
+            0 => ctx.accounts.delegate_pda(&ctx.accounts.owner, &[b"trader", owner.as_ref()], cfg)?,
+            1 => ctx.accounts.delegate_pda(&ctx.accounts.owner, &[b"er_ledger", owner.as_ref()], cfg)?,
+            _ => return Err(error!(PerpError::BadAmount)),
+        }
+        Ok(())
+    }
+
+    /// L1: tops a private slot up with the permission rent, then delegates it. Any wallet may pay.
+    pub fn delegate_private_slot(ctx: Context<DelegatePrivateSlot>, seed: [u8; 32], validator: Option<Pubkey>) -> Result<()> {
+        top_up(&ctx.accounts.payer, &ctx.accounts.pda, &ctx.accounts.system_program)?;
+        let cfg = DelegateConfig { validator, ..Default::default() };
+        ctx.accounts.delegate_pda(&ctx.accounts.payer, &[PRIVATE_SLOT_SEED, &seed], cfg)?;
+        Ok(())
+    }
+
+    /// ER: the owner (or their session key) proves `sha256(owner || nonce) == seed` and takes the slot.
+    /// Run it in the same transaction as `er_set_privacy` so the slot is never readable while owned.
+    pub fn er_claim_private_slot(ctx: Context<ErClaimPrivateSlot>, nonce: [u8; 32]) -> Result<()> {
+        let a = ctx.accounts;
+        check_signer(a.signer.key(), a.owner.key(), a.agent_session.as_deref())?;
+        let (seed, _) = private_slot_seed(&a.position.to_account_info()).ok_or(error!(PerpError::BadPrivateSlot))?;
+        require!(slot_seed(&a.owner.key(), &nonce) == seed, PerpError::Unauthorized);
+        require!(a.position.owner == Pubkey::default() || a.position.owner == a.owner.key(), PerpError::Unauthorized);
+        a.position.owner = a.owner.key();
+        Ok(())
+    }
+
+    /// ER: creates (private) or rewrites the permission of each `(account, permission)` pair in
+    /// `remaining_accounts`: the owner's Trader, ErLedger and claimed private slots. Members are
+    /// rebuilt every time: owner + backup + keeper + session key + `viewers` (max 8).
+    pub fn er_set_privacy<'info>(ctx: Context<'_, '_, 'info, 'info, ErSetPrivacy<'info>>, viewers: Vec<Pubkey>) -> Result<()> {
+        let a = &ctx.accounts;
+        let owner = a.owner.key();
+        check_signer(a.signer.key(), owner, a.agent_session.as_deref())?;
+        let agent = a.agent_session.as_ref().filter(|s| s.owner == owner && now().map(|t| t < s.expires_at).unwrap_or(false)).map(|s| s.delegate);
+        let members = build_members(&a.trader, a.privacy_config.keeper, agent, &viewers)?;
+        require!(ctx.remaining_accounts.len() % 2 == 0, PerpError::BadPermission);
+        let programs = PermissionPrograms {
+            permission_program: &a.permission_program.to_account_info(),
+            vault: &a.ephemeral_vault.to_account_info(),
+            magic_program: &a.magic_program.to_account_info(),
+        };
+        let trader_key = a.trader.key();
+        for pair in ctx.remaining_accounts.chunks(2) {
+            let (target, permission) = (&pair[0], &pair[1]);
+            match classify(target, &owner, &trader_key)? {
+                Target::Trader => upsert_permission(target, permission, &programs, &[b"trader", owner.as_ref(), &[a.trader.bump]], members.clone())?,
+                Target::Ledger(bump) => upsert_permission(target, permission, &programs, &[b"er_ledger", owner.as_ref(), &[bump]], members.clone())?,
+                Target::Slot(seed, bump) => upsert_permission(target, permission, &programs, &[PRIVATE_SLOT_SEED, &seed, &[bump]], members.clone())?,
+            }
+        }
+        Ok(())
+    }
+
+    /// ER liquidation, for positions that live in a (private) ER session. Permissionless like
+    /// `liquidate`; in practice only the keeper can see private positions, because it is a member.
+    /// The liquidation fee stays in the market pool (the keeper's Trader is not in the session).
+    pub fn er_liquidate(ctx: Context<ErLiquidate>) -> Result<()> {
+        let a = ctx.accounts;
+        require!(a.position.size > 0, PerpError::BadAmount);
+        let price = oracle::read(&a.instructions, &a.oracle, &a.market, now()?)?.price;
+        require!(!a.position.is_healthy(price, &a.market), PerpError::Healthy);
+        let fee = (bps(notional(a.position.size, price), LIQ_FEE_BPS) as u64).min(a.position.margin);
+        let existing = a.er_ledger.delta_of(a.market.key());
+        let eff_pool = (a.market.pool as i128 + existing.pool_delta as i128).max(0) as u64;
+        let pnl = a.position.pnl(price);
+        let left = a.position.margin - fee;
+        let payout = if pnl >= 0 {
+            left + (pnl as u128).min(eff_pool as u128) as u64
+        } else {
+            left - pnl.unsigned_abs().min(left as u128) as u64
+        };
+        let entry_notional = notional(a.position.size, a.position.entry_price) as u64;
+        a.er_ledger.record_close(a.market.key(), a.position.margin, payout, a.position.is_long, entry_notional)?;
+        a.trader.collateral += payout;
+        a.position.clear_slot();
         Ok(())
     }
 }
@@ -714,15 +844,31 @@ fn do_er_close_position<'info>(
     er_ledger.record_close(market.key(), position.margin, net_payout, position.is_long, entry_notional)?;
     trader.collateral += net_payout;
 
-    // Clear the slot while keeping owner so the delegated PDA is immediately reusable in the ER.
-    position.pending_owner = Pubkey::default();
-    position.market = Pubkey::default();
-    position.size = 0;
-    position.entry_price = 0;
-    position.margin = 0;
-    position.opened_at = 0;
-    position.transfer_ready_at = 0;
-    position.is_long = false;
+    position.clear_slot();
+    Ok(())
+}
+
+/// Owner, or the owner's unexpired session key.
+fn check_signer(signer: Pubkey, owner: Pubkey, session: Option<&Account<AgentSession>>) -> Result<()> {
+    if signer == owner {
+        return Ok(());
+    }
+    let s = session.ok_or(error!(PerpError::Unauthorized))?;
+    let (expected, _) = Pubkey::find_program_address(&[b"agent", owner.as_ref()], &crate::ID);
+    require_keys_eq!(s.key(), expected, PerpError::Unauthorized);
+    s.check(owner, signer, now()?)
+}
+
+/// Adds whatever `pda` lacks for its own rent plus its ER permission rent.
+fn top_up<'info>(payer: &Signer<'info>, pda: &AccountInfo<'info>, system_program: &Program<'info, System>) -> Result<()> {
+    let need = Rent::get()?.minimum_balance(pda.data_len()) + permission_rent();
+    let missing = need.saturating_sub(pda.lamports());
+    if missing > 0 {
+        anchor_lang::system_program::transfer(
+            CpiContext::new(system_program.to_account_info(), anchor_lang::system_program::Transfer { from: payer.to_account_info(), to: pda.clone() }),
+            missing,
+        )?;
+    }
     Ok(())
 }
 
@@ -884,6 +1030,17 @@ impl Position {
     }
     fn is_pending(&self) -> bool {
         self.pending_owner != Pubkey::default()
+    }
+    /// Clear the slot while keeping owner so the delegated PDA is immediately reusable in the ER.
+    fn clear_slot(&mut self) {
+        self.pending_owner = Pubkey::default();
+        self.market = Pubkey::default();
+        self.size = 0;
+        self.entry_price = 0;
+        self.margin = 0;
+        self.opened_at = 0;
+        self.transfer_ready_at = 0;
+        self.is_long = false;
     }
     /// Change owner and drop any pending transfer.
     fn give_to(&mut self, owner: Pubkey) {
@@ -1336,12 +1493,13 @@ pub struct ErOpenPosition<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, seeds = [b"er_ledger", owner.key().as_ref()], bump = er_ledger.bump)]
     pub er_ledger: Box<Account<'info, ErLedger>>,
+    /// The wallet-seeded slot `[b"position", owner, id]`, or a private slot the owner has claimed.
     #[account(
         mut,
-        seeds = [b"position", owner.key().as_ref(), &id.to_le_bytes()],
-        bump,
         constraint = position.size == 0 @ PerpError::SlotInUse,
-        constraint = position.owner == owner.key() || position.owner == Pubkey::default() @ PerpError::Unauthorized
+        constraint = (position.key() == Pubkey::find_program_address(&[b"position", owner.key().as_ref(), &id.to_le_bytes()], &crate::ID).0
+            && (position.owner == owner.key() || position.owner == Pubkey::default()))
+            || (is_private_slot(&position.to_account_info()) && position.owner == owner.key()) @ PerpError::Unauthorized
     )]
     pub position: Box<Account<'info, Position>>,
     pub oracle: Box<Account<'info, Oracle>>,
@@ -1379,6 +1537,9 @@ pub struct CommitEr<'info> {
     pub trader: Box<Account<'info, Trader>>,
     #[account(mut, seeds = [b"er_ledger", trader.wallet.as_ref()], bump = er_ledger.bump)]
     pub er_ledger: Box<Account<'info, ErLedger>>,
+    /// CHECK: the ledger's ER permission. It only exists on a private (TEE) session.
+    #[account(seeds = [PERMISSION_SEED, er_ledger.key().as_ref()], bump, seeds::program = PERMISSION_PROGRAM_ID)]
+    pub ledger_permission: AccountInfo<'info>,
 }
 
 #[commit]
@@ -1419,6 +1580,96 @@ pub struct SettleErMarket<'info> {
     pub er_ledger: Box<Account<'info, ErLedger>>,
     #[account(mut, seeds = [AUTHORITY, &market.index.to_le_bytes()], bump = market.bump)]
     pub market: Box<Account<'info, Market>>,
+}
+
+// -------------------------------------------------------------------- Private mode accounts
+
+#[account]
+#[derive(InitSpace)]
+pub struct PrivacyConfig {
+    /// Member of every private account; runs liquidations inside the TEE.
+    pub keeper: Pubkey,
+    pub bump: u8,
+}
+
+#[derive(Accounts)]
+pub struct SetKeeper<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"protocol"], bump = protocol.bump, has_one = admin)]
+    pub protocol: Account<'info, Protocol>,
+    #[account(init_if_needed, payer = admin, space = 8 + PrivacyConfig::INIT_SPACE, seeds = [PRIVACY_CONFIG_SEED], bump)]
+    pub privacy_config: Account<'info, PrivacyConfig>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(seed: [u8; 32])]
+pub struct InitPrivateSlot<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(init, payer = payer, space = PRIVATE_SLOT_SPACE, seeds = [PRIVATE_SLOT_SEED, seed.as_ref()], bump)]
+    pub position: Box<Account<'info, Position>>,
+    pub system_program: Program<'info, System>,
+}
+
+#[delegate]
+#[derive(Accounts)]
+pub struct DelegatePrivateSlot<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    /// CHECK: PDA seeds verified via invoke_signed in `delegate_private_slot`
+    #[account(mut, del)]
+    pub pda: AccountInfo<'info>,
+}
+
+#[derive(Accounts)]
+pub struct ErClaimPrivateSlot<'info> {
+    pub signer: Signer<'info>,
+    /// CHECK: proven by the nonce; must equal `signer` or be authorized via `agent_session`
+    pub owner: AccountInfo<'info>,
+    pub agent_session: Option<Box<Account<'info, AgentSession>>>,
+    #[account(mut)]
+    pub position: Box<Account<'info, Position>>,
+}
+
+#[derive(Accounts)]
+pub struct ErSetPrivacy<'info> {
+    pub signer: Signer<'info>,
+    /// CHECK: must equal `signer` or be authorized via `agent_session`
+    pub owner: AccountInfo<'info>,
+    pub agent_session: Option<Box<Account<'info, AgentSession>>>,
+    /// Read for the backup wallet. May also be one of the targets in `remaining_accounts`.
+    #[account(seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(seeds = [PRIVACY_CONFIG_SEED], bump = privacy_config.bump)]
+    pub privacy_config: Box<Account<'info, PrivacyConfig>>,
+    /// CHECK: MagicBlock Permission Program
+    #[account(address = PERMISSION_PROGRAM_ID)]
+    pub permission_program: AccountInfo<'info>,
+    /// CHECK: ephemeral rent vault
+    #[account(mut, address = EPHEMERAL_VAULT_ID)]
+    pub ephemeral_vault: AccountInfo<'info>,
+    /// CHECK: MagicBlock magic program
+    #[account(address = MAGIC_PROGRAM_ID)]
+    pub magic_program: AccountInfo<'info>,
+}
+
+#[derive(Accounts)]
+pub struct ErLiquidate<'info> {
+    pub liquidator: Signer<'info>,
+    pub market: Box<Account<'info, Market>>,
+    /// CHECK: position owner
+    pub owner: AccountInfo<'info>,
+    #[account(mut, seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(mut, seeds = [b"er_ledger", owner.key().as_ref()], bump = er_ledger.bump)]
+    pub er_ledger: Box<Account<'info, ErLedger>>,
+    #[account(mut, has_one = owner, has_one = market)]
+    pub position: Box<Account<'info, Position>>,
+    pub oracle: Box<Account<'info, Oracle>>,
+    /// CHECK: verified in oracle::read
+    pub instructions: AccountInfo<'info>,
 }
 
 #[error_code]
@@ -1473,4 +1724,14 @@ pub enum PerpError {
     ErLedgerFull,
     #[msg("No pending ER rescue collateral to claim")]
     NothingToClaim,
+    #[msg("Private session: close every position before leaving; snapshots to Solana are disabled")]
+    PrivateSession,
+    #[msg("A private position is still open")]
+    PrivatePositionOpen,
+    #[msg("At most 8 viewers")]
+    TooManyViewers,
+    #[msg("Wrong permission account")]
+    BadPermission,
+    #[msg("Not a private position slot")]
+    BadPrivateSlot,
 }
