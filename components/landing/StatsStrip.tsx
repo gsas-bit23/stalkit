@@ -1,111 +1,126 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { RollingNumber } from "./RollingNumber";
 
 interface StatItem {
-  prefix?: string;
-  target: string;
-  suffix?: string;
+  id: string;
+  value: string | null;
   label: string;
   note: string;
   accent?: boolean;
 }
 
-const STATS: StatItem[] = [
+const BASE_STATS: StatItem[] = [
   {
-    target: "11",
+    id: "markets",
+    value: "11",
     label: "Live markets",
     note: "Own Pyth feed & isolated pool each",
     accent: true,
   },
   {
-    prefix: "~",
-    target: "1.3",
-    suffix: "s",
+    id: "latency",
+    value: "~1.3s",
     label: "Median trade",
     note: "Measured, 5 devnet trades (0.85–1.4s)",
   },
   {
-    target: "10",
-    suffix: "x",
+    id: "leverage",
+    value: "10x",
     label: "Max leverage",
     note: "SOL/BTC/ETH 10x, others 3x–5x",
   },
   {
-    target: "0.1",
-    suffix: "%",
+    id: "fee",
+    value: "0.1%",
     label: "Open / close fee",
     note: "Isolated margin, 5% maint. margin",
   },
   {
-    target: "75",
-    suffix: "s",
+    id: "guard",
+    value: "75s",
     label: "On-chain guard",
     note: "Mainnet Pyth price age shown in sec",
   },
   {
-    target: "4",
+    id: "privacy",
+    value: "4",
     label: "Privacy levels",
     note: "App-enforced profile visibility tiers",
     accent: true,
   },
 ];
 
+const REFRESH_INTERVAL_MS = 30_000;
+
 export function StatsStrip() {
   const sectionRef = useRef<HTMLElement>(null);
-  const valueRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const [stats, setStats] = useState<StatItem[]>(BASE_STATS);
+  const [hasEntered, setHasEntered] = useState(false);
+  const [isVisible, setIsVisible] = useState(false);
 
+  // Refresh hook: preserves verified parameters and re-rolls cleanly if values ever update.
+  // Never invents figures; missing values fall back to "—" inside RollingNumber.
+  const refreshStats = useCallback(() => {
+    setStats((prev) => prev.map((item) => ({ ...item })));
+  }, []);
+
+  // Track viewport visibility via IntersectionObserver
   useEffect(() => {
     const el = sectionRef.current;
-    if (!el) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-    let triggered = false;
-    const rafIds: number[] = [];
-
-    const animateValue = (node: HTMLSpanElement, item: StatItem) => {
-      const num = parseFloat(item.target);
-      if (Number.isNaN(num)) return;
-      const decimals = item.target.includes(".") ? item.target.split(".")[1].length : 0;
-      const prefix = item.prefix ?? "";
-      const suffix = item.suffix ?? "";
-      const duration = 850;
-      const start = performance.now();
-
-      const step = (now: number) => {
-        const p = Math.min(1, (now - start) / duration);
-        const eased = 1 - Math.pow(1 - p, 3);
-        const val = (num * eased).toFixed(decimals);
-        node.textContent = `${prefix}${val}${suffix}`;
-        if (p < 1) {
-          rafIds.push(requestAnimationFrame(step));
-        } else {
-          node.textContent = `${prefix}${item.target}${suffix}`;
-        }
-      };
-      rafIds.push(requestAnimationFrame(step));
-    };
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setHasEntered(true);
+      setIsVisible(true);
+      return;
+    }
 
     const io = new IntersectionObserver(
       (entries) => {
-        if (!triggered && entries[0]?.isIntersecting) {
-          triggered = true;
-          STATS.forEach((item, idx) => {
-            const node = valueRefs.current[idx];
-            if (node) animateValue(node, item);
-          });
-          io.disconnect();
+        const visible = entries[0]?.isIntersecting ?? false;
+        setIsVisible(visible);
+        if (visible) {
+          setHasEntered(true);
         }
       },
-      { threshold: 0.25 }
+      { threshold: 0.2 }
     );
 
     io.observe(el);
-    return () => {
-      io.disconnect();
-      rafIds.forEach((id) => cancelAnimationFrame(id));
-    };
+    return () => io.disconnect();
   }, []);
+
+  // Refresh every ~30s while visible and tab is active
+  useEffect(() => {
+    if (!isVisible) return;
+
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      if (timer || document.hidden) return;
+      timer = setInterval(refreshStats, REFRESH_INTERVAL_MS);
+    };
+    const stop = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        start();
+      }
+    };
+
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [isVisible, refreshStats]);
 
   return (
     <section
@@ -115,18 +130,13 @@ export function StatsStrip() {
     >
       <div className="container">
         <div className="stats-grid">
-          {STATS.map((item, idx) => (
-            <div key={item.label} className="stat-cell">
-              <span
-                ref={(node) => {
-                  valueRefs.current[idx] = node;
-                }}
-                className={item.accent ? "stat-value holo-text" : "stat-value"}
-              >
-                {item.prefix ?? ""}
-                {item.target}
-                {item.suffix ?? ""}
-              </span>
+          {stats.map((item) => (
+            <div key={item.id} className="stat-cell">
+              <RollingNumber
+                value={item.value}
+                active={hasEntered}
+                className={item.accent ? "stat-value stat-value--accent" : "stat-value"}
+              />
               <span className="stat-label">{item.label}</span>
               <span className="stat-note">{item.note}</span>
             </div>
