@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { DecryptSlot } from "./DecryptSlot";
+import { DecryptText } from "@/components/landing/DecryptText";
 import { ModeBadge } from "./ModeBadge";
 import styles from "./honesty.module.css";
 
@@ -18,7 +18,10 @@ export function PrivateHero() {
           </div>
 
           <h1 className="text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-            <DecryptSlot text="Your positions, your call who sees them." />
+            <DecryptText
+              text="Your positions, your call who sees them."
+              className={styles.decryptLight}
+            />
           </h1>
 
           <p className="mt-3 max-w-xl text-sm leading-relaxed text-dim sm:text-base">

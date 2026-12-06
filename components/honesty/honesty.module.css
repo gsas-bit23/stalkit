@@ -78,6 +78,16 @@
   scroll-margin-top: 6rem;
 }
 
+/* Soft Studio light-theme token overrides for DecryptText inside PrivateHero */
+.decryptLight {
+  --decrypt-accent: var(--color-accent-deep, #5B38D6);
+  --decrypt-border: rgba(124, 92, 255, 0.34);
+  --decrypt-pill-bg: rgba(124, 92, 255, 0.1);
+  --decrypt-unlocked-border: rgba(18, 163, 122, 0.36);
+  --decrypt-unlocked-bg: #EBFBF4;
+  --decrypt-unlocked-color: #0E8F6B;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sectionFade {
     animation: none;
