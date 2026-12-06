@@ -30,7 +30,7 @@ const STEPS = [
   {
     num: "01",
     title: "Connect & grab devnet mUSDC",
-    body: "Connect a Solana wallet (Phantom or Solflare) and claim devnet test money (mUSDC). No real funds are at risk while live prices come straight from mainnet Pyth.",
+    body: "Connect a Solana wallet and claim devnet test money (mUSDC). No real funds are at risk while live prices come straight from mainnet Pyth.",
   },
   {
     num: "02",

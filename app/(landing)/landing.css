@@ -710,6 +710,7 @@
 .holo .chapter-rail-overlay {
   position: absolute;
   inset: 0;
+  padding-top: 84px;
   pointer-events: none;
   z-index: 20;
 }
@@ -976,8 +977,12 @@
 }
 
 .holo .chapter-media-img {
-  width: 82%;
-  height: 82%;
+  width: 100%;
+  height: 100%;
+  max-width: 82%;
+  max-height: 82%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
 }
 
@@ -2590,6 +2595,32 @@
   }
 }
 
+@media (max-width: 1023.98px) {
+  .holo .market-tab {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+  .holo .tbl-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+  .holo .footer-col ul {
+    gap: 2px;
+  }
+  .holo .footer-col a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding-block: 6px;
+  }
+}
+
 @media (max-width: 860px) {
   .holo .nav-links,
   .holo .nav-actions .btn--ghost {
@@ -2645,8 +2676,8 @@
   }
   .holo .chapter-media-frame {
     max-width: 100%;
-    aspect-ratio: 16 / 9;
-    max-height: 175px;
+    height: 220px;
+    aspect-ratio: auto;
     border-radius: 16px;
   }
   .holo .chapter-rail {
@@ -2790,6 +2821,7 @@
     position: relative;
     top: auto;
     inset: auto;
+    padding-top: 0;
     z-index: 5;
     display: flex;
     align-items: center;
@@ -2858,6 +2890,7 @@
     line-height: 1.45;
   }
   .holo .chapter-media-frame {
+    height: 120px;
     max-height: 120px;
   }
 
