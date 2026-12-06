@@ -145,14 +145,26 @@ pub fn normalize(v: u64, expo: i32) -> Result<u64> {
     u64::try_from(out).map_err(|_| error!(PerpError::BadOracle))
 }
 
+/// `id` as decimal ASCII (the MagicBlock oracle's seed), without pulling in core::fmt.
+fn decimal(mut id: u32, buf: &mut [u8; 10]) -> &[u8] {
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (id % 10) as u8;
+        id /= 10;
+        if id == 0 {
+            return &buf[i..];
+        }
+    }
+}
 /// The address the MagicBlock oracle uses for Lazer feed `id`.
 pub fn lazer_address(id: u32, bump: u8) -> Result<Pubkey> {
-    let s = id.to_string();
-    Pubkey::create_program_address(&[b"price_feed", b"pyth-lazer", s.as_bytes(), &[bump]], &MAGICBLOCK_ORACLE).map_err(|_| error!(PerpError::BadOracle))
+    let mut b = [0u8; 10];
+    Pubkey::create_program_address(&[b"price_feed", b"pyth-lazer", decimal(id, &mut b), &[bump]], &MAGICBLOCK_ORACLE).map_err(|_| error!(PerpError::BadOracle))
 }
 pub fn find_lazer_address(id: u32) -> (Pubkey, u8) {
-    let s = id.to_string();
-    Pubkey::find_program_address(&[b"price_feed", b"pyth-lazer", s.as_bytes()], &MAGICBLOCK_ORACLE)
+    let mut b = [0u8; 10];
+    Pubkey::find_program_address(&[b"price_feed", b"pyth-lazer", decimal(id, &mut b)], &MAGICBLOCK_ORACLE)
 }
 
 /// The one price check. `signed` is only consulted for `SignedDemo` markets.
@@ -168,14 +180,14 @@ pub fn read_price(market: &Account<Market>, feed: &AccountInfo, signed: (&Accoun
                 Venue::Any => lazer && *feed.owner == MAGICBLOCK_ORACLE,
             };
             if use_lazer {
-                require_keys_eq!(*feed.owner, MAGICBLOCK_ORACLE, PerpError::WrongFeedOwner);
-                require_keys_eq!(feed.key(), lazer_address(cfg.lazer_id, cfg.lazer_bump)?, PerpError::WrongFeed);
+                require!(*feed.owner == MAGICBLOCK_ORACLE, PerpError::WrongFeedOwner);
+                require!(feed.key() == lazer_address(cfg.lazer_id, cfg.lazer_bump)?, PerpError::WrongFeed);
                 let f = parse(&feed.try_borrow_data()?, &PRICE_UPDATE_V3)?;
                 require!(f.full, PerpError::NotFullyVerified);
                 // The account's exponent is wrong (MagicBlock docs); the market's is used.
                 check(f.price, f.conf, cfg.lazer_expo as i32, f.publish_time, now, LAZER_MAX_AGE)
             } else {
-                require_keys_eq!(*feed.owner, PYTH_RECEIVER, PerpError::WrongFeedOwner);
+                require!(*feed.owner == PYTH_RECEIVER, PerpError::WrongFeedOwner);
                 let f = parse(&feed.try_borrow_data()?, &PRICE_UPDATE_V2)?;
                 require!(f.feed_id == market.params.feed_id, PerpError::WrongFeed);
                 require!(f.full, PerpError::NotFullyVerified);
