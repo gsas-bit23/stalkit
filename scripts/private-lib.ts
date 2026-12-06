@@ -106,7 +106,7 @@ export async function waitVisible(url: string, address: PublicKey, timeoutMs = 4
  *  Pyth feed; the script signs its prices with the same oracle key the server uses. It is NOT in lib/markets.json. */
 export const TEST_FEED = createHash("sha256").update("stalkit-private-liquidation-test").digest("hex");
 export function testMarketInfo(index: number): MarketInfo {
-  return { index, symbol: "PRIVTEST", name: "Private liquidation test", feedId: TEST_FEED, priceFeed: PublicKey.default.toBase58(), maxLeverage: 10, maintenanceBps: 500, feeBps: 10, oiCap: 100_000, chart: null, paused: true };
+  return { index, symbol: "PRIVTEST", name: "Private liquidation test", feedId: TEST_FEED, priceFeed: PublicKey.default.toBase58(), oracle: "signed-demo", maxLeverage: 10, maintenanceBps: 500, feeBps: 10, oiCap: 100_000, chart: null, paused: true };
 }
 export function signTestPrice(oracleSigner: Keypair, market: string, price: number, publishTime: number): TransactionInstruction {
   const f = { market, feed_id: TEST_FEED, price: `${Math.round(price * 1e8)}`, conf: "0", expo: -8, publish_time: publishTime };
