@@ -48,7 +48,7 @@ page.on("response", async (res: { url(): string; ok(): boolean; json(): Promise<
   }
 });
 
-await page.goto(`${APP}/?burner=tester`);
+await page.goto(`${APP}/trade?burner=tester`);
 console.log(`${APP}: "${await page.title()}", wallet ${wallet.publicKey}`);
 const toast = page.getByRole("status");
 const waitDone = async (label: string) => {

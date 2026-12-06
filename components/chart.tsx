@@ -5,7 +5,7 @@ import type { Market, Position } from "@/lib/perp";
 import { liquidationPrice } from "@/lib/perp";
 import { price$ } from "./ui";
 
-const UP = "#199e8a", DOWN = "#e66767", PANEL = "#13131c", LINE = "#262637", DIM = "#9a9ab0";
+const UP = "#0E8F6B", DOWN = "#D13F5E", PANEL = "#FFFFFF", LINE = "#EDE8FA", DIM = "#5E5A7C", ENTRY = "#6240EB", WARN = "#B7791F";
 const RANGES = { "15m": 900, "1h": 3600, "6h": 21600 } as const;
 
 export function Chart({ market, positions }: { market: Market; positions: Position[] }) {
@@ -19,11 +19,21 @@ export function Chart({ market, positions }: { market: Market; positions: Positi
     setBar(null);
     if (!market.chart) return;
     const chart = createChart(box.current!, {
-      autoSize: true, layout: { background: { color: PANEL }, textColor: DIM, fontFamily: "inherit" },
-      grid: { vertLines: { visible: false }, horzLines: { color: LINE } }, rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false, timeVisible: true },
+      autoSize: true,
+      layout: { background: { color: PANEL }, textColor: DIM, fontFamily: "inherit" },
+      grid: { vertLines: { visible: false }, horzLines: { color: LINE } },
+      rightPriceScale: { borderVisible: false },
+      timeScale: { borderVisible: false, timeVisible: true },
     });
     // Rising candles are hollow, falling ones solid, so direction never depends on colour alone.
-    const s = chart.addSeries(CandlestickSeries, { upColor: PANEL, borderUpColor: UP, wickUpColor: UP, downColor: DOWN, borderDownColor: DOWN, wickDownColor: DOWN });
+    const s = chart.addSeries(CandlestickSeries, {
+      upColor: PANEL,
+      borderUpColor: UP,
+      wickUpColor: UP,
+      downColor: DOWN,
+      borderDownColor: DOWN,
+      wickDownColor: DOWN,
+    });
     series.current = s;
     let last: CandlestickData | null = null, live = true;
     const load = () => fetch(`https://api.exchange.coinbase.com/products/${market.chart}/candles?granularity=${RANGES[range]}`)
@@ -45,21 +55,51 @@ export function Chart({ market, positions }: { market: Market; positions: Positi
     const s = series.current;
     if (!s) return;
     const lines = positions.slice(0, 3).flatMap((p) => [
-      s.createPriceLine({ price: p.entry, color: DIM, lineWidth: 1, lineStyle: LineStyle.Dashed, title: `${p.long ? "Long" : "Short"} entry` }),
-      s.createPriceLine({ price: liquidationPrice(p), color: "#e0a63a", lineWidth: 1, lineStyle: LineStyle.Dashed, title: "Liquidation" }),
+      s.createPriceLine({ price: p.entry, color: ENTRY, lineWidth: 1, lineStyle: LineStyle.Dashed, title: `${p.long ? "Long" : "Short"} entry` }),
+      s.createPriceLine({ price: liquidationPrice(p), color: WARN, lineWidth: 1, lineStyle: LineStyle.Dashed, title: "Liquidation" }),
     ]);
     return () => { if (series.current === s) lines.forEach((l) => s.removePriceLine(l)); };
   }, [positions, range, market]);
 
-  if (!market.chart) return <p className="py-16 text-center text-sm text-dim">There is no price history chart for {market.symbol}. Trades use the Pyth price above.</p>;
+  if (!market.chart) {
+    return (
+      <div className="rounded-2xl border border-line/70 bg-bg/70 px-6 py-14 text-center text-sm text-dim">
+        There is no price history chart for {market.symbol}. Trades use the Pyth price above.
+      </div>
+    );
+  }
+
   return (
     <div>
-      <div className="mb-2 flex flex-wrap items-center gap-4 text-xs text-dim">
-        {(Object.keys(RANGES) as (keyof typeof RANGES)[]).map((r) => <button key={r} onClick={() => setRange(r)} className={r === range ? "font-semibold text-ink" : "hover:text-ink"}>{r}</button>)}
-        {bar && <span>Open {price$(bar.open)} &nbsp;High {price$(bar.high)} &nbsp;Low {price$(bar.low)} &nbsp;Close {price$(bar.close)}</span>}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1 rounded-full border border-line bg-bg p-1">
+          {(Object.keys(RANGES) as (keyof typeof RANGES)[]).map((r) => (
+            <button
+              key={r}
+              onClick={() => setRange(r)}
+              className={`min-h-[36px] rounded-full px-3 text-xs font-semibold transition-all ${
+                r === range ? "studio-pill-active text-ink" : "text-dim hover:text-ink"
+              }`}
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+        {bar && (
+          <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-sm text-dim">
+            <span>O <b className="font-medium text-ink">{price$(bar.open)}</b></span>
+            <span>H <b className="font-medium text-ink">{price$(bar.high)}</b></span>
+            <span>L <b className="font-medium text-ink">{price$(bar.low)}</b></span>
+            <span>C <b className="font-medium text-ink">{price$(bar.close)}</b></span>
+          </div>
+        )}
       </div>
-      <div ref={box} className="h-[400px]" aria-label={`${market.symbol}/USD price chart`} />
-      <p className="mt-2 text-xs text-dim">{failed ? "Chart history is unavailable right now. Trading is unaffected." : "Chart history from Coinbase. All trades use the Pyth price above."}</p>
+      <div className="overflow-hidden rounded-2xl border border-line/80 bg-panel p-1">
+        <div ref={box} className="h-[380px] sm:h-[400px]" aria-label={`${market.symbol}/USD price chart`} />
+      </div>
+      <p className="mt-2.5 text-xs text-dim">
+        {failed ? "Chart history is unavailable right now. Trading is unaffected." : "Chart history from Coinbase. All trades use the Pyth price above."}
+      </p>
     </div>
   );
 }

@@ -20,7 +20,7 @@ page.on("response", (r: { url(): string; status(): number; text(): Promise<strin
   pending.push(r.text().then((t) => { bytes += t.length; if (t.includes(key) || r.url().includes(key)) problems.push(`KEY LEAK in ${url.pathname}`); }, () => {}));
 });
 
-await page.goto(`${APP}/?burner=viewer`);
+await page.goto(`${APP}/trade?burner=viewer`);
 await page.getByRole("tab", { name: /^SOL\b/ }).locator("img").waitFor({ timeout: 30_000 });
 await page.waitForTimeout(3000);
 await page.screenshot({ path: SHOT.replace(".png", "-trade.png") });

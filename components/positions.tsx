@@ -7,7 +7,11 @@ import { liquidationPrice, marketOf, pnl, usd, type Position } from "@/lib/perp"
 import { useApp, type PendingPosition } from "./app-state";
 import { Button, Card, Countdown, Empty, Field, Modal, money, price$, amount, short, useNow, Wallet } from "./ui";
 
-export const Pnl = ({ v }: { v: number }) => <span className={v >= 0 ? "text-up" : "text-down"}>{v >= 0 ? "+" : "−"}{money(Math.abs(v))}</span>;
+export const Pnl = ({ v }: { v: number }) => (
+  <span className={`font-mono text-sm font-semibold ${v >= 0 ? "text-up" : "text-down"}`}>
+    {v >= 0 ? "+" : "−"}{money(Math.abs(v))}
+  </span>
+);
 export const label = (p: Position) => `${p.long ? "Long" : "Short"} ${amount(p.size)} ${marketOf(p).symbol}`;
 
 type DisplayPosition = Position & { status?: PendingPosition["status"]; error?: string };
@@ -16,13 +20,46 @@ export function PositionTable({ positions, actions }: { positions: DisplayPositi
   const { prices } = useApp();
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm [&_td]:py-3 [&_td]:pr-5 [&_th]:pb-2 [&_th]:pr-5 [&_th]:font-normal">
-        <thead className="text-dim"><tr><th>Pair</th><th>Position</th><th>Entry</th><th>Liquidation</th><th>Margin</th><th>Profit</th>{actions && <th />}</tr></thead>
-        <tbody>{positions.map((p) => { const price = prices[p.market]?.price; return (
-          <tr key={p.address} className={`border-t border-line ${p.status === "pending" ? "opacity-75" : p.status === "failed" ? "opacity-60" : ""}`}>
-            <td className="whitespace-nowrap">{marketOf(p).symbol}-PERP</td><td className="whitespace-nowrap font-medium">{label(p)}</td><td>{price$(p.entry)}</td><td>{price$(liquidationPrice(p))}</td><td>{money(p.margin)}</td>
-            <td>{price ? <Pnl v={pnl(p, price)} /> : "—"}</td>{actions && <td className="!pr-0">{actions(p)}</td>}
-          </tr>); })}
+      <table className="w-full text-left text-sm [&_td]:py-3.5 [&_td]:pr-4 [&_th]:pb-2.5 [&_th]:pr-4 [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:uppercase">
+        <thead className="text-dim">
+          <tr>
+            <th>Pair</th>
+            <th>Position</th>
+            <th>Entry</th>
+            <th>Liquidation</th>
+            <th>Margin</th>
+            <th>Profit</th>
+            {actions && <th />}
+          </tr>
+        </thead>
+        <tbody>
+          {positions.map((p) => {
+            const price = prices[p.market]?.price;
+            return (
+              <tr
+                key={p.address}
+                className={`animate-fade-up border-t border-line/80 transition-colors hover:bg-bg/50 ${
+                  p.status === "pending" ? "opacity-75" : p.status === "failed" ? "opacity-60" : ""
+                }`}
+              >
+                <td className="whitespace-nowrap font-semibold text-ink">{marketOf(p).symbol}-PERP</td>
+                <td className="whitespace-nowrap">
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-sm font-medium ${
+                      p.long ? "bg-[#EBFBF4] text-up" : "bg-[#FEF0F3] text-down"
+                    }`}
+                  >
+                    {label(p)}
+                  </span>
+                </td>
+                <td className="whitespace-nowrap font-mono text-sm text-ink">{price$(p.entry)}</td>
+                <td className="whitespace-nowrap font-mono text-sm text-ink">{price$(liquidationPrice(p))}</td>
+                <td className="whitespace-nowrap font-mono text-sm text-ink">{money(p.margin)}</td>
+                <td className="whitespace-nowrap">{price ? <Pnl v={pnl(p, price)} /> : <span className="font-mono text-dim">—</span>}</td>
+                {actions && <td className="!pr-0">{actions(p)}</td>}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -54,25 +91,48 @@ export function Positions() {
     ? sendEr("Cancel transfer", [ix.cancelTransfer(publicKey!, p, publicKey!)])
     : send("Cancel transfer", [ix.cancelTransfer(publicKey!, p, publicKey!)]);
   return (
-    <Card title="Your positions" aside={merged.length > 0 && (
-      <div className="flex gap-4 text-sm">{[false, true].map((a) => <button key={String(a)} aria-pressed={all === a} onClick={() => setAll(a)} className={all === a ? "font-medium text-ink" : "text-dim hover:text-ink"}>{a ? `All pairs (${merged.length})` : `${market.symbol} (${here.length})`}</button>)}</div>
-    )}>
-      {!shown.length ? <Empty>{me ? (merged.length ? `No open ${market.symbol} positions.` : "No open positions.") : "Connect a wallet to see your positions."}</Empty> : (
-        <PositionTable positions={shown} actions={(p) => (
-          p.status === "pending" ? <div className="flex justify-end"><span className="rounded bg-raised px-2 py-1 text-xs text-accent">Pending…</span></div>
-            : p.status === "confirmed" ? <div className="flex justify-end"><span className="rounded bg-raised px-2 py-1 text-xs text-up">Confirmed</span></div>
-            : p.status === "failed" ? <div className="flex justify-end"><span title={p.error} className="rounded bg-raised px-2 py-1 text-xs text-down">Failed</span></div>
-            : closingIds.has(p.address) ? <div className="flex justify-end"><span className="rounded bg-raised px-2 py-1 text-xs text-dim">Closing…</span></div>
-            : (
-              <div className="flex items-center justify-end gap-2">
-                {p.pendingOwner
-                  ? <><span className="text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => cancelXfer(p)}>Cancel</Button></>
-                  : <Button onClick={() => setSending(p)}>Send</Button>}
-                <Button onClick={() => setEditing(p)}>Margin</Button>
-                <Button onClick={() => closePos(p)}>Close</Button>
-              </div>
-            )
-        )} />
+    <Card
+      title="Your positions"
+      aside={merged.length > 0 && (
+        <div className="inline-flex gap-1 rounded-full border border-line bg-bg p-1 text-sm">
+          {[false, true].map((a) => (
+            <button
+              key={String(a)}
+              aria-pressed={all === a}
+              onClick={() => setAll(a)}
+              className={`min-h-[36px] rounded-full px-3 text-xs font-semibold transition-all ${
+                all === a ? "studio-pill-active text-ink" : "text-dim hover:text-ink"
+              }`}
+            >
+              {a ? `All pairs (${merged.length})` : `${market.symbol} (${here.length})`}
+            </button>
+          ))}
+        </div>
+      )}
+    >
+      {!shown.length ? (
+        <Empty hint={me ? "Open a long or short on the right to see your live position here." : "Your devnet positions, margin, and PnL will appear here."}>
+          {me ? (merged.length ? `No open ${market.symbol} positions.` : "No open positions.") : "Connect a wallet to see your positions."}
+        </Empty>
+      ) : (
+        <PositionTable
+          positions={shown}
+          actions={(p) => (
+            p.status === "pending" ? <div className="flex justify-end"><span className="rounded-full bg-raised px-2.5 py-1 text-xs font-semibold text-accent-deep">Pending…</span></div>
+              : p.status === "confirmed" ? <div className="flex justify-end"><span className="rounded-full bg-[#EBFBF4] px-2.5 py-1 text-xs font-semibold text-up">Confirmed</span></div>
+              : p.status === "failed" ? <div className="flex justify-end"><span title={p.error} className="rounded-full bg-[#FEF0F3] px-2.5 py-1 text-xs font-semibold text-down">Failed</span></div>
+              : closingIds.has(p.address) ? <div className="flex justify-end"><span className="rounded-full bg-raised px-2.5 py-1 text-xs font-medium text-dim">Closing…</span></div>
+              : (
+                <div className="flex items-center justify-end gap-2">
+                  {p.pendingOwner
+                    ? <><span className="text-xs text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => cancelXfer(p)}>Cancel</Button></>
+                    : <Button onClick={() => setSending(p)}>Send</Button>}
+                  <Button onClick={() => setEditing(p)}>Margin</Button>
+                  <Button onClick={() => closePos(p)}>Close</Button>
+                </div>
+              )
+          )}
+        />
       )}
       {sending && <SendModal p={sending} onClose={() => setSending(null)} />}
       {editing && <MarginModal p={editing} onClose={() => setEditing(null)} />}
@@ -92,8 +152,14 @@ function SendModal({ p, onClose }: { p: Position; onClose: () => void }) {
     <Modal title={`Send ${label(p)}`} onClose={onClose}>
       <p className="mb-4 text-sm text-dim">The position stays open. It moves with its {money(p.margin)} mUSDC margin, entry price and profit.</p>
       <Field label="Recipient wallet" autoFocus value={to} onChange={(e) => setTo(e.target.value)} placeholder="Solana address" />
-      {trader?.backup && <button className="mt-2 text-sm text-accent" onClick={() => setTo(trader.backup!)}>Use my backup wallet</button>}
-      <p className="my-4 rounded-lg bg-bg p-3 text-sm">{instant ? "This is your backup wallet, so the position moves instantly." : `There is a ${Math.round(transferDelay / 60) || 1} minute timelock, then the recipient has to accept. You or your backup wallet can cancel until then.`}</p>
+      {trader?.backup && (
+        <button className="mt-2 min-h-[36px] text-sm font-semibold text-accent-deep hover:underline" onClick={() => setTo(trader.backup!)}>
+          Use my backup wallet
+        </button>
+      )}
+      <p className="my-4 rounded-2xl border border-line bg-bg/80 p-3.5 text-sm text-ink">
+        {instant ? "This is your backup wallet, so the position moves instantly." : `There is a ${Math.round(transferDelay / 60) || 1} minute timelock, then the recipient has to accept. You or your backup wallet can cancel until then.`}
+      </p>
       <div className="flex justify-end gap-2">
         <Button tone="ghost" onClick={onClose}>Back</Button>
         <Button tone="primary" disabled={!key || key.equals(publicKey!)} onClick={async () => {
@@ -127,7 +193,9 @@ function MarginModal({ p, onClose }: { p: Position; onClose: () => void }) {
   };
   return (
     <Modal title={`Margin for ${label(p)}`} onClose={onClose}>
-      <p className="mb-4 text-sm text-dim">Margin {money(p.margin)} mUSDC. Free collateral {money(trader?.collateral ?? 0)} mUSDC.</p>
+      <p className="mb-4 text-sm text-dim">
+        Margin <span className="font-mono font-medium text-ink">{money(p.margin)} mUSDC</span>. Free collateral <span className="font-mono font-medium text-ink">{money(trader?.collateral ?? 0)} mUSDC</span>.
+      </p>
       <Field label="Amount" unit="mUSDC" autoFocus inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
       <div className="mt-4 flex justify-end gap-2">
         <Button disabled={!n || !!p.pendingOwner} onClick={remove}>Remove</Button>
@@ -157,17 +225,22 @@ export function Incoming() {
     return (del ? sendEr : send)("Decline position", [ix.cancelTransfer(publicKey!, p, new PublicKey(p.owner))]);
   };
   return (
-    <Card title="Positions sent to you" className="!border-accent/60">
-      <PositionTable positions={incoming} actions={(p) => {
-        const locked = p.transferReadyAt > now;
-        return (
-          <div className="flex items-center justify-end gap-2">
-            <span className="text-dim">From <Wallet a={p.owner} /></span>
-            <Button tone="primary" disabled={locked} onClick={() => accept(p)}>{locked ? <>Accept in <Countdown until={p.transferReadyAt} /></> : "Accept"}</Button>
-            <Button onClick={() => decline(p)}>Decline</Button>
-          </div>
-        );
-      }} />
+    <Card title="Positions sent to you" className="!border-accent/50">
+      <PositionTable
+        positions={incoming}
+        actions={(p) => {
+          const locked = p.transferReadyAt > now;
+          return (
+            <div className="flex items-center justify-end gap-2">
+              <span className="text-xs text-dim">From <Wallet a={p.owner} /></span>
+              <Button tone="primary" disabled={locked} onClick={() => accept(p)}>
+                {locked ? <>Accept in <Countdown until={p.transferReadyAt} /></> : "Accept"}
+              </Button>
+              <Button onClick={() => decline(p)}>Decline</Button>
+            </div>
+          );
+        }}
+      />
     </Card>
   );
 }

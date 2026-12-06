@@ -24,7 +24,7 @@ page.on("pageerror", (e: Error) => problems.push(e.message));
 const rpcHosts = new Set<string>();
 page.on("request", (r: { method(): string; url(): string; postData(): string | null }) => { if (r.method() === "POST" && r.postData()?.includes("jsonrpc")) rpcHosts.add(new URL(r.url()).host + new URL(r.url()).pathname); });
 
-await page.goto(`${APP}/?burner=tester`);
+await page.goto(`${APP}/trade?burner=tester`);
 console.log(`${APP}: "${await page.title()}", wallet ${wallet.publicKey}`);
 const toast = page.getByRole("status");
 const click = (name: string | RegExp) => page.getByRole("button", { name }).first().click({ timeout: 30_000 });
