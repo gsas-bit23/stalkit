@@ -30,6 +30,16 @@ describe("decodeUpdates", () => {
   it("ignores failed txs", () => {
     expect(decodeUpdates({ ...tx, meta: { err: { InstructionError: [0, "x"] } } })).toEqual([]);
   });
+  it("ignores non-push reader txs that only reference the price feed", () => {
+    const readerTx: JsonTx = {
+      transaction: {
+        signatures: ["readerSig"],
+        message: { accountKeys: ["11111111111111111111111111111111"], instructions: [{ programIdIndex: 0, accounts: [0], data: bs58.encode(Buffer.from([1, 2, 3])) }] },
+      },
+      meta: { err: null },
+    };
+    expect(decodeUpdates(readerTx)).toEqual([]);
+  });
   it("parses the price message (type 0, big endian)", () => {
     const jup = decodeUpdates(tx).find((x) => x.feedId === JUP)!;
     const p = parsePriceMessage(jup.message);

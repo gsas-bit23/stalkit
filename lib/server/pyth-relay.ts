@@ -15,20 +15,27 @@ const sigsOf = (addr: string, limit: number) =>
 async function fromMainnet(feedId: string): Promise<RelayedUpdate> {
   const m = MARKETS.find((x) => x.feedId === feedId);
   if (!m) throw new Error("Unknown feed");
-  const lists = await Promise.all(marketPriceFeeds(m).map((a) => sigsOf(a, 4).catch(() => [])));
+  const lists = await Promise.all(marketPriceFeeds(m).map((a) => sigsOf(a, 20).catch(() => [])));
   const sigs = lists.flat().filter((s) => !s.err).sort((a, b) => (b.blockTime ?? 0) - (a.blockTime ?? 0));
-  for (const s of sigs.slice(0, 4)) {
-    const tx = await getTx(s.signature).catch(() => null);
-    const u = tx && decodeUpdates(tx).find((x) => x.feedId === feedId);
-    if (!u) continue;
-    // Newest first, from the update tx back to (at most) the account's init.
-    const all = await sigsOf(u.encodedVaa, 12);
-    const at = all.findIndex((x) => x.signature === s.signature);
-    const older = all.slice(at + 1, at + 6).filter((x) => !x.err);
-    const txs = [tx, ...(await Promise.all(older.map((x) => getTx(x.signature).catch(() => null)))).filter((t): t is JsonTx => !!t)];
-    const vaa = assembleVaa(vaaChunks(txs, u.encodedVaa));
-    const p = parsePriceMessage(u.message);
-    return { feedId, update: encodeAccumulator(vaa, [u]).toString("base64"), publishTime: u.publishTime, price: Number(p.price) * 10 ** p.expo, source: "mainnet-push-tx", sourceTx: s.signature };
+  for (let i = 0; i < Math.min(sigs.length, 20); i += 4) {
+    const batch = await Promise.all(sigs.slice(i, i + 4).map((s) => getTx(s.signature).catch(() => null)));
+    for (let j = 0; j < batch.length; j++) {
+      const tx = batch[j];
+      const u = tx && decodeUpdates(tx).find((x) => x.feedId === feedId);
+      if (!u) continue;
+      try {
+        // Newest first, from the update tx back to (at most) the account's init.
+        const all = await sigsOf(u.encodedVaa, 12);
+        const at = all.findIndex((x) => x.signature === sigs[i + j].signature);
+        const older = all.slice(at + 1, at + 6).filter((x) => !x.err);
+        const txs = [tx, ...(await Promise.all(older.map((x) => getTx(x.signature).catch(() => null)))).filter((t): t is JsonTx => !!t)];
+        const vaa = assembleVaa(vaaChunks(txs, u.encodedVaa));
+        const p = parsePriceMessage(u.message);
+        return { feedId, update: encodeAccumulator(vaa, [u]).toString("base64"), publishTime: u.publishTime, price: Number(p.price) * 10 ** p.expo, source: "mainnet-push-tx", sourceTx: sigs[i + j].signature };
+      } catch {
+        continue;
+      }
+    }
   }
   throw new ApiError(503, "No recent signed Pyth update for this market. Try again in a moment.");
 }
