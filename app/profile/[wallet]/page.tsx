@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useApp } from "@/components/app-state";
 import { PositionTable } from "@/components/positions";
+import { PrivatePositions } from "@/components/privacy/private-positions";
 import { ago, amount, Button, Card, ConnectButton, Empty, Logo, money, Net, short, Wallet } from "@/components/ui";
 import { explorerTx, mainnetAddress, mainnetTx } from "@/lib/config";
 import type { Position } from "@/lib/perp";
@@ -43,6 +44,7 @@ export default function ProfilePage() {
       </div>
       {!v.allowed ? <Card className="py-10 text-center"><p className="mb-5 text-dim">{REASON[v.visibility]}</p><Button onClick={view}>View again</Button></Card> : <>
         {v.mainnet && <Portfolio m={v.mainnet} />}
+        <PrivatePositions wallet={wallet} />
         <Card title="Open positions" aside={<span className="flex items-center gap-3 text-sm text-dim">{v.portfolio && `${money(v.portfolio.collateral)} mUSDC free`}<Net on="devnet" /></span>}>
           {!v.portfolio ? <Empty>Positions could not be loaded from devnet. View again in a moment.</Empty> : v.portfolio.positions.length ? <PositionTable positions={v.portfolio.positions} /> : <Empty>No open positions.</Empty>}
         </Card>

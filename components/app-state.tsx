@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { BN } from "@coral-xyz/anchor";
-import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, type TransactionInstruction } from "@solana/web3.js";
+import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, type Connection, type TransactionInstruction } from "@solana/web3.js";
 import bs58 from "bs58";
 import { clearAgentKey, createAgentKey, loadAgentKey } from "@/lib/agent";
 import { buildMessage, type Action } from "@/lib/auth-message";
@@ -11,13 +11,21 @@ import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
 import { ageOf, DEFAULT_MAX_AGE, fetchSigned, freshPrice, localTime, pickFreshCached, priceInstruction, type SignedPrice } from "@/lib/oracle";
 import type { AgentSession, ErLedger, Market, Position, Prices, Trader } from "@/lib/perp";
+import { teeConnection } from "@/lib/private-er";
+import { erOpenPrivate, privacyInstructions, privateSlots } from "@/lib/privacy/program";
+import { getSlotSecret } from "@/lib/privacy/secret";
+import { delegationVenue, type Venue } from "@/lib/privacy/venue";
+import { loadManualViewers, viewersFor, type Visibility } from "@/lib/privacy/viewers";
+import { usePrivate } from "./privacy/use-private";
 
-export type Protected = Trader & { positions: Position[]; erDelegated?: boolean; erSlotAddresses?: string[]; pendingErRescue?: number };
+export type Protected = Trader & { positions: Position[]; erDelegated?: boolean; erSlotAddresses?: string[]; pendingErRescue?: number; erVenue?: Venue | null };
 export type PendingPosition = Position & { status: "pending" | "confirmed" | "failed"; error?: string };
 export type SendOpts = { optimistic?: Position; closing?: string };
 type Chain = {
   trader: Trader | null; agentSession: AgentSession | null; agentSol: number;
   erDelegated: boolean; erLedger: ErLedger | null; erFreeSlots: number[]; erSlotAddresses: string[];
+  /** Which rollup the session runs on (private = MagicBlock TEE). `erFreeAddresses` = empty slots to open into. */
+  erVenue: Venue | null; erFreeAddresses: string[];
   balance: number; positions: Position[]; incoming: Position[]; guarded: Protected[];
   transferDelay: number; backupDelay: number; maxPriceAge: number; deployed: boolean;
 };
@@ -29,7 +37,7 @@ type Toast = { text: string; kind: "ok" | "error" | "busy"; sig?: string; er?: b
 
 const empty: Chain = {
   trader: null, agentSession: null, agentSol: 0,
-  erDelegated: false, erLedger: null, erFreeSlots: [], erSlotAddresses: [],
+  erDelegated: false, erLedger: null, erFreeSlots: [], erSlotAddresses: [], erVenue: null, erFreeAddresses: [],
   balance: 0, positions: [], incoming: [], guarded: [],
   transferDelay: 600, backupDelay: 600, maxPriceAge: DEFAULT_MAX_AGE, deployed: true,
 };
@@ -41,8 +49,6 @@ function useAppState() {
   const { publicKey, signTransaction, signMessage } = useWallet();
   const me = publicKey?.toBase58() ?? null;
   const program = useMemo(() => perp.getProgram(connection), [connection]);
-  const erConn = useMemo(() => getErConnection(), []);
-  const erProgram = useMemo(() => perp.getProgram(erConn), [erConn]);
   const ix = useMemo(() => perp.instructions(program), [program]);
 
   const [market, setMarket] = useState<Market>(perp.MARKETS[0]);
@@ -61,6 +67,17 @@ function useAppState() {
   const signedPricesRef = useRef<Map<string, SignedPrice>>(new Map());
   const blockhashRef = useRef<{ blockhash: string; lastValidBlockHeight: number; at: number } | null>(null);
   const erBlockhashRef = useRef<{ blockhash: string; lastValidBlockHeight: number; at: number } | null>(null);
+  // ---- private mode (MagicBlock TEE): the ER connection follows where the session is delegated
+  const priv = usePrivate(publicKey, signMessage, agentKey);
+  const agentReady = !!(chain.agentSession && agentKey && chain.agentSession.delegate === agentKey.publicKey.toBase58());
+  const privTokenRef = useRef(priv.token);
+  privTokenRef.current = priv.token;
+  const px = useMemo(() => privacyInstructions(program), [program]);
+  const erConn = useMemo(() => (chain.erVenue === "private" && priv.teeConn ? priv.teeConn : getErConnection()), [chain.erVenue, priv.teeConn]);
+  // refresh() must not depend on erConn: it decides the venue, and erConn follows the venue (that would loop).
+  const asiaConn = useMemo(() => getErConnection(), []);
+  const asiaProgram = useMemo(() => perp.getProgram(asiaConn), [asiaConn]);
+  useEffect(() => { erBlockhashRef.current = null; }, [erConn]);
 
   // ---- prefetch signed prices every 2s so pressing Trade needs no extra price round trip
   useEffect(() => {
@@ -128,29 +145,38 @@ function useAppState() {
         connection.getTokenAccountBalance(perp.tokenAccount(key)).then((b) => b.value.uiAmount ?? 0, () => 0),
       ]);
       const erDelegated = !!traderInfo && traderInfo.owner.equals(DELEGATION_PROGRAM_ID);
-      const erSlotAddresses = slotKeys.filter((_, i) => slotInfos[i]?.owner.equals(DELEGATION_PROGRAM_ID)).map((k) => k.toBase58());
-      const readProg = erDelegated ? erProgram : program;
+      let erSlotAddresses = slotKeys.filter((_, i) => slotInfos[i]?.owner.equals(DELEGATION_PROGRAM_ID)).map((k) => k.toBase58());
+      const erVenue = erDelegated ? await delegationVenue(connection, tPda) : null;
+      // Private sessions can only be read through the owner's TEE token; without one we show the Solana snapshot.
+      const tee = erVenue === "private" && privTokenRef.current ? perp.getProgram(teeConnection(privTokenRef.current)) : null;
+      const readProg = erVenue === "private" ? tee ?? program : erDelegated ? asiaProgram : program;
       const [trader, erLedger, erPositions, erIncoming] = await Promise.all([
         perp.fetchTrader(readProg, key).catch(() => perp.fetchTrader(program, key)),
         perp.fetchErLedger(readProg, key).catch(() => perp.fetchErLedger(program, key)),
-        erDelegated ? perp.fetchPositions(erProgram, { owner: key }).catch(() => []) : Promise.resolve([]),
-        perp.fetchPositions(erProgram, { incomingTo: key }).catch(() => []),
+        erDelegated && readProg !== program ? perp.fetchPositions(readProg, { owner: key }).catch(() => []) : Promise.resolve([]),
+        perp.fetchPositions(asiaProgram, { incomingTo: key }).catch(() => []),
       ]);
       // Determine which delegated ER slots are empty and owned by `me`
       const erFreeSlots: number[] = [];
       if (erDelegated && erSlotAddresses.length > 0) {
-        const erSlotInfos = await erConn.getMultipleAccountsInfo(slotKeys, "confirmed").catch(() => slotKeys.map(() => null));
+        const erSlotInfos = await asiaConn.getMultipleAccountsInfo(slotKeys, "confirmed").catch(() => slotKeys.map(() => null));
         for (let i = 0; i < ER_SLOT_IDS.length; i++) {
           if (!slotInfos[i]?.owner.equals(DELEGATION_PROGRAM_ID)) continue;
           const info = erSlotInfos[i];
           if (!info) continue;
           try {
-            const dec = erProgram.coder.accounts.decode("position", info.data);
+            const dec = asiaProgram.coder.accounts.decode("position", info.data);
             if (dec.size.eqn(0) && (dec.owner.equals(key) || dec.owner.equals(PublicKey.default))) {
               erFreeSlots.push(ER_SLOT_IDS[i]);
             }
           } catch { /* ignore */ }
         }
+      }
+      let erFreeAddresses = erFreeSlots.map((id) => perp.positionPda(key, new BN(id)).toBase58());
+      if (erVenue === "private") {
+        const mine = tee ? await privateSlotsOf(tee, key) : [];
+        erSlotAddresses = mine.map((s) => s.address);
+        erFreeAddresses = mine.filter((s) => s.free).map((s) => s.address);
       }
       // Merge L1 + ER positions (ER overrides L1 for delegated addresses)
       const posMap = new Map<string, Position>();
@@ -173,12 +199,16 @@ function useAppState() {
             perp.fetchErLedger(program, w).catch(() => null),
           ]);
           const gDel = !!gInfo && gInfo.owner.equals(DELEGATION_PROGRAM_ID);
-          const gSlotAddrs = gSlotKeys.filter((_, i) => gSlotInfos[i]?.owner.equals(DELEGATION_PROGRAM_ID)).map((k) => k.toBase58());
+          let gSlotAddrs = gSlotKeys.filter((_, i) => gSlotInfos[i]?.owner.equals(DELEGATION_PROGRAM_ID)).map((k) => k.toBase58());
+          // A backup is a member of the wallet's private accounts, so it reads them with its own TEE token.
+          const gVenue = gDel ? await delegationVenue(connection, perp.traderPda(w)) : null;
+          const gProg = gVenue === "private" ? tee ?? (privTokenRef.current ? perp.getProgram(teeConnection(privTokenRef.current)) : null) : asiaProgram;
           const [gTrader, gPosL1, gPosEr] = await Promise.all([
-            gDel ? perp.fetchTrader(erProgram, w).catch(() => t) : Promise.resolve(t),
+            gDel && gProg ? perp.fetchTrader(gProg, w).catch(() => t) : Promise.resolve(t),
             perp.fetchPositions(program, { owner: w }),
-            gDel ? perp.fetchPositions(erProgram, { owner: w }).catch(() => []) : Promise.resolve([]),
+            gDel && gProg ? perp.fetchPositions(gProg, { owner: w }).catch(() => []) : Promise.resolve([]),
           ]);
+          if (gVenue === "private") gSlotAddrs = gPosEr.map((p) => p.address);
           const gPosMap = new Map<string, Position>();
           for (const p of gPosL1) gPosMap.set(p.address, p);
           for (const p of gPosEr) gPosMap.set(p.address, p);
@@ -188,17 +218,18 @@ function useAppState() {
             erDelegated: gDel,
             erSlotAddresses: gSlotAddrs,
             pendingErRescue: gLedgerL1?.pendingRescueCollateral ?? 0,
+            erVenue: gVenue,
           };
         })),
         agentSession ? connection.getBalance(new PublicKey(agentSession.delegate)).then((l) => l / LAMPORTS_PER_SOL, () => 0) : Promise.resolve(0),
       ]);
       if (current.current === me) {
-        setChain({ trader, agentSession, agentSol, erDelegated, erLedger, erFreeSlots, erSlotAddresses, balance, positions, incoming, guarded, ...delays });
+        setChain({ trader, agentSession, agentSol, erDelegated, erLedger, erFreeSlots, erSlotAddresses, erVenue, erFreeAddresses, balance, positions, incoming, guarded, ...delays });
         const onChain = new Set(positions.map((p) => p.address));
         setPendingPositions((prev) => prev.filter((p) => !(p.status === "confirmed" && onChain.has(p.address))));
       }
-    } catch { /* devnet RPC hiccup: keep the last good state */ }
-  }, [program, erProgram, erConn, connection, me]);
+    } catch (e) { console.warn("refresh failed (keeping last state)", e); /* devnet RPC hiccup */ }
+  }, [program, asiaProgram, asiaConn, connection, me]);
 
   useEffect(() => {
     setChain(empty);
@@ -317,9 +348,12 @@ function useAppState() {
     ixs: (Promise<TransactionInstruction> | TransactionInstruction)[],
     priced: string[] = [],
     opts?: SendOpts,
+    connOverride?: Connection,
   ) => {
     const t0 = performance.now();
-    setToast({ text: `${label} (ER)…`, kind: "busy" });
+    const isPrivate = !!connOverride || chain.erVenue === "private";
+    const conn = connOverride ?? (chain.erVenue === "private" ? priv.teeConnFor(feePayer) ?? erConn : erConn);
+    setToast({ text: `${label} (${isPrivate ? "private" : "ER"})…`, kind: "busy" });
     const opt = opts?.optimistic;
     if (opt) setPendingPositions((prev) => [{ ...opt, status: "pending" }, ...prev.filter((p) => p.address !== opt.address)]);
     if (opts?.closing) setClosingIds((prev) => new Set(prev).add(opts.closing!));
@@ -335,19 +369,19 @@ function useAppState() {
           }
           return freshPrice(perp.marketOf({ market: marketAddr }).symbol, { maxAge: chain.maxPriceAge, onWait });
         };
-        const [signed, latest] = await Promise.all([Promise.all(priced.map(resolvePrice)), fetchErBlockhash(tries > 1)]);
+        const [signed, latest] = await Promise.all([Promise.all(priced.map(resolvePrice)), conn === erConn ? fetchErBlockhash(tries > 1) : conn.getLatestBlockhash("confirmed")]);
         raw = (await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...signed.map(priceInstruction), ...all))).serialize();
         if (!signed.some((p) => ageOf(p) > chain.maxPriceAge - 3)) break;
         if (tries === 3) throw new Error("The price expired before the wallet signed. Please try again.");
       }
-      const sig = await erConn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 2 });
-      await confirmErFast(erConn, sig);
+      const sig = await conn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 2 });
+      await confirmErFast(conn, sig);
       const ms = Math.round(performance.now() - t0);
       setLastLatencyMs(ms);
       if (opt) setPendingPositions((prev) => prev.map((p) => (p.address === opt.address ? { ...p, status: "confirmed" } : p)));
-      setToast({ text: `${label}: done (${ms} ms ER)`, kind: "ok", sig, er: true });
-      // Fire-and-forget server-side ER notification ingestion (no secrets in browser)
-      void fetch("/api/er/notify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig }) }).catch(() => {});
+      setToast({ text: `${label}: done (${ms} ms ${isPrivate ? "private" : "ER"})`, kind: "ok", sig, er: !isPrivate });
+      // Fire-and-forget server-side ER notification ingestion (no secrets in browser). Never for private trades.
+      if (!isPrivate) void fetch("/api/er/notify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig }) }).catch(() => {});
       void refresh().finally(() => {
         if (opt) setPendingPositions((prev) => prev.filter((p) => p.address !== opt.address));
         if (opts?.closing) setClosingIds((prev) => { const next = new Set(prev); next.delete(opts.closing!); return next; });
@@ -367,7 +401,7 @@ function useAppState() {
       if (opts?.closing) setClosingIds((prev) => { const next = new Set(prev); next.delete(opts.closing!); return next; });
       return false;
     }
-  }, [erConn, refresh, chain.maxPriceAge, fetchErBlockhash]);
+  }, [erConn, refresh, chain.maxPriceAge, chain.erVenue, priv, fetchErBlockhash]);
 
   const sendEr = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = [], opts?: SendOpts) => {
     if (!publicKey || !signTransaction) return false;
@@ -379,9 +413,57 @@ function useAppState() {
     return sendErWith(label, agentKey.publicKey, async (tx) => { tx.sign(agentKey); return tx; }, ixs, priced, opts);
   }, [agentKey, sendErWith]);
 
+  /** Private session on the MagicBlock TEE. Slots are unlinkable (seeded from a wallet-signature secret) and,
+   *  when a session key is approved, created/delegated/claimed by it so the main wallet never touches them. */
+  const startPrivateSession = useCallback(async () => {
+    if (!publicKey || !me || !signMessage) return false;
+    try {
+      const slots = privateSlots(publicKey, await getSlotSecret(me, signMessage));
+      const tPda = perp.traderPda(publicKey), lPda = perp.erLedgerPda(publicKey);
+      const infos = await connection.getMultipleAccountsInfo([tPda, lPda, ...slots.map((s) => s.address)], "confirmed");
+      const viaAgent = agentReady && !!agentKey;
+      const payer = viaAgent ? agentKey!.publicKey : publicKey;
+      const l1As = viaAgent ? sendAsAgent : send;
+      const owner: Promise<TransactionInstruction>[] = [];
+      if (!infos[0]) owner.push(ix.initTrader(publicKey, publicKey));
+      if (!infos[1]) owner.push(ix.initErLedger(publicKey));
+      if (owner.length && !(await send("Prepare private trading account", owner))) return false;
+      const fresh = slots.filter((_, i) => !infos[2 + i]);
+      if (fresh.length && !(await l1As("Create private position slots", fresh.map((s) => px.initPrivateSlot(payer, s.seed))))) return false;
+      const del: Promise<TransactionInstruction>[] = [];
+      if (!infos[0]?.owner.equals(DELEGATION_PROGRAM_ID)) del.push(px.delegatePrivateAccount(publicKey, 0));
+      if (!infos[1]?.owner.equals(DELEGATION_PROGRAM_ID)) del.push(px.delegatePrivateAccount(publicKey, 1));
+      if (del.length && !(await send("Move your account into the private rollup", del))) return false;
+      const slotDel = slots.filter((_, i) => !infos[2 + i]?.owner.equals(DELEGATION_PROGRAM_ID));
+      for (let i = 0; i < slotDel.length; i += 2) {
+        if (!(await l1As("Move position slots into the private rollup", slotDel.slice(i, i + 2).map((s) => px.delegatePrivateSlot(payer, s.seed))))) return false;
+      }
+      await waitForOwner(connection, tPda, DELEGATION_PROGRAM_ID, 20_000);
+      setToast({ text: "Signing in to the private rollup…", kind: "busy" });
+      const tee = teeConnection(await priv.unlock());
+      for (const a of [tPda, lPda, ...slots.map((s) => s.address)]) {
+        for (let t = 0; t < 40 && !(await tee.getAccountInfo(a).catch(() => null)); t++) await new Promise((r) => setTimeout(r, 750));
+      }
+      const signer = viaAgent ? agentKey!.publicKey : publicKey;
+      const erAs = (label: string, ixs: Promise<TransactionInstruction>[]) => viaAgent
+        ? sendErWith(label, agentKey!.publicKey, async (tx) => { tx.sign(agentKey!); return tx; }, ixs, [], undefined, priv.teeConnFor(agentKey!.publicKey) ?? tee)
+        : sendErWith(label, publicKey, signTransaction!, ixs, [], undefined, tee);
+      if (!(await erAs("Make your account private", [px.setPrivacy(signer, publicKey, [tPda, lPda], [], viaAgent)]))) return false;
+      // Claim and make private in the same transaction, so a claimed slot is never readable.
+      if (!(await erAs("Make your position slots private", [...slots.map((s) => px.claimSlot(signer, publicKey, s, viaAgent)), px.setPrivacy(signer, publicKey, slots.map((s) => s.address), [], viaAgent)]))) return false;
+      setFastMode(true);
+      await refresh();
+      return true;
+    } catch (e) {
+      setToast({ text: explain(e), kind: "error" });
+      return false;
+    }
+  }, [publicKey, me, signMessage, connection, agentReady, agentKey, ix, px, send, sendAsAgent, sendErWith, signTransaction, priv, refresh]);
+
   /** Initializes per-user ER ledger + reusable position slots on L1 and delegates them to MagicBlock Asia ER. */
   const startErSession = useCallback(async () => {
     if (!publicKey) return false;
+    if (priv.fastVenue === "private") return startPrivateSession();
     const tPda = perp.traderPda(publicKey);
     const lPda = perp.erLedgerPda(publicKey);
     const slotKeys = ER_SLOT_IDS.map((id) => perp.positionPda(publicKey, new BN(id)));
@@ -413,11 +495,15 @@ function useAppState() {
     setFastMode(true);
     await refresh();
     return true;
-  }, [publicKey, connection, ix, send, refresh]);
+  }, [publicKey, connection, ix, send, refresh, priv.fastVenue, startPrivateSession]);
 
   /** Commits ER state to L1, optionally undelegating and settling market deltas back into L1 Markets. */
   const commitErSession = useCallback(async (undelegate: boolean) => {
     if (!publicKey) return false;
+    if (!undelegate && chain.erVenue === "private") {
+      setToast({ text: "Private sessions never snapshot to Solana. Close your positions, then Exit & settle.", kind: "error" });
+      return false;
+    }
     // Do NOT collapse this into a single 8-PDA commit_er (trader + er_ledger + 6 slots):
     // MagicBlock's ScheduleCommit finalize stage exceeds the 64 account-lock limit
     // (custom program error 0xa0000002 / 2684354562, 71-72 locks) above ~4 PDAs per commit.
@@ -455,13 +541,16 @@ function useAppState() {
       }
     }
     return true;
-  }, [publicKey, chain.erSlotAddresses, sendEr, ix, connection, program, send, refresh]);
+  }, [publicKey, chain.erSlotAddresses, chain.erVenue, sendEr, ix, connection, program, send, refresh]);
 
   /** Mid-session backup rescue in ER: reassigns positions & locks collateral in ER, undelegates, then claims on L1. */
-  const rescueInErFlow = useCallback(async (wallet: PublicKey, backup: PublicKey, slotAddresses: string[]) => {
+  const rescueInErFlow = useCallback(async (wallet: PublicKey, backup: PublicKey, slotAddresses: string[], venue: Venue | null = null) => {
     if (!publicKey) return false;
     const refs = slotAddresses.map((address) => ({ address, market: "" }));
-    const ok = await sendEr("Emergency rescue (ER)", [ix.rescueInEr(publicKey, wallet, refs, true)]);
+    // A private session is rescued on the TEE: the backup is a member and signs in with its own token.
+    const ok = venue === "private"
+      ? await sendErWith("Emergency rescue (private)", publicKey, signTransaction!, [ix.rescueInEr(publicKey, wallet, refs, true)], [], undefined, teeConnection(priv.token ?? (await priv.unlock())))
+      : await sendEr("Emergency rescue (ER)", [ix.rescueInEr(publicKey, wallet, refs, true)]);
     if (!ok) return false;
     setToast({ text: "Waiting for Solana undelegation to claim collateral…", kind: "busy" });
     await waitForOwner(connection, perp.erLedgerPda(wallet), perp.PROGRAM_ID, 30_000);
@@ -475,7 +564,7 @@ function useAppState() {
     }
     await refresh();
     return true;
-  }, [publicKey, sendEr, ix, connection, program, send, refresh]);
+  }, [publicKey, sendEr, sendErWith, signTransaction, priv, ix, connection, program, send, refresh]);
 
   /** One main-wallet approval: registers the browser's delegate key on-chain and tops up a tiny gas balance if needed. */
   const approveSession = useCallback(async (durationSecs: number, maxMarginUsd = 0) => {
@@ -517,7 +606,6 @@ function useAppState() {
     return true;
   }, [publicKey, me, agentKey, connection, ix, send, fetchBlockhash]);
 
-  const agentReady = !!(chain.agentSession && agentKey && chain.agentSession.delegate === agentKey.publicKey.toBase58());
 
   // ---- social API
   const act = useCallback(async <T,>(action: Action, target = "", data: object = {}): Promise<T | null> => {
@@ -558,6 +646,43 @@ function useAppState() {
     return () => clearInterval(t);
   }, [refreshInbox]);
 
+  // ---- private mode: open into the next free slot, sign in once, and keep on-chain viewers in sync with visibility
+  const erOpenIx = useCallback((signer: PublicKey, order: { id: BN; long: boolean; size: BN; margin: BN; limit?: BN }, useAgent: boolean) =>
+    chain.erVenue === "private"
+      ? erOpenPrivate(program, signer, publicKey!, market, new PublicKey(chain.erFreeAddresses[0]), order, useAgent)
+      : ix.erOpen(signer, publicKey!, market, { ...order, id: new BN(chain.erFreeSlots[0]) }, useAgent), [chain.erVenue, chain.erFreeAddresses, chain.erFreeSlots, program, publicKey, market, ix]);
+
+  const unlockTried = useRef<string | null>(null);
+  useEffect(() => {
+    if (chain.erVenue !== "private" || priv.token || !me || unlockTried.current === me) return;
+    unlockTried.current = me;
+    priv.unlock().then(() => refresh(), () => setToast({ text: "Sign in to the private rollup to see your private positions", kind: "error" }));
+  }, [chain.erVenue, priv, me, refresh]);
+
+  const [viewers, setViewers] = useState<string[]>([]);
+  useEffect(() => { setViewers(me ? JSON.parse(localStorage.getItem(`stalkit-synced-viewers:${me}`) ?? "[]") : []); }, [me]);
+  /** Rewrites the on-chain member list: trader + ledger stay owner/backup/keeper/session key; positions add the viewers. */
+  const syncViewers = useCallback(async (visibility?: Visibility) => {
+    if (!publicKey || !me || chain.erVenue !== "private" || !chain.erSlotAddresses.length) return false;
+    const vis = (visibility ?? inbox?.me?.visibility ?? "public") as Visibility;
+    const aud = (await get<{ followers: string[]; following: string[] }>("/api/privacy/audience")) ?? { followers: [], following: [] };
+    const list = viewersFor(vis, aud, loadManualViewers(me), me);
+    const viaAgent = agentReady && !!agentKey, signer = viaAgent ? agentKey!.publicKey : publicKey;
+    const ixs = [
+      px.setPrivacy(signer, publicKey, [perp.traderPda(publicKey), perp.erLedgerPda(publicKey)], [], viaAgent),
+      px.setPrivacy(signer, publicKey, chain.erSlotAddresses.map((a) => new PublicKey(a)), list.map((w) => new PublicKey(w)), viaAgent),
+    ];
+    const ok = await (viaAgent ? sendErAsAgent : sendEr)(`Update who can see your positions (${list.length} viewer${list.length === 1 ? "" : "s"})`, ixs);
+    if (ok) { setViewers(list); localStorage.setItem(`stalkit-synced-viewers:${me}`, JSON.stringify(list)); }
+    return ok;
+  }, [publicKey, me, chain.erVenue, chain.erSlotAddresses, inbox, get, agentReady, agentKey, px, sendEr, sendErAsAgent]);
+  const lastVisibility = useRef<string | null>(null);
+  useEffect(() => {
+    const v = inbox?.me?.visibility ?? null;
+    if (v && lastVisibility.current && v !== lastVisibility.current && chain.erVenue === "private") void syncViewers(v as Visibility);
+    lastVisibility.current = v;
+  }, [inbox?.me?.visibility, chain.erVenue, syncViewers]);
+
   useEffect(() => {
     if (!toast || toast.kind === "busy") return;
     const t = setTimeout(() => setToast(null), 7000);
@@ -567,9 +692,16 @@ function useAppState() {
   return {
     me, publicKey, market, setMarket, prices, pendingPositions, closingIds, ...chain,
     fastMode, setFastMode, lastLatencyMs, startErSession, commitErSession, rescueInErFlow, sendEr, sendErAsAgent,
+    priv, erOpenIx, viewers, syncViewers,
     agentKey, agentReady, approveSession, revokeSession, sendAsAgent,
     ix, send, refresh, act, get, session, signIn, inbox, refreshInbox, toast, setToast,
   };
+}
+
+/** The owner's private slots as the TEE shows them to the owner (claimed slots carry the owner inside). */
+async function privateSlotsOf(p: perp.PerpProgram, owner: PublicKey) {
+  const all = await p.account.position.all([{ dataSize: 8 + 145 + 33 }, { memcmp: { offset: 8, bytes: owner.toBase58() } }]).catch(() => []);
+  return all.map((a) => ({ address: a.publicKey.toBase58(), free: a.account.size.isZero() }));
 }
 
 function explain(e: unknown): string {

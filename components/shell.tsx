@@ -12,7 +12,7 @@ export const underThreat = (t: Protected) => t.positions.some((p) => p.pendingOw
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { me, inbox, incoming, guarded, toast, setToast, deployed, erDelegated, fastMode, lastLatencyMs } = useApp();
+  const { me, inbox, incoming, guarded, toast, setToast, deployed, erDelegated, erVenue, fastMode, lastLatencyMs } = useApp();
   const { disconnect, wallet } = useWallet();
   const unread = inbox?.notifications.filter((n) => !n.read).length ?? 0;
   const threats = guarded.filter(underThreat);
@@ -28,7 +28,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <Net on="devnet" /><Net on="mainnet" />
             {erDelegated && fastMode ? (
               <span className="rounded bg-up/15 px-2 py-0.5 text-xs font-medium text-up">
-                MagicBlock · Fast{lastLatencyMs !== null ? ` ${lastLatencyMs}ms` : ""}
+                {erVenue === "private" ? "MagicBlock · Private" : "MagicBlock · Fast"}{lastLatencyMs !== null ? ` ${lastLatencyMs}ms` : ""}
               </span>
             ) : (
               <span className="rounded bg-raised px-2 py-0.5 text-xs text-dim">
@@ -58,7 +58,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <main className="mx-auto w-full max-w-7xl flex-1 px-5 py-6">{children}</main>
       <footer className="border-t border-line">
         <div className="mx-auto max-w-7xl px-5 py-5 text-xs leading-relaxed text-dim">
-          Trades are devnet test money only. Prices, portfolios and wallet history are read from mainnet. Profile privacy is enforced by this app, not by the chain: Solana accounts are public, so anyone can read positions directly from the network. <a className="underline" href={`${REPO_URL}#what-is-and-is-not-private`}>How privacy works</a>
+          Trades are devnet test money only. Prices, portfolios and wallet history are read from mainnet. Profile privacy is enforced by this app, not by the chain: Solana accounts are public, so anyone can read positions directly from the network, except positions held in MagicBlock · Private mode, which the private rollup hides from everyone but the owner's list. <a className="underline" href={`${REPO_URL}#what-is-and-is-not-private`}>How privacy works</a>
         </div>
       </footer>
       {toast && (

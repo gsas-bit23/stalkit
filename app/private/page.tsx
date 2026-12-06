@@ -4,6 +4,7 @@ import { PublicKey } from "@solana/web3.js";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useApp } from "@/components/app-state";
 import { Button, Card, Field, Gate, money, Row } from "@/components/ui";
+import { WhatIsHidden } from "@/components/privacy/what-is-hidden";
 import { openShielded, UNLOCK_MESSAGE, type Shielded } from "@/lib/shielded";
 import { usd } from "@/lib/perp";
 
@@ -18,10 +19,11 @@ export default function Private() {
         <ul className="list-disc space-y-2 pl-5 text-sm text-dim [&_b]:font-medium [&_b]:text-ink">
           <li><b>Hidden:</b> the amount of a private send. Once you have sent or received one, your private balance is hidden too.</li>
           <li><b>Public:</b> which wallets are involved, and every amount you add or withdraw. This does not unlink your wallets.</li>
-          <li><b>Also public:</b> your positions, trading account and backup wallet.</li>
+          <li><b>Also public:</b> your trading account and backup wallet. Your positions are public too, unless you trade in MagicBlock · Private mode (below).</li>
           <li>Your backup wallet cannot rescue a private balance.</li>
         </ul>
       </Card>
+      <WhatIsHidden />
     </div>
   );
 }

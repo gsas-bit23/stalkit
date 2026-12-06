@@ -38,7 +38,7 @@ function Guarded({ t, mine }: { t: Protected; mine?: boolean }) {
   const leaving = t.positions.filter((p) => p.pendingOwner), threat = underThreat(t);
   const rescue = () => {
     if (t.erDelegated) {
-      return rescueInErFlow(wallet, backup, t.erSlotAddresses ?? []);
+      return rescueInErFlow(wallet, backup, t.erSlotAddresses ?? [], t.erVenue ?? null);
     }
     return send(mine ? "Move everything to backup" : "Rescue everything", [
       // Create the backup's trader account on the fly if it never used the app.
@@ -56,7 +56,7 @@ function Guarded({ t, mine }: { t: Protected; mine?: boolean }) {
         <div>
           <h2 className="flex items-center gap-2 text-lg font-semibold">
             {mine ? "This wallet" : <>{short(t.wallet)}{threat ? ": funds are leaving" : " is safe"}</>}
-            {t.erDelegated && <span className="rounded bg-up/15 px-2 py-0.5 text-xs font-medium text-up">Fast Session (ER)</span>}
+            {t.erDelegated && <span className="rounded bg-up/15 px-2 py-0.5 text-xs font-medium text-up">{t.erVenue === "private" ? "MagicBlock · Private" : "MagicBlock · Fast"}</span>}
           </h2>
           <p className="mt-1 text-sm text-dim">{mine ? <>Protected by {short(t.backup!)}</> : "You are the backup for this wallet"}. {t.positions.length} open position{t.positions.length === 1 ? "" : "s"}, {money(t.collateral)} mUSDC free.</p>
         </div>

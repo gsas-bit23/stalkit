@@ -5,6 +5,7 @@ import { BN } from "@coral-xyz/anchor";
 import { useApp } from "@/components/app-state";
 import { Positions, Incoming } from "@/components/positions";
 import { SessionKeyCard } from "@/components/session-key";
+import { ExecutionCard } from "@/components/privacy/execution-card";
 import { amount, Button, Card, ConnectButton, Countdown, Field, Logo, money, price$, Row, useNow } from "@/components/ui";
 import { liquidationPrice, LIVE_MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
 
@@ -32,7 +33,7 @@ export default function Trade() {
         {incoming.length > 0 && <Incoming />}
         <Positions />
       </div>
-      <div className="space-y-5"><Ticket key={market.address} />{me && <FastModeCard />}{me && <SessionKeyCard />}{me && <Account />}</div>
+      <div className="space-y-5"><Ticket key={market.address} />{me && <ExecutionCard />}{me && <SessionKeyCard />}{me && <Account />}</div>
     </div>
   );
 }
@@ -74,7 +75,7 @@ function Ticket() {
   const {
     me, publicKey, market, prices, trader, maxPriceAge,
     agentSession, agentKey, agentReady,
-    fastMode, erDelegated, erFreeSlots,
+    fastMode, erDelegated, erFreeAddresses, erVenue, erOpenIx,
     ix, send, sendAsAgent, sendEr, sendErAsAgent,
   } = useApp();
   const [long, setLong] = useState(true);
@@ -86,22 +87,23 @@ function Ticket() {
   const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
   const overSessionCap = sessionLive && agentSession!.maxMargin > 0 && m > agentSession!.maxMargin;
   const useSession = sessionLive && !overSessionCap;
-  const useEr = fastMode && erDelegated && erFreeSlots.length > 0;
+  const useEr = fastMode && erDelegated && erFreeAddresses.length > 0;
+  const erName = erVenue === "private" ? "MagicBlock · Private" : "MagicBlock · Fast";
   const erBlockedForL1 = !fastMode && erDelegated;
   // Entry pays the confidence spread, so size a hair under the cap instead of failing at full leverage.
   const submit = () => {
-    const id = useEr ? new BN(erFreeSlots[0]) : new BN(Date.now());
+    const id = new BN(Date.now());
     const adjSize = size * 0.995;
     const optimistic: Position = {
-      address: positionPda(publicKey!, id).toBase58(), market: market.address, owner: publicKey!.toBase58(),
+      address: useEr ? erFreeAddresses[0] : positionPda(publicKey!, id).toBase58(), market: market.address, owner: publicKey!.toBase58(),
       pendingOwner: null, transferReadyAt: 0, long, size: adjSize, entry: p, margin: m, openedAt: Math.floor(Date.now() / 1000),
     };
     const order = { id, long, size: qty(adjSize), margin: usd(m), limit: px(p * (long ? 1.01 : 0.99)) };
     if (useEr) {
       if (useSession) {
-        return sendErAsAgent(`Open ${long ? "long" : "short"}`, [ix.erOpen(agentKey!.publicKey, publicKey!, market, order, true)], [market.address], { optimistic });
+        return sendErAsAgent(`Open ${long ? "long" : "short"}`, [erOpenIx(agentKey!.publicKey, order, true)], [market.address], { optimistic });
       }
-      return sendEr(`Open ${long ? "long" : "short"}`, [ix.erOpen(publicKey!, publicKey!, market, order, false)], [market.address], { optimistic });
+      return sendEr(`Open ${long ? "long" : "short"}`, [erOpenIx(publicKey!, order, false)], [market.address], { optimistic });
     }
     if (useSession) {
       return sendAsAgent(`Open ${long ? "long" : "short"}`, [ix.agentOpen(agentKey!.publicKey, publicKey!, market, order)], [market.address], { optimistic });
@@ -119,7 +121,7 @@ function Ticket() {
       <div className="my-4 border-t border-line pt-3">
         <Row k="Execution">
           <span className={useEr ? "font-medium text-up" : "text-dim"}>
-            {useEr ? `MagicBlock · Fast${useSession ? " + 1-click" : ""}` : `Solana · Standard${useSession ? " + 1-click" : ""}`}
+            {useEr ? `${erName}${useSession ? " + 1-click" : ""}` : `Solana · Standard${useSession ? " + 1-click" : ""}`}
           </span>
         </Row>
         <Row k="Mainnet Pyth price"><span suppressHydrationWarning>{price ? price$(p) : "—"}</span></Row>
@@ -129,71 +131,17 @@ function Ticket() {
         <Row k="Fee">{money(fee)} mUSDC</Row>
       </div>
       {!me ? <ConnectButton className="w-full" /> : (
-        <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p || stale || erBlockedForL1 || (fastMode && erDelegated && erFreeSlots.length === 0)} onClick={submit}>
+        <Button tone={long ? "up" : "down"} className="w-full !py-3" disabled={m < 1 || cost > free || !p || stale || erBlockedForL1 || (fastMode && erDelegated && erFreeAddresses.length === 0)} onClick={submit}>
           {stale ? "Waiting for a Pyth price"
             : erBlockedForL1 ? "Settle Fast Mode to trade on Solana"
-            : (fastMode && erDelegated && erFreeSlots.length === 0) ? "All 6 ER slots open (close one)"
+            : (fastMode && erDelegated && erFreeAddresses.length === 0) ? "All slots open (close one)"
             : cost > free ? "Not enough collateral"
-            : `Open ${long ? "long" : "short"}${useEr ? " (ER)" : ""}${useSession ? " · 1-click" : ""}`}
+            : `Open ${long ? "long" : "short"}${useEr ? (erVenue === "private" ? " (private)" : " (ER)") : ""}${useSession ? " · 1-click" : ""}`}
         </Button>
       )}
       {overSessionCap && <p className="mt-2 text-xs text-dim">Over session limit ({money(agentSession!.maxMargin)} mUSDC): this order will ask your main wallet to sign.</p>}
       {market.community && <p className="mt-3 text-xs text-dim">{market.symbol} uses a community-maintained Pyth price account. The prices are Pyth's own and are checked before every trade.</p>}
       {price && old > maxPriceAge - 10 && <p className="mt-3 text-xs text-dim">Pyth refreshes this price about once a minute. Your order will wait for the next update.</p>}
-    </Card>
-  );
-}
-
-function FastModeCard() {
-  const { fastMode, setFastMode, erDelegated, erFreeSlots, lastLatencyMs, startErSession, commitErSession } = useApp();
-  return (
-    <Card
-      title="Fast mode (MagicBlock ER)"
-      aside={
-        erDelegated && fastMode ? <span className="rounded bg-up/15 px-2 py-0.5 text-xs font-medium text-up">ER active</span>
-          : erDelegated ? <span className="rounded bg-warn/15 px-2 py-0.5 text-xs font-medium text-warn">Delegated</span>
-          : <span className="text-xs text-dim">Solana · Standard</span>
-      }
-    >
-      <div className="space-y-3 text-sm">
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-bg p-1" role="tablist" aria-label="Execution mode">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={fastMode}
-            onClick={() => setFastMode(true)}
-            className={`rounded-md py-1.5 text-xs font-medium ${fastMode ? "bg-raised text-up" : "text-dim hover:text-ink"}`}
-          >
-            Fast mode (ER)
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!fastMode}
-            onClick={() => setFastMode(false)}
-            className={`rounded-md py-1.5 text-xs font-medium ${!fastMode ? "bg-raised text-ink" : "text-dim hover:text-ink"}`}
-          >
-            Use standard Solana
-          </button>
-        </div>
-        <p className="text-xs text-dim">
-          {erDelegated
-            ? "Your trader account & 6 position slots are delegated to MagicBlock Asia ER (~10 ms blocks, 0 base fee). Shared markets stay on Solana; backup rescue works anytime."
-            : "Enable Fast Mode to delegate only your personal trader state & 6 reusable position slots to MagicBlock ER. Shared markets stay on Solana."}
-        </p>
-        {lastLatencyMs !== null && <Row k="Last confirm"><span className="font-mono text-xs">{lastLatencyMs} ms</span></Row>}
-        {erDelegated ? (
-          <>
-            <Row k="Free ER slots">{erFreeSlots.length} / 6</Row>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <Button tone="ghost" onClick={() => commitErSession(false)}>Commit to Solana</Button>
-              <Button tone="plain" onClick={() => commitErSession(true)}>Exit &amp; settle</Button>
-            </div>
-          </>
-        ) : fastMode ? (
-          <Button tone="primary" className="w-full" onClick={startErSession}>Start Fast Mode session</Button>
-        ) : null}
-      </div>
     </Card>
   );
 }
