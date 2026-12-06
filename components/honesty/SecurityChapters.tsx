@@ -238,9 +238,9 @@ export function SecurityChapters() {
                 <ul className="mt-3 grid gap-2.5 sm:grid-cols-2">
                   {TRUST_ITEMS.map((item) => (
                     <li key={item.title} className="rounded-xl border border-warn/20 bg-panel/95 p-3.5">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-start justify-between gap-2">
                         <span className="text-sm font-semibold text-ink">{item.title}</span>
-                        <span className="rounded-full bg-[#FFF4E2] px-2 py-0.5 text-[11px] font-semibold text-[#8F5A0E]">
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-[#FFF4E2] px-2 py-0.5 text-[11px] font-semibold text-[#8F5A0E]">
                           {item.badge}
                         </span>
                       </div>
