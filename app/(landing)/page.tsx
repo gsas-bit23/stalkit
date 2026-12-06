@@ -795,6 +795,10 @@ export default function LandingPage() {
                   <span className="profile-tab">History</span>
                 </div>
 
+                <MobileDisclosure
+                  label="Inspect sample mainnet portfolio & history"
+                  closeLabel="Hide sample portfolio & history"
+                >
                 <div className="profile-body">
                   <div className="portfolio-card">
                     <div
@@ -887,6 +891,7 @@ export default function LandingPage() {
                     </div>
                   </div>
                 </div>
+                </MobileDisclosure>
               </div>
             </div>
           </div>
@@ -912,6 +917,10 @@ export default function LandingPage() {
               </p>
             </div>
 
+            <MobileDisclosure
+              label="Browse all 11 isolated markets"
+              closeLabel="Hide market grid"
+            >
             <div className="markets-grid holo-reveal">
               {MARKETS.map((m) => (
                 <Link key={m.sym} href="/trade" className="market-card tilt-card">
@@ -923,6 +932,7 @@ export default function LandingPage() {
                 </Link>
               ))}
             </div>
+            </MobileDisclosure>
           </div>
         </section>
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { MobileDisclosure } from "./MobileDisclosure";
 
 const PREVIEW_MARKETS = {
   SOL: { price: 142.38, maxLev: 10 },
@@ -281,6 +282,10 @@ export function TradePreview() {
       </div>
 
       {/* Positions Table */}
+      <MobileDisclosure
+        label="Show sample open positions (3)"
+        closeLabel="Hide sample positions"
+      >
       <div className="positions-wrap">
         <div
           style={{
@@ -386,6 +391,7 @@ export function TradePreview() {
           </tbody>
         </table>
       </div>
+      </MobileDisclosure>
     </div>
   );
 }

@@ -2715,6 +2715,11 @@
     text-align: left;
     cursor: pointer;
   }
+  .holo .profile-card .mobile-disclosure-toggle,
+  .holo .app-frame .mobile-disclosure-toggle {
+    width: calc(100% - 24px);
+    margin: 12px;
+  }
   .holo .mobile-disclosure-icon {
     display: inline-grid;
     place-items: center;
