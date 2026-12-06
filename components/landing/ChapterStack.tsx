@@ -320,33 +320,34 @@ export function ChapterStack() {
                       alt={ch.media.alt}
                       width={ch.media.width}
                       height={ch.media.height}
-                      loading="lazy"
                       className="chapter-media-img"
                     />
-                  ) : mounted && !reducedMotion ? (
-                    <video
-                      key={videoPrefix}
-                      ref={videoRef}
-                      className="chapter-media-video"
-                      muted
-                      loop
-                      playsInline
-                      preload="metadata"
-                      poster={ch.media.poster}
-                      aria-label={ch.media.alt}
-                    >
-                      <source src={`${videoPrefix}.webm`} type="video/webm" />
-                      <source src={`${videoPrefix}.mp4`} type="video/mp4" />
-                    </video>
                   ) : (
-                    <img
-                      src={ch.media.fallbackSrc}
-                      alt={ch.media.alt}
-                      width={1280}
-                      height={720}
-                      loading="lazy"
-                      className="chapter-media-img chapter-media-img--cover"
-                    />
+                    <>
+                      <img
+                        src={ch.media.fallbackSrc}
+                        alt={ch.media.alt}
+                        width={1280}
+                        height={720}
+                        className="chapter-media-img chapter-media-img--cover chapter-media-backdrop"
+                      />
+                      {mounted && !reducedMotion && (
+                        <video
+                          key={videoPrefix}
+                          ref={videoRef}
+                          className="chapter-media-video"
+                          muted
+                          loop
+                          playsInline
+                          preload="metadata"
+                          poster={ch.media.poster}
+                          aria-label={ch.media.alt}
+                        >
+                          <source src={`${videoPrefix}.webm`} type="video/webm" />
+                          <source src={`${videoPrefix}.mp4`} type="video/mp4" />
+                        </video>
+                      )}
+                    </>
                   )}
                 </div>
                 <span className="chapter-media-caption">{ch.caption}</span>

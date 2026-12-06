@@ -894,12 +894,12 @@
 .holo .chapter-title {
   font-family: var(--h-display);
   font-weight: 800;
-  font-size: clamp(1.85rem, 4.1vw, 3.65rem);
-  line-height: 0.98;
-  letter-spacing: -0.04em;
+  font-size: clamp(1.5rem, 3.05vw, 2.75rem);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
   margin: 0;
   text-transform: uppercase;
-  overflow-wrap: break-word;
+  overflow-wrap: normal;
 }
 
 .holo .chapter-body {
@@ -942,6 +942,7 @@
 }
 
 .holo .chapter-media-frame {
+  position: relative;
   width: 100%;
   max-width: 460px;
   aspect-ratio: 4 / 3;
@@ -952,6 +953,17 @@
   display: grid;
   place-items: center;
   box-shadow: 0 24px 60px rgba(6, 6, 12, 0.32);
+}
+
+.holo .chapter-media-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.holo .chapter-media-video {
+  position: relative;
+  z-index: 1;
 }
 
 .holo .chapter-panel--ice .chapter-media-frame {
@@ -2610,20 +2622,23 @@
   .holo .chapter-panel-inner {
     grid-template-columns: 1fr;
     align-content: center;
-    gap: 18px;
-    padding: 22px 54px 22px 20px;
+    gap: 14px;
+    padding: 18px 52px 18px 18px;
+  }
+  .holo .chapter-copy {
+    gap: 12px;
   }
   .holo .chapter-title {
-    font-size: clamp(1.55rem, 6.2vw, 2.3rem);
+    font-size: clamp(1.38rem, 5.6vw, 2rem);
   }
   .holo .chapter-body {
-    font-size: 0.92rem;
-    line-height: 1.5;
+    font-size: 0.88rem;
+    line-height: 1.48;
   }
   .holo .chapter-media-frame {
     max-width: 100%;
     aspect-ratio: 16 / 9;
-    max-height: 210px;
+    max-height: 175px;
     border-radius: 16px;
   }
   .holo .chapter-rail {
