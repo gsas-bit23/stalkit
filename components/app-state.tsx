@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { BN } from "@coral-xyz/anchor";
-import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, type Connection, type TransactionInstruction } from "@solana/web3.js";
+import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, type Connection, type TransactionInstruction, type VersionedTransaction } from "@solana/web3.js";
 import bs58 from "bs58";
 import { clearAgentKey, createAgentKey, loadAgentKey } from "@/lib/agent";
 import { buildMessage, type Action } from "@/lib/auth-message";
@@ -10,7 +10,8 @@ import { batchErCommitSlots, confirmErFast, DELEGATION_PROGRAM_ID, ER_COMMIT_MAX
 import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
 import { DEFAULT_MAX_AGE, fetchSigned, localTime, type SignedPrice } from "@/lib/oracle";
-import { waitFreshFeed } from "@/lib/price-feeds";
+import { feedStatus, PYTH_MAX_AGE, waitFreshFeed } from "@/lib/price-feeds";
+import { buildPostedPriceTxs, consumerTxIndex, fetchPythUpdates } from "@/lib/pyth-post";
 import type { AgentSession, ErLedger, Market, Position, Prices, Trader } from "@/lib/perp";
 import { teeConnection } from "@/lib/private-er";
 import { erOpenPrivate, privacyInstructions, privateSlots } from "@/lib/privacy/program";
@@ -47,7 +48,7 @@ const AGENT_MIN_SOL = 0.01;
 
 function useAppState() {
   const { connection } = useConnection();
-  const { publicKey, signTransaction, signMessage } = useWallet();
+  const { publicKey, signTransaction, signAllTransactions, signMessage } = useWallet();
   const me = publicKey?.toBase58() ?? null;
   const program = useMemo(() => perp.getProgram(connection), [connection]);
   const ix = useMemo(() => perp.instructions(program), [program]);
@@ -276,6 +277,7 @@ function useAppState() {
     ixs: (Promise<TransactionInstruction> | TransactionInstruction)[],
     priced: string[] = [],
     opts?: SendOpts,
+    signAll?: (txs: VersionedTransaction[]) => Promise<VersionedTransaction[]>,
   ) => {
     setToast({ text: `${label}…`, kind: "busy" });
     const opt = opts?.optimistic;
@@ -283,8 +285,46 @@ function useAppState() {
     if (opts?.closing) setClosingIds((prev) => new Set(prev).add(opts.closing!));
     try {
       const [all, fee] = await Promise.all([Promise.all(ixs), getCachedPriorityFee() ?? priorityFee()]);
-      // Trustless prices: the instructions already carry the Pyth receiver account; the program checks it.
-      // Here we only wait until that account is fresh enough, so the wallet is not asked to sign a doomed tx.
+      // Trustless prices: the instructions carry Pyth's sponsored push account. On devnet only a few of those stay
+      // fresh, so when one is stale we post a fresh Wormhole-verified update first and point the instruction at it.
+      const markets = priced.map((a) => perp.marketOf({ market: a }));
+      const statuses = await Promise.all(markets.map((m) => feedStatus(connection, m, "l1")));
+      const stale = markets.filter((_, i) => { const st = statuses[i]; return !(st.ok && st.age <= PYTH_MAX_AGE - 15); });
+      if (stale.length && signAll) {
+        setToast({ text: `${label}: fetching a fresh signed Pyth price…`, kind: "busy" });
+        const feedIds = stale.map((m) => m.feedId);
+        const ups = await fetchPythUpdates(feedIds);
+        const oldest = Math.min(...ups.map((u) => u.publishTime));
+        if (Math.floor(Date.now() / 1000) - oldest > PYTH_MAX_AGE - 20) throw new Error("No fresh Pyth price for this market right now. Try again in a moment.");
+        const micro = Number((fee as TransactionInstruction).data.readBigUInt64LE(1));
+        const [built, latest] = await Promise.all([
+          buildPostedPriceTxs({ connection, payer: feePayer, feedIds, updates: ups.map((u) => u.update), ixs: all, microLamports: micro }),
+          fetchBlockhash(true),
+        ]);
+        for (const b of built) b.tx.message.recentBlockhash = latest.blockhash;
+        setToast({ text: `${label}…`, kind: "busy" });
+        const signed = await signAll(built.map((b) => b.tx));
+        signed.forEach((tx, i) => { if (built[i].signers.length) tx.sign(built[i].signers); });
+        const main = consumerTxIndex(built, perp.PROGRAM_ID);
+        const t0 = performance.now();
+        let sig = "";
+        for (let i = 0; i < signed.length; i++) {
+          const raw = Buffer.from(signed[i].serialize());
+          const s = await connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 3 });
+          // Closing the update accounts afterwards only reclaims rent; never fail the trade on it.
+          if (i > main) { void confirmFast(s, latest.lastValidBlockHeight, raw).catch(() => {}); continue; }
+          await confirmFast(s, latest.lastValidBlockHeight, raw);
+          if (i === main) sig = s;
+        }
+        setLastLatencyMs(Math.round(performance.now() - t0));
+        if (opt) setPendingPositions((prev) => prev.map((p) => (p.address === opt.address ? { ...p, status: "confirmed" } : p)));
+        setToast({ text: `${label}: done (fresh Pyth price posted)`, kind: "ok", sig });
+        void refresh().finally(() => {
+          if (opt) setPendingPositions((prev) => prev.filter((p) => p.address !== opt.address));
+          if (opts?.closing) setClosingIds((prev) => { const next = new Set(prev); next.delete(opts.closing!); return next; });
+        });
+        return true;
+      }
       const onWait = () => setToast({ text: `${label}: waiting for a fresh Pyth price on Solana…`, kind: "busy" });
       const [, latest] = await Promise.all([Promise.all(priced.map((a) => waitFreshFeed(connection, perp.marketOf({ market: a }), "l1", { onWait }))), fetchBlockhash()]);
       const lastValidBlockHeight = latest.lastValidBlockHeight;
@@ -320,13 +360,13 @@ function useAppState() {
   /** Signs with the main wallet (wallet popup). */
   const send = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = [], opts?: SendOpts) => {
     if (!publicKey || !signTransaction) return false;
-    return sendWith(label, publicKey, signTransaction, ixs, priced, opts);
-  }, [publicKey, signTransaction, sendWith]);
+    return sendWith(label, publicKey, signTransaction, ixs, priced, opts, signAllTransactions);
+  }, [publicKey, signTransaction, signAllTransactions, sendWith]);
 
   /** Signs locally with the browser's approved session key (zero main-wallet popups). */
   const sendAsAgent = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = [], opts?: SendOpts) => {
     if (!agentKey) return false;
-    return sendWith(label, agentKey.publicKey, async (tx) => { tx.sign(agentKey); return tx; }, ixs, priced, opts);
+    return sendWith(label, agentKey.publicKey, async (tx) => { tx.sign(agentKey); return tx; }, ixs, priced, opts, async (txs) => { txs.forEach((t) => t.sign([agentKey])); return txs; });
   }, [agentKey, sendWith]);
 
   /** Shared ER fast-send pipeline: sends directly to MagicBlock Asia ER (0 base fee, ~10ms blocks), confirms via ER WS, and notifies server. */

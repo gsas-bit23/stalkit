@@ -1,0 +1,79 @@
+/** Rebuilding Hermes-format Pyth updates from mainnet push-oracle txs (lib/pyth-relay.ts).
+ *  Fixture: a real mainnet v1 tx (JUP + 5 other feeds) with init/write/verify/update/close in one tx. */
+import { describe, expect, it } from "vitest";
+import bs58 from "bs58";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import fixture from "./fixtures/pyth-push-v1.json";
+import { assembleVaa, decodeUpdates, encodeAccumulator, INIT_ENCODED_VAA, parsePriceMessage, vaaChunks, WORMHOLE_RECEIVER, WRITE_ENCODED_VAA, type JsonTx } from "@/lib/pyth-relay";
+
+const tx = fixture as unknown as JsonTx;
+const JUP = "0a0408d619e9380abad35060f9192039ed5042fa6f82301d0e48bb52be830996";
+const k160 = (b: Uint8Array) => Buffer.from(keccak_256(b)).subarray(0, 20);
+/** Same check as the Pyth receiver: leaf = H(0‖msg), node = H(1‖min‖max), root is the last 20 bytes of the AUWV payload. */
+function merkleOk(vaa: Buffer, message: Buffer, proof: Buffer[]) {
+  let h = k160(Buffer.concat([Buffer.from([0]), message]));
+  for (const p of proof) { const [a, b] = Buffer.compare(h, p) <= 0 ? [h, p] : [p, h]; h = k160(Buffer.concat([Buffer.from([1]), a, b])); }
+  return h.equals(vaa.subarray(vaa.length - 20));
+}
+
+describe("decodeUpdates", () => {
+  it("finds every update_price_feed in a real mainnet tx", () => {
+    const u = decodeUpdates(tx);
+    expect(u.length).toBe(6);
+    const jup = u.find((x) => x.feedId === JUP)!;
+    expect(jup).toBeTruthy();
+    expect(jup.proof.every((p) => p.length === 20)).toBe(true);
+    expect(jup.publishTime).toBeGreaterThan(1_790_000_000);
+    expect(jup.publishTime).toBeLessThanOrEqual(fixture.blockTime);
+    expect(jup.sig).toBe(fixture.transaction.signatures[0]);
+  });
+  it("ignores failed txs", () => {
+    expect(decodeUpdates({ ...tx, meta: { err: { InstructionError: [0, "x"] } } })).toEqual([]);
+  });
+  it("parses the price message (type 0, big endian)", () => {
+    const jup = decodeUpdates(tx).find((x) => x.feedId === JUP)!;
+    const p = parsePriceMessage(jup.message);
+    expect(p.feedId).toBe(JUP);
+    expect(p.expo).toBe(-8);
+    expect(p.price > 0n && p.conf >= 0n).toBe(true);
+    expect(() => parsePriceMessage(Buffer.concat([Buffer.from([1]), jup.message.subarray(1)]))).toThrow();
+  });
+});
+
+describe("rebuild → Hermes format", () => {
+  it("assembles the VAA, whose Merkle root proves every update, and round-trips through the SDK parser", () => {
+    const updates = decodeUpdates(tx);
+    const vaa = assembleVaa(vaaChunks([tx], updates[0].encodedVaa));
+    for (const u of updates) expect(merkleOk(vaa, u.message, u.proof)).toBe(true);
+    const jup = updates.find((x) => x.feedId === JUP)!;
+    const acc = encodeAccumulator(vaa, [jup]);
+    // Hermes layout: "PNAU" 1 0, trailing 0, proof type 0, u16 VAA len, VAA, u8 n, (u16 len, msg, u8 n, 20-byte nodes)…
+    expect(acc.subarray(0, 8).toString("hex")).toBe(Buffer.concat([Buffer.from("PNAU"), Buffer.from([1, 0, 0, 0])]).toString("hex"));
+    let o = 8; const vl = acc.readUInt16BE(o); o += 2;
+    expect(acc.subarray(o, o + vl).equals(vaa)).toBe(true); o += vl;
+    expect(acc[o++]).toBe(1);
+    const ml = acc.readUInt16BE(o); o += 2;
+    expect(acc.subarray(o, o + ml).equals(jup.message)).toBe(true); o += ml;
+    expect(acc[o++]).toBe(jup.proof.length);
+    expect(o + 20 * jup.proof.length).toBe(acc.length);
+  });
+});
+
+describe("vaaChunks with a reused encoded-VAA account", () => {
+  const A = "11111111111111111111111111111112", ACC = "Acc1111111111111111111111111111111111111111";
+  const ix = (d: Buffer) => ({ programIdIndex: 0, accounts: [1, 2], data: bs58.encode(d) });
+  const write = (index: number, data: Buffer) => { const h = Buffer.alloc(8); h.writeUInt32LE(index); h.writeUInt32LE(data.length, 4); return ix(Buffer.concat([WRITE_ENCODED_VAA, h, data])); };
+  const mk = (ixs: ReturnType<typeof ix>[]): JsonTx => ({ transaction: { signatures: ["s"], message: { accountKeys: [WORMHOLE_RECEIVER, A, ACC], instructions: ixs } }, meta: { err: null } });
+
+  it("keeps the newest write per index and stops at the account's init", () => {
+    const newest = mk([write(0, Buffer.from("new0"))]);
+    const initTx = mk([ix(INIT_ENCODED_VAA), write(0, Buffer.from("mid0")), write(4, Buffer.from("mid4"))]);
+    const ancient = mk([write(8, Buffer.from("old8"))]);
+    const c = vaaChunks([newest, initTx, ancient], ACC).sort((a, b) => a.index - b.index);
+    expect(c.map((x) => [x.index, x.data.toString()])).toEqual([[0, "new0"], [4, "mid4"]]);
+  });
+  it("assembleVaa rejects gaps and non-Pyth payloads", () => {
+    expect(() => assembleVaa([{ index: 0, data: Buffer.alloc(10, 1) }, { index: 20, data: Buffer.alloc(4) }])).toThrow(/gap/);
+    expect(() => assembleVaa([{ index: 0, data: Buffer.concat([Buffer.from([1, 0, 0, 0, 0, 0]), Buffer.alloc(100)]) }])).toThrow(/accumulator/);
+  });
+});

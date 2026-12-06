@@ -37,5 +37,9 @@ export class BurnerAdapter extends BaseMessageSignerWalletAdapter {
     if ("version" in tx) tx.sign([this.key!]); else (tx as Transaction).partialSign(this.key!);
     return tx;
   }
+  async signAllTransactions<T extends Transaction | VersionedTransaction>(txs: T[]): Promise<T[]> {
+    for (const tx of txs) await this.signTransaction(tx);
+    return txs;
+  }
   async signMessage(m: Uint8Array) { return nacl.sign.detached(m, this.key!.secretKey); }
 }

@@ -25,9 +25,12 @@ const rpc = <T>(url: string, method: string, params: unknown) => call<{ result: 
 export const devnetRpc = <T>(method: string, params: unknown) => rpc<T>(serverRpcUrl(), method, params);
 
 // Mainnet is read only. These are the only ways to reach it, and none of them can send a transaction.
-type MainnetRead = "getMultipleAccounts" | "getPriorityFeeEstimate" | "getAssetBatch" | "searchAssets" | "getTransactionsForAddress";
+type MainnetRead = "getMultipleAccounts" | "getPriorityFeeEstimate" | "getAssetBatch" | "searchAssets" | "getTransactionsForAddress" | "getSignaturesForAddress" | "getTransaction";
 const key = () => `api-key=${process.env.HELIUS_API_KEY}`;
 export const mainnetRpc = <T>(method: MainnetRead, params: unknown) => rpc<T>(`https://mainnet.helius-rpc.com/?${key()}`, method, params);
+/** Same, but falls back to the public mainnet RPC when no Helius key is set (local dev, previews without env). */
+export const mainnetReadRpc = <T>(method: MainnetRead, params: unknown) =>
+  process.env.HELIUS_API_KEY ? mainnetRpc<T>(method, params) : rpc<T>("https://api.mainnet-beta.solana.com", method, params);
 export const walletApi = <T>(wallet: string, what: "balances" | "identity") => call<T>(what, `https://api.helius.xyz/v1/wallet/${wallet}/${what}?${key()}`);
 export const parsedHistory = <T>(body: object) => call<{ data: T[] }>("history", `https://mainnet.helius-rpc.com/v1/parsed-events/transaction-history?${key()}`, body).then((j) => j.data);
 

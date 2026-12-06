@@ -78,10 +78,11 @@ export const Net = ({ on }: { on: "mainnet" | "devnet" }) => (
 );
 
 /** Pictures come from our own server (app/api/image). A missing one leaves an empty circle. */
-export const Logo = ({ src, className = "size-6 rounded-full" }: { src?: string | null; className?: string }) => {
-  const [bad, setBad] = useState(false);
-  return src && !bad
-    ? <img src={src} alt="" loading="lazy" onError={() => setBad(true)} className={`shrink-0 object-cover ${className}`} />
+export const Logo = ({ src, fallback, className = "size-6 rounded-full" }: { src?: string | null; fallback?: string | null; className?: string }) => {
+  const [bad, setBad] = useState(0);
+  const url = [src, fallback].filter(Boolean)[bad];
+  return url
+    ? <img src={url} alt="" loading="lazy" onError={() => setBad((n) => n + 1)} className={`shrink-0 object-cover ${className}`} />
     : <span className={`shrink-0 bg-raised ring-1 ring-line ${className}`} />;
 };
 
