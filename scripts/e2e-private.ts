@@ -170,8 +170,8 @@ async function main() {
   row("Viewer after revoke", vRevoke.visible ? "STILL SEES" : "hidden (null)", teeExplorerTx(revoke));
 
   // ---- margin: owner adds, session key removes (1-click path)
-  await teeSend(O.conn, "owner: add_margin 5", [ix.addMargin(owner.publicKey, ref(0), perp.usd(5), "er")], [owner], [], log);
-  await teeSend(A.conn, "session key: agent_remove_margin 5", [ix.agentRemoveMargin(agent.publicKey, owner.publicKey, ref(0), perp.usd(5), "er")], [agent], [], log);
+  await teeSend(O.conn, "owner: add_margin 5", [ix.addMargin(owner.publicKey, ref(0), perp.usd(5))], [owner], [], log);
+  await teeSend(A.conn, "session key: agent_remove_margin 5", [ix.agentRemoveMargin(agent.publicKey, owner.publicKey, ref(0), perp.usd(5))], [agent], [], log);
   // ---- 1-click: session key opens and closes in slot 1
   await teeSend(A.conn, "session key: open SOL SHORT in slot 1", [erOpenPrivate(program, agent.publicKey, owner.publicKey, SOL, slots[1].address, { long: false, size: perp.qty(size), margin: perp.usd(15) }, true)], [agent], [], log);
   await teeSend(A.conn, "session key: close slot 1", [ix.erClose(agent.publicKey, owner.publicKey, ref(1), true)], [agent], [], log);

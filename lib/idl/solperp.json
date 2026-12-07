@@ -138,6 +138,9 @@
         },
         {
           "name": "price_feed"
+        },
+        {
+          "name": "lazer_feed"
         }
       ],
       "args": [
@@ -377,6 +380,9 @@
         },
         {
           "name": "price_feed"
+        },
+        {
+          "name": "lazer_feed"
         }
       ],
       "args": [
@@ -727,6 +733,9 @@
         },
         {
           "name": "price_feed"
+        },
+        {
+          "name": "lazer_feed"
         }
       ],
       "args": [
@@ -3463,6 +3472,9 @@
         },
         {
           "name": "price_feed"
+        },
+        {
+          "name": "lazer_feed"
         }
       ],
       "args": [

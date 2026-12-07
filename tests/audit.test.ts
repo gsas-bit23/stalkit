@@ -39,8 +39,8 @@ function put(key: PublicKey, owner: PublicKey, data: Buffer) {
   svm.setAccount({ address: address(key.toBase58()), data: new Uint8Array(data), executable: false, lamports: lamports(10_000_000n), programAddress: address(owner.toBase58()), space: BigInt(data.length) });
 }
 const setPyth = (price: number, m: Market = SOL) => put(pythFeedAccount(m.feedId), PYTH_RECEIVER, feedData({ price, feedId: m.feedId }));
-const setLazer = (price: number) => {
-  const d = feedData({ price, feedId: "00".repeat(32), disc: PRICE_UPDATE_V3 });
+const setLazer = (price: number, age = 0) => {
+  const d = feedData({ price, feedId: "00".repeat(32), disc: PRICE_UPDATE_V3, age });
   d.writeInt32LE(8, 89);
   put(lazerFeedAccount(SOL.lazerId!), MAGICBLOCK_ORACLE, d);
 };
@@ -141,11 +141,50 @@ describe("audit #1: ER trades must respect the market's shared caps", () => {
 });
 
 describe("audit #4: remove_margin must not let the trader pick the price source", () => {
-  it.fails("on Solana, remove_margin refuses the MagicBlock Lazer account", async () => {
+  /** Long 10 SOL at 100 with 200 margin, 10x max: removing 50 is fine at 100 and too much at 90. */
+  async function longSol() {
     const id = new BN(nextId++);
     await send([ix.open(alice.publicKey, SOL, { id, long: true, size: qty(10), margin: usd(200) })], alice);
-    const p = { address: perp.positionPda(alice.publicKey, id).toBase58(), market: SOL.address };
-    setLazer(130); // a different, more favourable source
-    await fails(send([ix.removeMargin(alice.publicKey, p, usd(50), "er")], alice), "WrongFeedOwner");
+    opened.push(perp.positionPda(alice.publicKey, id));
+    return { address: perp.positionPda(alice.publicKey, id).toBase58(), market: SOL.address };
+  }
+  const swap = (i: TransactionInstruction, from: PublicKey, to: PublicKey) => {
+    i.keys = i.keys.map((k) => (k.pubkey.equals(from) ? { ...k, pubkey: to } : k));
+    return i;
+  };
+  it("uses a fresh Lazer price when one exists (inside an ER), whatever Pyth says", async () => {
+    const p = await longSol();
+    setLazer(90);
+    await fails(send([ix.removeMargin(alice.publicKey, p, usd(50))], alice), "TooMuchLeverage");
+    await send([ix.removeMargin(alice.publicKey, p, usd(5))], alice);
+  });
+  it("the trader cannot leave the Lazer account out or pass it as the Pyth one", async () => {
+    const p = await longSol();
+    setLazer(90);
+    const lazer = lazerFeedAccount(SOL.lazerId!);
+    const other = swap(await ix.removeMargin(alice.publicKey, p, usd(50)), lazer, lazerFeedAccount(MARKETS[1].lazerId!));
+    await fails(send([other], alice), "WrongFeed");
+    const none = await ix.removeMargin(alice.publicKey, p, usd(50));
+    none.keys = none.keys.map((k, n) => (n === none.keys.length - 1 && k.pubkey.equals(lazer) ? { ...k, pubkey: PublicKey.default } : k));
+    await fails(send([none], alice), "WrongFeed");
+    // Lazer account in both slots: the fresh Lazer price is still the one used, so nothing is gained.
+    const asPyth = swap(await ix.removeMargin(alice.publicKey, p, usd(50)), pythFeedAccount(SOL.feedId), lazer);
+    await fails(send([asPyth], alice), "TooMuchLeverage");
+    // With no fresh Lazer price, the Pyth slot only takes a Pyth receiver account.
+    setLazer(90, 11);
+    await fails(send([swap(await ix.removeMargin(alice.publicKey, p, usd(50)), pythFeedAccount(SOL.feedId), lazer)], alice), "WrongFeedOwner");
+  });
+  it("falls back to Pyth when there is no fresh Lazer price (Solana)", async () => {
+    const p = await longSol();
+    setLazer(90, 11); // stale: as good as absent
+    await send([ix.removeMargin(alice.publicKey, p, usd(50))], alice);
+  });
+  it("a market without a Lazer feed on chain ignores the Lazer account", async () => {
+    const id = new BN(nextId++);
+    await send([ix.open(alice.publicKey, SMALL, { id, long: true, size: qty(5), margin: usd(200) })], alice);
+    opened.push(perp.positionPda(alice.publicKey, id));
+    await send([ix.removeMargin(alice.publicKey, { address: perp.positionPda(alice.publicKey, id).toBase58(), market: SMALL.address }, usd(50))], alice);
+    const { vault, sum } = invariant([alice, bob], [SOL, MARKETS[1], SMALL]);
+    expect(vault).toBe(sum);
   });
 });

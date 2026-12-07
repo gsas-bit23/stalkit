@@ -6,7 +6,7 @@ import idl from "./idl/solperp.json";
 import type { Solperp } from "./idl/types";
 import catalog from "./markets.json";
 import { fetchSigned, localTime } from "./oracle";
-import { priceFeedFor, type OracleKind, type Venue } from "./price-feeds";
+import { lazerFeedAccount, priceFeedFor, type OracleKind, type Venue } from "./price-feeds";
 
 export const PROGRAM_ID = new PublicKey(idl.address);
 
@@ -98,6 +98,11 @@ export function instructions(p: PerpProgram) {
     position: new PublicKey(p.address), market: new PublicKey(p.market), oracle: ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY, priceFeed: priceFeedOf(p.market, venue),
   });
   const trade = (owner: PublicKey, p: PositionRef, venue: Venue = "l1") => ({ owner, trader: traderPda(owner), ...priced(p, venue) });
+  /** Margin instructions run on both layers: the Pyth account plus the market's Lazer account, and the program picks. */
+  const margin = (owner: PublicKey, p: PositionRef) => {
+    const lazerId = byAddressAll(p.market)?.lazerId;
+    return { ...trade(owner, p), lazerFeed: lazerId ? lazerFeedAccount(lazerId) : PublicKey.default };
+  };
   const funds = (owner: PublicKey) => ({ ...own(owner), authority: AUTHORITY, vault: VAULT, userToken: tokenAccount(owner) });
   const guarded = (caller: PublicKey, wallet: PublicKey) => ({ caller, trader: traderPda(wallet) });
   const meta = (p: PositionRef) => ({ pubkey: new PublicKey(p.address), isSigner: false, isWritable: true });
@@ -136,8 +141,10 @@ export function instructions(p: PerpProgram) {
     open: (owner: PublicKey, market: Market, a: { id: BN; long: boolean; size: BN; margin: BN; limit?: BN }) =>
       m.openPosition(a.id, a.long, a.size, a.margin, a.limit ?? new BN(0)).accountsPartial(trade(owner, { address: positionPda(owner, a.id).toBase58(), market: market.address })).instruction(),
     close: (owner: PublicKey, position: PositionRef) => m.closePosition().accountsPartial(trade(owner, position)).instruction(),
-    addMargin: (owner: PublicKey, position: PositionRef, amount: BN, venue: Venue = "l1") => m.addMargin(amount).accountsPartial(trade(owner, position, venue)).instruction(),
-    removeMargin: (owner: PublicKey, position: PositionRef, amount: BN, venue: Venue = "l1") => m.removeMargin(amount).accountsPartial(trade(owner, position, venue)).instruction(),
+    /** Same instruction on Solana and in an ER. */
+    addMargin: (owner: PublicKey, position: PositionRef, amount: BN) => m.addMargin(amount).accountsPartial(margin(owner, position)).instruction(),
+    /** Same instruction on Solana and in an ER: the program uses a fresh Lazer price if one exists, else Pyth. */
+    removeMargin: (owner: PublicKey, position: PositionRef, amount: BN) => m.removeMargin(amount).accountsPartial(margin(owner, position)).instruction(),
 
     approveAgent: (owner: PublicKey, delegate: PublicKey, expiresAt: number, maxMargin: BN = new BN(0)) =>
       m.approveAgent(delegate, new BN(expiresAt), maxMargin).accountsPartial({ owner, agentSession: agentSessionPda(owner) }).instruction(),
@@ -149,10 +156,10 @@ export function instructions(p: PerpProgram) {
       }).instruction(),
     agentClose: (delegate: PublicKey, owner: PublicKey, position: PositionRef) =>
       m.agentClosePosition().accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position) }).instruction(),
-    agentAddMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN, venue: Venue = "l1") =>
-      m.agentAddMargin(amount).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position, venue) }).instruction(),
-    agentRemoveMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN, venue: Venue = "l1") =>
-      m.agentRemoveMargin(amount).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position, venue) }).instruction(),
+    agentAddMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN) =>
+      m.agentAddMargin(amount).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...margin(owner, position) }).instruction(),
+    agentRemoveMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN) =>
+      m.agentRemoveMargin(amount).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...margin(owner, position) }).instruction(),
     liquidate: (liquidator: PublicKey, position: PositionRef, owner: PublicKey) =>
       m.liquidate().accountsPartial({ liquidator, liquidatorTrader: traderPda(liquidator), ...trade(owner, position) }).instruction(),
 

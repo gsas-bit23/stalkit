@@ -94,7 +94,8 @@ pub enum Venue {
     L1,
     /// Inside an ER: the market's Lazer feed if it has one, otherwise the (cloned) Pyth receiver account.
     Er,
-    /// Instructions shared by both layers (margin): either source.
+    /// Read-only simulations (quote_price, is_liquidatable): either source. Never used to move funds;
+    /// remove_margin uses read_margin_price, which picks the source itself.
     Any,
 }
 
@@ -221,6 +222,22 @@ pub fn read_price(market: &Account<Market>, feed: &AccountInfo, signed: (&Accoun
         }
         _ => err!(PerpError::BadOracle),
     }
+}
+
+/// Price for instructions that run on both layers with a read-only market (remove_margin). The trader must not
+/// choose the source, so for a market with a Lazer feed the caller passes that feed too (checked by address and
+/// owner): a fresh Lazer price is used whenever one exists (inside an ER), otherwise the Pyth receiver account.
+pub fn read_margin_price(market: &Account<Market>, feed: &AccountInfo, lazer: &AccountInfo, signed: (&AccountInfo, &Account<Oracle>), now: i64) -> Result<Price> {
+    let cfg = market.oracle_cfg;
+    if cfg.kind == KIND_PYTH_PULL && cfg.lazer_id != 0 {
+        require!(lazer.key() == lazer_address(cfg.lazer_id, cfg.lazer_bump)?, PerpError::WrongFeed);
+        if *lazer.owner == MAGICBLOCK_ORACLE {
+            if let Ok(p) = read_price(market, lazer, signed, now, Venue::Er) {
+                return Ok(p);
+            }
+        }
+    }
+    read_price(market, feed, signed, now, Venue::L1)
 }
 
 /// SignedDemo only: the price signed for `market` in this transaction by `Oracle.signer`.

@@ -223,7 +223,7 @@ pub mod solperp {
 
     pub fn remove_margin(ctx: Context<MarginTrade>, amount: u64) -> Result<()> {
         let a = ctx.accounts;
-        do_remove_margin(&a.market, &mut a.trader, &mut a.position, px(&a.price_feed, &a.instructions, &a.oracle), amount)
+        do_remove_margin(&a.market, &mut a.trader, &mut a.position, px(&a.price_feed, &a.instructions, &a.oracle), &a.lazer_feed, amount)
     }
 
     // ---------------------------------------------------------------- agent / session key
@@ -277,7 +277,7 @@ pub mod solperp {
     pub fn agent_remove_margin(ctx: Context<AgentMarginTrade>, amount: u64) -> Result<()> {
         let a = ctx.accounts;
         a.agent_session.check(a.owner.key(), a.delegate.key(), now()?)?;
-        do_remove_margin(&a.market, &mut a.trader, &mut a.position, px(&a.price_feed, &a.instructions, &a.oracle), amount)
+        do_remove_margin(&a.market, &mut a.trader, &mut a.position, px(&a.price_feed, &a.instructions, &a.oracle), &a.lazer_feed, amount)
     }
 
     /// Permissionless. Whatever is left after loss and fee goes back to the position owner.
@@ -830,12 +830,14 @@ fn do_remove_margin<'info>(
     trader: &mut Account<'info, Trader>,
     position: &mut Account<'info, Position>,
     src: PriceSrc<'_, 'info>,
+    lazer: &AccountInfo<'info>,
     amount: u64,
 ) -> Result<()> {
     require!(position.size > 0, PerpError::BadAmount);
     // The receiver of a pending transfer must get what they were shown.
     require!(!position.is_pending(), PerpError::TransferPending);
-    let price = src.read(market, now()?, Venue::Any)?.price;
+    // This instruction runs on Solana and inside ERs alike, so the program, not the trader, picks the source.
+    let price = oracle::read_margin_price(market, src.feed, lazer, (src.instructions, src.oracle), now()?)?.price;
     position.margin = position.margin.checked_sub(amount).ok_or(PerpError::BadAmount)?;
     require!(position.margin >= MIN_MARGIN, PerpError::BadAmount);
     require!(position.equity(price) * market.params.max_leverage as i128 >= notional(position.size, price) as i128, PerpError::TooMuchLeverage);
@@ -1382,7 +1384,8 @@ pub struct Trade<'info> {
 }
 
 /// Same accounts as `Trade` except `market` is read-only, so `add_margin` and `remove_margin`
-/// work identically on both L1 and MagicBlock ER without delegating `Market`.
+/// work identically on both L1 and MagicBlock ER without delegating `Market`. `lazer_feed` must be the
+/// market's MagicBlock Lazer account when it has one: remove_margin uses it whenever it holds a fresh price.
 #[derive(Accounts)]
 pub struct MarginTrade<'info> {
     #[account(mut)]
@@ -1398,6 +1401,8 @@ pub struct MarginTrade<'info> {
     pub instructions: AccountInfo<'info>,
     /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
     pub price_feed: UncheckedAccount<'info>,
+    /// CHECK: identity (PDA address) and owner checked in oracle::read_margin_price; ignored without a Lazer feed
+    pub lazer_feed: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -1566,6 +1571,8 @@ pub struct AgentMarginTrade<'info> {
     pub instructions: AccountInfo<'info>,
     /// CHECK: owner, identity, verification, age and confidence checked in oracle::read_price
     pub price_feed: UncheckedAccount<'info>,
+    /// CHECK: identity (PDA address) and owner checked in oracle::read_margin_price; ignored without a Lazer feed
+    pub lazer_feed: UncheckedAccount<'info>,
 }
 
 // -------------------------------------------------------------------- MagicBlock ER accounts

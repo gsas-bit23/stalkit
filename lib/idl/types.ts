@@ -144,6 +144,9 @@ export type Solperp = {
         },
         {
           "name": "priceFeed"
+        },
+        {
+          "name": "lazerFeed"
         }
       ],
       "args": [
@@ -383,6 +386,9 @@ export type Solperp = {
         },
         {
           "name": "priceFeed"
+        },
+        {
+          "name": "lazerFeed"
         }
       ],
       "args": [
@@ -733,6 +739,9 @@ export type Solperp = {
         },
         {
           "name": "priceFeed"
+        },
+        {
+          "name": "lazerFeed"
         }
       ],
       "args": [
@@ -3469,6 +3478,9 @@ export type Solperp = {
         },
         {
           "name": "priceFeed"
+        },
+        {
+          "name": "lazerFeed"
         }
       ],
       "args": [
