@@ -7,7 +7,7 @@ import { getProgram, MARKETS, PROGRAM_ID, traderPda } from "../lib/perp";
 import type { RawTx } from "../lib/server/events";
 
 vi.mock("server-only", () => ({}));
-vi.mock("../lib/server/db", () => ({ sql: async () => [] }));
+vi.mock("../lib/server/db", () => ({ db: async () => 0 }));
 const { mergeActivity } = await import("../lib/server/portfolio");
 
 const coder = new BorshInstructionCoder(getProgram(new Connection("http://localhost")).idl);

@@ -7,7 +7,7 @@ import { encodePrice, isFreshEnough, pickFreshCached, type SignedPrice } from ".
 import { LIVE_MARKETS, marketPriceFeeds, MARKETS, type Market } from "../lib/perp";
 
 vi.mock("server-only", () => ({}));
-vi.mock("../lib/server/db", () => ({ sql: async () => [] }));
+vi.mock("../lib/server/db", () => ({ db: async () => 0 }));
 const key = Keypair.generate(), NOW = Math.floor(Date.now() / 1000);
 
 function account(m: Market, o: { owner?: string; verified?: number; feed?: string; publishTime?: number; price?: bigint } = {}) {

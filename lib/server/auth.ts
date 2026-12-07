@@ -3,7 +3,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
 import { parseMessage, type Signed } from "../auth-message";
-import { sql } from "./db";
+import { db } from "./db";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -28,8 +28,7 @@ export async function verifySigned(body: unknown, host: string): Promise<Signed 
   if (s.domain !== host) throw new ApiError(401, "Signed for a different site");
   if (Math.abs(Date.now() - s.time) > MAX_AGE) throw new ApiError(401, "Signature expired, please sign again");
   if (s.nonce.length < 16) throw new ApiError(400, "Malformed message");
-  const fresh = await sql("insert into used_nonces(nonce, wallet) values ($1->>'nonce', $1->>'wallet') on conflict do nothing returning nonce", { nonce: s.nonce, wallet });
-  if (!fresh.length) throw new ApiError(401, "Signature already used");
+  if (!(await db<boolean>("use_nonce", { nonce: s.nonce, wallet }))) throw new ApiError(401, "Signature already used");
   return { ...s, wallet, message, signature };
 }
 

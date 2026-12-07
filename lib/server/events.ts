@@ -4,7 +4,7 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import bs58 from "bs58";
 import { getProgram, MARKETS, PROGRAM_ID, traderPda, type PerpProgram } from "../perp";
 import { ER_RPC_URL } from "../er";
-import { sql } from "./db";
+import { db } from "./db";
 import { serverRpcUrl } from "./rpc";
 
 type Ix = { programIdIndex: number; accounts: number[]; data: string };
@@ -92,12 +92,7 @@ export async function notifyFromChain(tx: RawTx, opts?: { source?: "l1" | "er" }
   const fallback = source === "er" ? connect("l1") : undefined;
   const rows = (await Promise.all(decode(tx).map((e) => toRows(e, program, fallback)))).flat();
   if (!rows.length) return 0;
-  const added = await sql(
-    `insert into notifications(recipient, kind, actor, payload)
-     select r->>'recipient', r->>'kind', r->>'actor', r->'payload' from jsonb_array_elements($1->'rows') r
-     where not exists (select 1 from notifications n where n.recipient = r->>'recipient' and n.kind = r->>'kind' and n.payload->>'key' = r->'payload'->>'key')
-     returning id`, { rows });
-  return added.length;
+  return db<number>("notify_rows", { rows });
 }
 
 /** Fetches a single confirmed transaction from the MagicBlock ER RPC and records any notifications. */
