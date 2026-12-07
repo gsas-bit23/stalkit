@@ -83,20 +83,26 @@ Known limits: no funding rate, full closes only. The admin can change timelock l
 
 ### Prices
 
-Mainnet Pyth prices are relayed to this devnet app by a signed oracle. On a mainnet deployment the program would read Pyth directly.
+Every real market reads Pyth directly on chain. No Stalkit server can set or change a price. `programs/solperp/src/oracle.rs` holds every check, and `lib/price-feeds.ts` runs the same checks in the app before you sign.
 
-1. The server (`/api/oracle/price`) reads all tracked Pyth `PriceUpdateV2` accounts on Solana mainnet for each live market (official + community shards listed in `lib/markets.json`), validates each one (owner, discriminator, full Wormhole verification, feed id), and signs the **freshest** valid shard (highest `publish_time`). Cached for 1 second on the server.
-2. The client prefetches signed prices every 2 seconds, along with the priority fee hint and a recent blockhash, so pressing Trade sends immediately with no extra price or blockhash round trip (skipping preflight, confirming via server-side `/api/tx/confirm` over Helius devnet WS/polling, with optimistic pending/confirmed/failed UI).
-3. The program checks the signer, the market, the feed id, the age (75 seconds at most) and the confidence (1% at most). Entry and exit prices include the confidence interval, against the trader. `programs/solperp/src/oracle.rs` documents the signed bytes.
+| Where the trade runs | Price source | Accepted when |
+|---|---|---|
+| **Standard** (Solana) | The market's Pyth receiver `PriceUpdateV2` account: Pyth's account for the feed, or a newer update anyone posts | Fully Wormhole-verified, the market's feed id, at most **15 seconds** old, not older than the last price this market used, confidence at most 1% |
+| **Fast / Private** (MagicBlock ER) | MagicBlock's real-time oracle (Pyth Lazer) for markets with a Lazer feed (SOL, BTC, ETH, JUP, PYTH, JTO); otherwise the ER's copy of the Solana account | Lazer: at most 10 seconds old, confidence at most 1% |
+
+Entry and exit prices include the confidence interval, against the trader. A price may be up to 10 seconds ahead of the validator's clock, because ER and Solana clocks differ slightly.
+
+When the Pyth account is too old for a Standard trade, the app fetches a newer Wormhole-signed update from `/api/oracle/update` and posts it in the same flow (`lib/pyth-post.ts`). That relay is not trusted: Pyth's receiver checks the guardian signatures on chain before the program sees the price.
 
 What to know:
 
-- **You trust the signer.** Whoever holds that key could sign a false price. The admin can replace the key or change the age limit (5 to 120 seconds) with `scripts/set-oracle.ts`, at once and without a timelock.
-- **Pyth refreshes these feeds about once a minute**, or on a 0.5% move. With the 75 second limit you can nearly always trade at once. If the price is too old, the app waits for the next one.
-- **BTC and ETH use community-maintained Pyth price accounts** (push oracle shard 7), because Pyth [stopped updating its own](https://dev-forum.pyth.network/t/deprecation-notice-push-feeds-solana-november-15th-2026/863) in November 2026. They hold genuine Pyth prices and pass the same checks as the others. If whoever updates them stops, those positions cannot be closed until it resumes.
-- **HYPE and RAY are paused.** They are on chain, but nobody keeps a mainnet price account for them fresh. `scripts/scan-feeds.ts` finds and checks such accounts.
-- Any signed price under 75 seconds old is valid, so a trader can pick between two recent ones. Fine for devnet, not for real money.
-- **Liquidators** use the same public route. Put the signed price in the transaction with `priceInstruction` from `lib/oracle.ts`, before `liquidate`. Use one market per transaction, because feeds refresh at different moments.
+- **Standard trades can wait for a price.** In testing, devnet's Pyth accounts were within 15 seconds about three quarters of the time for SOL and about half the time for BTC and ETH. Hermes (Pyth's update service) needs an API key since August 2026. With `PYTH_HERMES_API_KEY` set, the relay serves updates a few seconds old. Without it, the relay rebuilds updates from Pyth's mainnet transactions, which arrive only about every 50 seconds for SOL and every 10 to 20 seconds for BTC and ETH (measured December 2026). So a Standard trade can fail with "The signed price is too old" until a newer update arrives. Fast trades are not affected.
+- **The window is short on purpose.** Any verified update for the feed is valid, so a trader can choose among recent prices. The window is 15 seconds, and a market's price never moves back in time. The admin can set a market's limit between 5 and 60 seconds with `set_max_price_age`, at once and without a timelock.
+- **Fast mode trusts MagicBlock's pusher.** MagicBlock's oracle does not check Pyth Lazer's signatures on chain; the program checks the account's address, owner and age.
+- **BTC and ETH use community-maintained Pyth price accounts** (push oracle shard 7), because Pyth [stopped updating its own](https://dev-forum.pyth.network/t/deprecation-notice-push-feeds-solana-november-15th-2026/863) in November 2026. They hold genuine Pyth prices and pass the same checks as the others. If whoever updates them stops, Standard positions on those markets cannot be closed until it resumes or someone posts an update.
+- **HYPE and RAY are paused.** They are on chain, but nobody keeps a price account for them fresh. `scripts/scan-feeds.ts` finds and checks such accounts.
+- **Liquidators** pass the market's Pyth account (posting a newer update first if needed) with `liquidate`. Use one market per transaction, because feeds refresh at different moments.
+- **One exception: the PRIVTEST demo market** (devnet liquidation demo only) uses prices signed by this app's server (`/api/oracle/price`), carried as an Ed25519 instruction. There you trust the signer. No real market reads them.
 
 ### Add a market
 
@@ -108,11 +114,11 @@ pnpm tsx scripts/add-market.ts --symbol JTO --leverage 5 --oi-cap 250_000
 
 ## Mainnet data, devnet trading
 
-**Transactions only ever go to devnet. Everything that is only read comes from mainnet.** The site marks which is which. The one exception is this app's own state (positions, balances, trades), which lives in the devnet program.
+**Transactions only ever go to devnet. Everything that is only read comes from mainnet.** The site marks which is which. The exceptions are this app's own state (positions, balances, trades), which lives in the devnet program, and prices, which the program reads from devnet's Pyth accounts.
 
 | | Network | Source | Cached |
 |---|---|---|---|
-| Prices | Mainnet | Pyth accounts (freshest valid shard), signed by the server | 1 s |
+| Prices | Devnet | Pyth accounts on Solana, MagicBlock's Lazer feed in ERs; newer Pyth updates rebuilt from mainnet when needed | 2 s (relay) |
 | Token names and logos | Mainnet | Helius DAS | 1 day |
 | Priority fee hint | Mainnet | Helius `getPriorityFeeEstimate` | 20 s |
 | Profile: portfolio and USD value | Mainnet | Helius Wallet API `balances` | 5 min |
@@ -153,9 +159,9 @@ scripts/deploy-devnet.sh        # deploy, list the markets, run the rescue story
 pnpm tsx scripts/e2e-agent-wallet.ts  # live devnet verification for agent wallet / session key
 ```
 
-Program tests run the compiled program in LiteSVM with signed prices, so they use the same oracle code as devnet.
+Program tests run the compiled program in LiteSVM with Pyth receiver, MagicBlock Lazer and signed demo price accounts, so they use the same oracle code as devnet.
 
-**Database.** The server never sends SQL text. It calls one named function per operation (`srv_inbox`, `srv_follow`, …), each gated by `SOLPERP_SUPABASE_SERVER_SECRET`, and every table has row level security with no policies, so the publishable key reaches nothing else. To set up or upgrade a Supabase project, run `supabase/migrations/20261207000000_named_server_functions.sql` in its SQL editor and store the secret's hash once, as that file's header shows. Then deploy the app, then run `20261207000100_drop_srv_exec.sql` to remove the old run-any-SQL function, and `20261207000200_spam_limits_and_nonce_pruning.sql` (per-wallet message limit, no repeated view or follow notifications, old nonces deleted). The API tests run the same migrations in an in-process Postgres.
+**Database.** The server never sends SQL text. It calls one named function per operation (`srv_inbox`, `srv_follow`, …), each gated by `SOLPERP_SUPABASE_SERVER_SECRET`, and every table has row level security with no policies, so the publishable key reaches nothing else. To set up or upgrade a Supabase project, run `supabase/migrations/20261207000000_named_server_functions.sql` in its SQL editor and store the secret's hash once, as that file's header shows. Then deploy the app, then run `20261207000100_drop_srv_exec.sql` to remove the old run-any-SQL function, and `20261207000200_spam_limits_and_nonce_pruning.sql` (per-wallet message limit, no repeated view or follow notifications, old nonces deleted), and `20261208000000_drop_plaintext_server_secret.sql` (removes the old `app_private` copy of the secret, if a project still has one). The API tests run the same migrations in an in-process Postgres.
 
 `SESSION_SECRET` (32+ random bytes, its own value) signs sign-in tokens and image links. The server refuses to issue or accept tokens without it. Rate limits key on Vercel's `x-real-ip`; they are per server instance, so they slow one visitor down rather than enforce an exact global cap.
 
@@ -178,7 +184,8 @@ For demos, open the site with `?burner=alice` to get a throwaway wallet stored i
 |---|---|
 | `programs/solperp` | The Anchor program (on-chain name is still `solperp`), on devnet at `6nF7fT8niGmsKFuKf3jVdf612F4XLQrGponNYi1mNiWb` |
 | `lib/perp.ts` | Typed client, shared by app, API, tests and scripts |
-| `lib/oracle.ts`, `lib/server/oracle.ts` | Signed price format, and the server that signs |
+| `lib/price-feeds.ts`, `lib/pyth-post.ts`, `lib/server/pyth-relay.ts` | The program's price checks mirrored in the app, posting a newer Pyth update, and the update relay |
+| `lib/oracle.ts`, `lib/server/oracle.ts` | Server-signed prices (PRIVTEST demo market only) |
 | `lib/server/mainnet.ts` | Everything read from mainnet except prices |
 | `lib/shielded.ts`, `app/private` | Private balance |
 | `lib/server`, `app/api` | Signature checks, visibility rules, social data |
