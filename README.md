@@ -155,6 +155,12 @@ pnpm tsx scripts/e2e-agent-wallet.ts  # live devnet verification for agent walle
 
 Program tests run the compiled program in LiteSVM with signed prices, so they use the same oracle code as devnet.
 
+**Database.** The server never sends SQL text. It calls one named function per operation (`srv_inbox`, `srv_follow`, …), each gated by `SOLPERP_SUPABASE_SERVER_SECRET`, and every table has row level security with no policies, so the publishable key reaches nothing else. To set up or upgrade a Supabase project, run `supabase/migrations/20261207000000_named_server_functions.sql` in its SQL editor and store the secret's hash once, as that file's header shows. Then deploy the app, then run `20261207000100_drop_srv_exec.sql` to remove the old run-any-SQL function, and `20261207000200_spam_limits_and_nonce_pruning.sql` (per-wallet message limit, no repeated view or follow notifications, old nonces deleted). The API tests run the same migrations in an in-process Postgres.
+
+`SESSION_SECRET` (32+ random bytes, its own value) signs sign-in tokens and image links. The server refuses to issue or accept tokens without it. Rate limits key on Vercel's `x-real-ip`; they are per server instance, so they slow one visitor down rather than enforce an exact global cap.
+
+**Content Security Policy.** `proxy.ts` sends a policy with a fresh nonce on every page: only the app's own nonced scripts run (`'strict-dynamic'`), and the browser may only connect to this app, Coinbase (charts), Pyth and the MagicBlock hosts (`lib/csp.ts`). Pages therefore render per request. It ships as `Content-Security-Policy-Report-Only`; violations are logged by `/api/csp-report` as `csp violation: …` lines. Once those stop, set `CSP_ENFORCE=1` to enforce it. `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` and `Permissions-Policy` are always on (`next.config.ts`).
+
 ### Devnet deployment and audit fixes
 
 The program was redeployed under a new id for the December 2026 audit fixes. The old deployment (`76Kd2d…jofKd`) keeps its accounts but the app no longer points at it. After a fresh deploy, run in order: `init-protocol.ts`, `configure-oracles.ts` (Lazer feeds, price ages, ER validator allowlist, PRIVTEST), `set-keeper.ts`.

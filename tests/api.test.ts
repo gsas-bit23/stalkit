@@ -1,6 +1,6 @@
-/** Calls the real route handlers. Only the network is replaced: SQL runs in an in-process Postgres
- *  through the same wrapper the production RPC uses, and on-chain reads are stubbed. */
-import { readFileSync } from "node:fs";
+/** Calls the real route handlers. Only the network is replaced: the Supabase migrations run in an in-process
+ *  Postgres and every db() call goes to the same named srv_* function production calls; on-chain reads are stubbed. */
+import { readdirSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import bs58 from "bs58";
@@ -8,11 +8,12 @@ import nacl from "tweetnacl";
 import { Connection, PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { buildMessage, type Action, type Signed } from "../lib/auth-message";
 
-const h = vi.hoisted(() => ({ db: null as unknown as PGlite }));
+const h = vi.hoisted(() => ({ db: null as unknown as PGlite, secret: "test-server-secret" }));
 vi.mock("server-only", () => ({}));
 vi.mock("../lib/server/db", () => ({
-  sql: async (q: string, p: object = {}) =>
-    ((await h.db.query(`with t as (${q}) select coalesce(jsonb_agg(t),'[]') as r from t`.replaceAll("$1", "$1::jsonb"), [JSON.stringify(p)])).rows[0] as { r: unknown[] }).r,
+  // The real named functions from the migration, called the way PostgREST calls them.
+  db: async (fn: string, args: object = {}) =>
+    ((await h.db.query(`select srv_${fn}($1, $2::jsonb) as r`, [h.secret, JSON.stringify(args)])).rows[0] as { r: unknown }).r,
 }));
 vi.mock("../lib/server/portfolio", () => ({
   readPortfolio: async () => ({ positions: [{ size: 1 }], collateral: 5 }), readActivity: async () => { throw new Error("rpc down"); },
@@ -25,16 +26,19 @@ vi.mock("../lib/perp", async (original) => {
   return { ...m, getProgram: (c: never) => { const p = m.getProgram(c); p.account.trader.fetch = (async (a: PublicKey) => { if (!traders[`${a}`]) throw new Error("no account"); return traders[`${a}`]; }) as never; return p; } };
 });
 const jobs = vi.hoisted(() => [] as Promise<unknown>[]);
-vi.mock("next/server", () => ({ after: (f: () => Promise<unknown>) => { jobs.push(f()); } }));
+vi.mock("next/server", () => ({ after: (f: () => Promise<unknown>) => { jobs.push(f()); }, NextResponse: Response }));
 
 const action = (await import("../app/api/action/route")).POST;
 const inboxRoute = await import("../app/api/inbox/route");
 const threadRoute = await import("../app/api/thread/route");
 const peopleRoute = await import("../app/api/people/route");
 const webhook = (await import("../app/api/helius-webhook/route")).POST;
+const erNotify = (await import("../app/api/er/notify/route")).POST;
+const { mac } = await import("../lib/server/auth");
 const { describe: describeEvent, decode } = await import("../lib/server/events");
 const perp = await import("../lib/perp");
 const HOST = "app.test";
+const MIGRATIONS = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort();
 
 const wallet = () => { const k = nacl.sign.keyPair(); return { ...k, address: bs58.encode(k.publicKey) }; };
 type W = ReturnType<typeof wallet>;
@@ -51,9 +55,35 @@ const inbox = async (w: W) => (await inboxRoute.GET(new Request("http://x/api/in
 
 let a: W, b: W;
 beforeEach(async () => {
+  vi.stubEnv("SESSION_SECRET", "x".repeat(32));
   h.db = new PGlite();
-  await h.db.exec(readFileSync("tests/schema.sql", "utf8"));
+  for (const f of MIGRATIONS) await h.db.exec(readFileSync(`supabase/migrations/${f}`, "utf8"));
+  await h.db.query("insert into private.server_secret(hash) values (sha256(convert_to($1, 'UTF8')))", ["test-server-secret"]);
   [a, b] = [wallet(), wallet()];
+});
+
+describe("database access (audit #6)", () => {
+  it("every server function refuses a wrong or missing secret", async () => {
+    const fns = (await h.db.query<{ proname: string }>("select proname from pg_proc where proname like 'srv\_%' order by 1")).rows.map((r) => r.proname);
+    expect(fns.length).toBeGreaterThan(10);
+    for (const fn of fns) {
+      for (const secret of ["wrong", null]) {
+        await expect(h.db.query(`select ${fn}($1, '{}'::jsonb)`, [secret])).rejects.toThrow("forbidden");
+      }
+    }
+  });
+  it("there is no function that runs SQL text, and no table is readable without one", async () => {
+    const args = (await h.db.query<{ a: string }>("select pg_get_function_identity_arguments(oid) as a from pg_proc where proname like 'srv\_%'")).rows.map((r) => r.a);
+    expect(new Set(args)).toEqual(new Set(["p_secret text, p_args jsonb"]));
+    expect((await h.db.query("select 1 from pg_proc where proname = 'srv_exec'")).rows).toHaveLength(0);
+    const open = await h.db.query("select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity");
+    expect(open.rows).toEqual([]);
+  });
+  it("a signature nonce is used once, even across wallets", async () => {
+    const s = sign(a, "sign_in");
+    expect((await post(s)).status).toBe(200);
+    expect((await post(s)).status).toBe(401);
+  });
 });
 
 describe("signatures", () => {
@@ -116,6 +146,45 @@ describe("profile visibility", () => {
     const { notifications } = await inbox(a);
     expect(notifications.map((n: { kind: string; actor: string }) => [n.kind, n.actor])).toEqual([["profile_view_blocked", b.address], ["profile_view", b.address]]);
     expect((await h.db.query("select * from profile_views")).rows).toHaveLength(1);
+  });
+});
+
+describe("abuse limits (audit low items)", () => {
+  it("tokens need their own SESSION_SECRET of 32+ bytes; there is no fallback key", async () => {
+    vi.stubEnv("SESSION_SECRET", "");
+    expect(() => mac("x")).toThrow("SESSION_SECRET");
+    vi.stubEnv("SESSION_SECRET", "short");
+    expect(() => mac("x")).toThrow("SESSION_SECRET");
+    expect((await post(sign(a, "sign_in"))).status).toBe(500);
+    vi.stubEnv("SESSION_SECRET", "y".repeat(32));
+    const before = mac("x");
+    vi.stubEnv("SOLPERP_SUPABASE_SERVER_SECRET", "something else");
+    expect(mac("x").equals(before)).toBe(true); // independent of the database secret
+  });
+  it("er/notify is rate limited per x-real-ip, and a spoofed x-forwarded-for does not reset it", async () => {
+    const call = (h: Record<string, string>) => erNotify(new Request("http://x/api/er/notify", { method: "POST", headers: h, body: "{}" }));
+    for (let i = 0; i < 30; i++) expect((await call({ "x-real-ip": "1.2.3.4", "x-forwarded-for": `9.9.9.${i}` })).status).toBe(400);
+    expect((await call({ "x-real-ip": "1.2.3.4", "x-forwarded-for": "8.8.8.8" })).status).toBe(429);
+    expect((await call({ "x-real-ip": "5.6.7.8" })).status).toBe(400);
+  });
+  it("a wallet can send at most 20 messages a minute", async () => {
+    for (let i = 0; i < 20; i++) expect((await post(sign(a, "send_message", b.address, { body: `m${i}` }))).status).toBe(200);
+    expect((await post(sign(a, "send_message", b.address, { body: "one more" }))).status).toBe(429);
+    expect((await h.db.query("select * from messages")).rows).toHaveLength(20);
+    expect((await post(sign(b, "send_message", a.address, { body: "others still can" }))).status).toBe(200);
+  });
+  it("blocked views and re-follows do not flood the owner's notifications", async () => {
+    await post(sign(a, "update_profile", "", { visibility: "private" }));
+    for (let i = 0; i < 3; i++) await post(sign(b, "view_profile", a.address));
+    for (let i = 0; i < 3; i++) { await post(sign(b, "follow", a.address)); await post(sign(b, "unfollow", a.address)); }
+    const kinds = (await inbox(a)).notifications.map((n: { kind: string }) => n.kind).sort();
+    expect(kinds).toEqual(["follow", "profile_view_blocked"]);
+  });
+  it("used nonces are pruned once they can no longer be replayed", async () => {
+    await h.db.query("insert into used_nonces(nonce, wallet, created_at) values ('old', 'w', now() - interval '16 minutes'), ('recent', 'w', now() - interval '9 minutes')");
+    await h.db.query(`do $$ begin for i in 1..2000 loop perform srv_use_nonce('test-server-secret', jsonb_build_object('nonce', 'n' || i, 'wallet', 'w')); end loop; end $$`);
+    const left = (await h.db.query<{ nonce: string }>("select nonce from used_nonces where nonce in ('old', 'recent')")).rows.map((r) => r.nonce);
+    expect(left).toEqual(["recent"]);
   });
 });
 

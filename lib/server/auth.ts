@@ -3,7 +3,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
 import { parseMessage, type Signed } from "../auth-message";
-import { sql } from "./db";
+import { db } from "./db";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -28,15 +28,20 @@ export async function verifySigned(body: unknown, host: string): Promise<Signed 
   if (s.domain !== host) throw new ApiError(401, "Signed for a different site");
   if (Math.abs(Date.now() - s.time) > MAX_AGE) throw new ApiError(401, "Signature expired, please sign again");
   if (s.nonce.length < 16) throw new ApiError(400, "Malformed message");
-  const fresh = await sql("insert into used_nonces(nonce, wallet) values ($1->>'nonce', $1->>'wallet') on conflict do nothing returning nonce", { nonce: s.nonce, wallet });
-  if (!fresh.length) throw new ApiError(401, "Signature already used");
+  if (!(await db<boolean>("use_nonce", { nonce: s.nonce, wallet }))) throw new ApiError(401, "Signature already used");
   return { ...s, wallet, message, signature };
 }
 
 // Polling can't pop up the wallet every few seconds. Signing in returns a short-lived token that
 // only unlocks reading *your own* notifications and messages. Every write still needs a signature.
-export const mac = (payload: string, use: "session" | "image" = "session") =>
-  createHmac("sha256", createHash("sha256").update(`${use}:${process.env.SOLPERP_SUPABASE_SERVER_SECRET}`).digest()).update(payload).digest();
+// The key is its own secret, used only for these MACs: never derived from the database secret, and never a
+// default when unset (that would make every token forgeable).
+function macKey(use: "session" | "image") {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || Buffer.byteLength(secret) < 32) throw new Error("SESSION_SECRET is not set (32 bytes or more)");
+  return createHash("sha256").update(`${use}:${secret}`).digest();
+}
+export const mac = (payload: string, use: "session" | "image" = "session") => createHmac("sha256", macKey(use)).update(payload).digest();
 
 export function issueSession(wallet: string) {
   const payload = `${wallet}.${Date.now() + SESSION_MS}`;

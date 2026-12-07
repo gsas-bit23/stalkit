@@ -6,9 +6,9 @@ import { LIVE_MARKETS } from "../lib/perp";
 import { GET as image } from "../app/api/image/route";
 
 vi.mock("server-only", () => ({}));
-vi.mock("../lib/server/db", () => ({ sql: async () => [] }));
+vi.mock("../lib/server/db", () => ({ db: async () => 0 }));
 vi.mock("next/cache", () => ({ unstable_cache: (f: unknown) => f }));
-beforeEach(() => { vi.stubEnv("HELIUS_API_KEY", "test-helius-key"); vi.stubEnv("SOLPERP_SUPABASE_SERVER_SECRET", "s"); });
+beforeEach(() => { vi.stubEnv("HELIUS_API_KEY", "test-helius-key"); vi.stubEnv("SESSION_SECRET", "s".repeat(32)); });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 const ME = "9iHt26mtKktTerxcSzGbYXNjK2oXvNCUiixxQRsswkWJ", BOB = "86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY";
