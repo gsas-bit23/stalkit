@@ -64,13 +64,17 @@ const decode = (name: string, k: PublicKey) => program.coder.accounts.decode(nam
 
 /** Every position this test opened, so the invariant can sum their margin. */
 let opened: PublicKey[] = [];
-/** The program's core rule: vault == Σ free collateral + Σ open margin + Σ market pools (+ ER rescue escrow). */
+/** The program's core rule: vault == Σ free collateral + Σ open margin + Σ market pools
+ *  + Σ ER session pools (reserved pool + pool delta, unsettled ledgers) + ER rescue escrow. */
 function invariant(wallets: Keypair[], markets: Market[]) {
   const vault = BigInt(AccountLayout.decode(data(perp.VAULT)).amount);
   let sum = 0n;
   for (const w of wallets) {
     sum += BigInt(decode("trader", perp.traderPda(w.publicKey)).collateral.toString());
-    if (exists(perp.erLedgerPda(w.publicKey))) sum += BigInt(decode("erLedger", perp.erLedgerPda(w.publicKey)).pendingRescueCollateral.toString());
+    if (!exists(perp.erLedgerPda(w.publicKey))) continue;
+    const l = decode("erLedger", perp.erLedgerPda(w.publicKey));
+    sum += BigInt(l.pendingRescueCollateral.toString());
+    for (const d of l.deltas) sum += BigInt(d.reservedPool.toString()) + BigInt(d.poolDelta.toString());
   }
   for (const p of opened) if (exists(p)) sum += BigInt(decode("position", p).margin.toString());
   for (const m of markets) sum += BigInt(decode("market", new PublicKey(m.address)).pool.toString());
@@ -88,6 +92,9 @@ async function erOpen(w: Keypair, m: Market, size: number, margin: number, long 
   opened.push(address);
   return { address: address.toBase58(), market: m.address };
 }
+const reserve = (w: Keypair, m: Market, long: number, short = 0) => send([ix.reserveEr(w.publicKey, m.address, usd(long), usd(short))], w);
+const marketOf = (m: Market) => decode("market", new PublicKey(m.address));
+const deltaOf = (w: Keypair, m: Market) => decode("erLedger", perp.erLedgerPda(w.publicKey)).deltas.find((d: { market: PublicKey }) => d.market.toBase58() === m.address);
 async function erClose(w: Keypair, p: PositionRef, m: Market) {
   const i = await ix.erClose(w.publicKey, w.publicKey, p);
   if (m.lazerId) i.keys = i.keys.map((k) => (k.pubkey.equals(lazerFeedAccount(m.lazerId!)) ? { ...k, pubkey: pythFeedAccount(m.feedId) } : k));
@@ -126,19 +133,91 @@ describe("vault invariant helper", () => {
 });
 
 describe("audit #1: ER trades must respect the market's shared caps", () => {
-  it.fails("a second wallet cannot open past the shared OI cap through ER instructions", async () => {
+  const ALL = () => invariant([alice, bob], [SOL, MARKETS[1], SMALL]);
+
+  it("a second wallet cannot open past the shared OI cap through ER instructions", async () => {
+    await reserve(alice, SMALL, 500);
     await erOpen(alice, SMALL, 5, 100); // 500 of 600
-    await fails(erOpen(bob, SMALL, 5, 100), "PoolFull"); // today: succeeds, each wallet sees the whole cap
+    await fails(reserve(bob, SMALL, 500), "PoolFull"); // the cap is shared: only 100 is left
+    await reserve(bob, SMALL, 100);
+    await fails(erOpen(bob, SMALL, 5, 100), "ErCapacity"); // and the ER only trades within what was reserved
+    await erOpen(bob, SMALL, 1, 20);
   });
-  it.fails("winners in ER sessions cannot be paid more than the pool holds (vault stays solvent)", async () => {
-    const a = await erOpen(alice, SMALL, 5, 100);
-    const b = await erOpen(bob, SMALL, 5, 100);
-    setPyth(200, SMALL); // price doubles: each long is +500, together more than the 600 pool
+
+  it("an ER open needs a reservation on that market, and stays within it per side", async () => {
+    await fails(erOpen(alice, SMALL, 1, 20), "ErCapacity");
+    await reserve(alice, SMALL, 300, 100);
+    await erOpen(alice, SMALL, 3, 100);
+    await fails(erOpen(alice, SMALL, 0.5, 20), "ErCapacity"); // long side full
+    await erOpen(alice, SMALL, 1, 20, false); // short side has its own 100
+    setPyth(50_000, MARKETS[1]);
+    await fails(erOpen(alice, MARKETS[1], 0.001, 20), "ErCapacity"); // nothing reserved on another market
+  });
+
+  it("winners in ER sessions cannot be paid more than the pool holds (vault stays solvent)", async () => {
+    await reserve(alice, SMALL, 300);
+    await reserve(bob, SMALL, 300); // the whole 600 pool now sits in the two sessions
+    expect(marketOf(SMALL).pool.toNumber()).toBe(0);
+    const a = await erOpen(alice, SMALL, 3, 100);
+    const b = await erOpen(bob, SMALL, 3, 100);
+    let { vault, sum } = ALL();
+    expect(vault).toBe(sum);
+    setPyth(200, SMALL); // price doubles: each long is +300, paid from its own session's 300
     await erClose(alice, a, SMALL);
     await erClose(bob, b, SMALL);
+    ({ vault, sum } = ALL());
+    expect(vault).toBe(sum);
     await send([ix.settleErMarket(alice.publicKey, SMALL.address), ix.settleErMarket(bob.publicKey, SMALL.address)], admin);
-    const { vault, sum } = invariant([alice, bob], [SOL, MARKETS[1], SMALL]);
-    expect(vault).toBe(sum); // today: sum > vault, the pool saturated at 0 and the shortfall was hidden
+    ({ vault, sum } = ALL());
+    expect(vault).toBe(sum);
+    const m = marketOf(SMALL);
+    expect([m.oiLong.toNumber(), m.oiShort.toNumber(), m.erLong.toNumber(), m.erShort.toNumber()]).toEqual([0, 0, 0, 0]);
+    expect(m.pool.toNumber()).toBeGreaterThan(0); // fees are left, nothing was paid twice
+  });
+
+  it("a gain bigger than the session pool is refused in the ER, never cut; it closes on Solana", async () => {
+    await reserve(alice, SMALL, 300);
+    const a = await erOpen(alice, SMALL, 3, 100);
+    setPyth(250, SMALL); // +450 > the session's 300 (+ open fee)
+    await fails(erClose(alice, a, SMALL), "ErPoolShort");
+    await send([ix.close(alice.publicKey, a)], alice); // Solana pays from the market pool, as for any position
+    // Market OI = open positions + (reserved - session OI) of unsettled ledgers, so settling after a Solana
+    // close cannot underflow; checked math would fail the settle instead of hiding a shortfall.
+    await send([ix.settleErMarket(alice.publicKey, SMALL.address)], admin);
+    const m = marketOf(SMALL);
+    expect([m.oiLong.toNumber(), m.erLong.toNumber()]).toEqual([0, 0]);
+    const { vault, sum } = ALL();
+    expect(vault).toBe(sum);
+  });
+
+  it("reservations count against the cap but bring their own pool; Solana positions keep the pool they need", async () => {
+    await reserve(alice, SMALL, 500); // pool 600 -> 100
+    const id = new BN(nextId++);
+    await send([ix.open(bob.publicKey, SMALL, { id, long: false, size: qty(1), margin: usd(50) })], bob); // 100 short, covered by the 100 left
+    opened.push(perp.positionPda(bob.publicKey, id));
+    await fails(send([ix.open(bob.publicKey, SMALL, { id: new BN(nextId++), long: true, size: qty(1.5), margin: usd(50) })], bob), "PoolFull"); // long cap: 500 + 150 > 600
+    await send([ix.settleErMarket(alice.publicKey, SMALL.address)], admin);
+    await fails(reserve(alice, SMALL, 550), "PoolFull"); // would leave less pool than bob's 100 short needs
+    await reserve(alice, SMALL, 400);
+    const { vault, sum } = ALL();
+    expect(vault).toBe(sum);
+  });
+
+  it("a reservation is limited by free collateral x max leverage, and only while the ErLedger is on Solana", async () => {
+    const carol = Keypair.generate();
+    svm.airdrop(address(carol.publicKey.toBase58()), lamports(1_000_000_000n));
+    await send([ix.initTrader(carol.publicKey, carol.publicKey), ix.createTokenAccount(carol.publicKey), ix.faucet(carol.publicKey), ix.deposit(carol.publicKey, usd(10)), ix.initErLedger(carol.publicKey)], carol);
+    await fails(reserve(carol, SMALL, 60), "NotEnoughCollateral"); // 10 x 5
+    await reserve(carol, SMALL, 50);
+    await fails(reserve(carol, SMALL, 1), "NotEnoughCollateral"); // the total counts
+    await fails(send([ix.reserveEr(alice.publicKey, SMALL.address, usd(0), usd(0))], alice), "BadAmount");
+    // Delegated (owned by the delegation program): the session's books cannot change from Solana mid-session.
+    const k = address(perp.erLedgerPda(alice.publicKey).toBase58());
+    const acc = svm.getAccount(k);
+    if (!acc.exists) throw new Error("no ledger");
+    svm.setAccount({ ...acc, programAddress: address("DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh") });
+    await fails(reserve(alice, SMALL, 10), "AccountOwnedByWrongProgram");
+    expect(deltaOf(carol, SMALL).reservedLong.toNumber()).toBe(50e6);
   });
 });
 

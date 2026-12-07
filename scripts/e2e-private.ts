@@ -15,7 +15,7 @@ import { DELEGATION_PROGRAM_ID, ER_RPC_URL, waitForOwner } from "../lib/er";
 import * as perp from "../lib/perp";
 import { erOpenPrivate, privacyInstructions, privateSlots, SLOT_SECRET_MESSAGE, slotSecretFromSignature } from "../lib/privacy/program";
 import { TEE_RPC_URL, TEE_VALIDATOR, verifyTee } from "../lib/private-er";
-import { connection, deployer, fund, ix, loadKey, program, send } from "./lib";
+import { connection, deployer, fund, ix, loadKey, program, reserveEr, send } from "./lib";
 import { liquidateUnhealthy, livePrices, type PriceSource } from "./keeper";
 import { explorerL1, logger, readPosition, readTx, rpc, sent, signTestPrice, teeExplorerTx, teeFor, teeSend, testMarketInfo, TEST_FEED, trustlessPrice, waitVisible } from "./private-lib";
 
@@ -106,6 +106,8 @@ async function main() {
   const del: (Promise<TransactionInstruction> | TransactionInstruction)[] = [];
   const [ti, li] = await connection.getMultipleAccountsInfo([perp.traderPda(owner.publicKey), perp.erLedgerPda(owner.publicKey)]);
   if (!ti?.owner.equals(DELEGATION_PROGRAM_ID)) del.push(px.delegatePrivateAccount(owner.publicKey, 0));
+  // ER trades are bounded by capacity reserved on Solana first; PRIVTEST's liquidation demo opens 1000 notional.
+  if (!li?.owner.equals(DELEGATION_PROGRAM_ID)) await reserveEr(owner, [SOL, testM], 1200);
   if (!li?.owner.equals(DELEGATION_PROGRAM_ID)) del.push(px.delegatePrivateAccount(owner.publicKey, 1));
   if (del.length) await l1("owner: delegate Trader + ErLedger to TEE (with permission rent)", del, owner);
   const slotDel = slots.filter((_, i) => !(slotInfo[i]?.owner.equals(DELEGATION_PROGRAM_ID)));

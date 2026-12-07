@@ -3759,6 +3759,117 @@ export type Solperp = {
       ]
     },
     {
+      "name": "reserveErCapacity",
+      "docs": [
+        "L1, owner only, while the ErLedger is on Solana (before delegating it): moves `long` / `short` of the",
+        "market's OI cap, and pool to back them (the larger of the two), into this wallet's ER session. ER opens",
+        "on this market are bounded by it and ER winners are paid from it; `settle_er_market` returns the rest.",
+        "The total reserved per side is limited by free collateral x max leverage, like an L1 open, and the",
+        "pool left behind must still cover every Solana position (same rule as `open_position`)."
+      ],
+      "discriminator": [
+        37,
+        210,
+        12,
+        1,
+        244,
+        25,
+        204,
+        197
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "trader",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "erLedger",
+          "docs": [
+            "Must be on Solana (owned by this program), i.e. not delegated."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  114,
+                  95,
+                  108,
+                  101,
+                  100,
+                  103,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.index",
+                "account": "market"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "long",
+          "type": "u64"
+        },
+        {
+          "name": "short",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "revokeAgent",
       "docs": [
         "Immediately revokes the active session key and refunds its rent to the owner."
@@ -4857,6 +4968,16 @@ export type Solperp = {
       "code": 6035,
       "name": "validatorNotAllowed",
       "msg": "Accounts can only be delegated to an approved ER validator"
+    },
+    {
+      "code": 6036,
+      "name": "erCapacity",
+      "msg": "Over this ER session's reserved capacity for the market: reserve more on Solana first"
+    },
+    {
+      "code": 6037,
+      "name": "erPoolShort",
+      "msg": "This ER session's pool cannot cover the gain: close the position on Solana instead"
     }
   ],
   "types": [
@@ -4975,6 +5096,17 @@ export type Solperp = {
                 "name": "marketParams"
               }
             }
+          },
+          {
+            "name": "erLong",
+            "docs": [
+              "Part of `oi_long` / `oi_short` reserved by ER sessions (`reserve_er_capacity`), backed by their own pools."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "erShort",
+            "type": "u64"
           }
         ]
       }
@@ -5002,6 +5134,24 @@ export type Solperp = {
           {
             "name": "oiShortDelta",
             "type": "i64"
+          },
+          {
+            "name": "reservedLong",
+            "docs": [
+              "Capacity moved out of the shared Market by `reserve_er_capacity`; ER opens stay within it."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "reservedShort",
+            "type": "u64"
+          },
+          {
+            "name": "reservedPool",
+            "docs": [
+              "Pool moved out of the Market with the reservation. ER winners are paid from it plus `pool_delta`."
+            ],
+            "type": "u64"
           }
         ]
       }

@@ -444,6 +444,23 @@ function useAppState() {
     return sendErWith(label, agentKey.publicKey, async (tx) => { tx.sign(agentKey); return tx; }, ixs, priced, opts);
   }, [agentKey, sendErWith]);
 
+  /** ER trades are bounded by capacity reserved on Solana before the session (audit #1). Reserves as much of the
+   *  selected market as this wallet's collateral and the market allow, unless the ErLedger already holds a
+   *  reservation there. Must run while the ErLedger is still on Solana. */
+  const reserveErCapacity = useCallback(async () => {
+    if (!publicKey) return false;
+    const ledger = await perp.fetchErLedger(program, publicKey).catch(() => null);
+    const held = ledger?.deltas.find((d) => d.market === market.address);
+    if (held && (held.reservedLong > 0 || held.reservedShort > 0)) return true;
+    const trader = await program.account.trader.fetchNullable(perp.traderPda(publicKey));
+    const amount = trader ? await perp.erReservable(program, market.address, trader.collateral) : new BN(0);
+    if (amount.isZero()) {
+      setToast({ text: `No ${market.symbol} capacity to reserve for Fast Mode: deposit collateral first, or the market is full`, kind: "error" });
+      return false;
+    }
+    return send(`Reserve ${market.symbol} capacity for Fast Mode`, [ix.reserveEr(publicKey, market.address, amount, amount)]);
+  }, [publicKey, program, market, ix, send]);
+
   /** Private session on the MagicBlock TEE. Slots are unlinkable (seeded from a wallet-signature secret) and,
    *  when a session key is approved, created/delegated/claimed by it so the main wallet never touches them. */
   const startPrivateSession = useCallback(async () => {
@@ -459,6 +476,7 @@ function useAppState() {
       if (!infos[0]) owner.push(ix.initTrader(publicKey, publicKey));
       if (!infos[1]) owner.push(ix.initErLedger(publicKey));
       if (owner.length && !(await send("Prepare private trading account", owner))) return false;
+      if (!infos[1]?.owner.equals(DELEGATION_PROGRAM_ID) && !(await reserveErCapacity())) return false;
       const fresh = slots.filter((_, i) => !infos[2 + i]);
       if (fresh.length && !(await l1As("Create private position slots", fresh.map((s) => px.initPrivateSlot(payer, s.seed))))) return false;
       const del: Promise<TransactionInstruction>[] = [];
@@ -489,7 +507,7 @@ function useAppState() {
       setToast({ text: explain(e), kind: "error" });
       return false;
     }
-  }, [publicKey, me, signMessage, connection, agentReady, agentKey, ix, px, send, sendAsAgent, sendErWith, signTransaction, priv, refresh]);
+  }, [publicKey, me, signMessage, connection, agentReady, agentKey, ix, px, send, sendAsAgent, sendErWith, signTransaction, priv, refresh, reserveErCapacity]);
 
   /** Initializes per-user ER ledger + reusable position slots on L1 and delegates them to MagicBlock Asia ER. */
   const startErSession = useCallback(async () => {
@@ -509,6 +527,7 @@ function useAppState() {
       const ok = await send("Prepare Fast Mode slots", initIxs);
       if (!ok) return false;
     }
+    if (!infos[1]?.owner.equals(DELEGATION_PROGRAM_ID) && !(await reserveErCapacity())) return false;
     // Delegate Trader + ErLedger + 6 slots in batches of 3 to stay comfortably within L1 tx size limits
     const delIxs: Promise<TransactionInstruction>[] = [];
     if (!infos[0]?.owner.equals(DELEGATION_PROGRAM_ID)) delIxs.push(ix.delegateAccount(publicKey, 0, tPda, ER_VALIDATOR));
@@ -526,7 +545,7 @@ function useAppState() {
     setFastMode(true);
     await refresh();
     return true;
-  }, [publicKey, connection, ix, send, refresh, priv.fastVenue, startPrivateSession]);
+  }, [publicKey, connection, ix, send, refresh, priv.fastVenue, startPrivateSession, reserveErCapacity]);
 
   /** Commits ER state to L1, optionally undelegating and settling market deltas back into L1 Markets. */
   const commitErSession = useCallback(async (undelegate: boolean) => {

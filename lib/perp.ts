@@ -214,6 +214,10 @@ export function instructions(p: PerpProgram) {
       }).remainingAccounts(positions.map(meta)).instruction(),
     claimErRescue: (victim: PublicKey, backup: PublicKey) =>
       m.claimErRescue().accountsPartial({ erLedger: erLedgerPda(victim), backupTrader: traderPda(backup) }).instruction(),
+    /** L1, before the ErLedger is delegated: moves `long` / `short` (mUSDC notional, 6 decimals) of the market's
+     *  OI cap and pool into this wallet's ER session. ER opens on that market are bounded by it. */
+    reserveEr: (owner: PublicKey, market: string, long: BN, short: BN) =>
+      m.reserveErCapacity(long, short).accountsPartial({ owner, trader: traderPda(owner), erLedger: erLedgerPda(owner), market: new PublicKey(market) }).instruction(),
     settleErMarket: (owner: PublicKey, market: string) =>
       m.settleErMarket().accountsPartial({ erLedger: erLedgerPda(owner), market: new PublicKey(market) }).instruction(),
   };
@@ -232,6 +236,8 @@ export type AgentSession = {
 };
 export type ErLedgerDelta = {
   market: string; poolDelta: number; oiLongDelta: number; oiShortDelta: number;
+  /** ER capacity reserved on Solana for this session (USD). */
+  reservedLong: number; reservedShort: number; reservedPool: number;
 };
 export type ErLedger = {
   owner: string; pendingRescueCollateral: number; pendingRescueTo: string | null;
@@ -260,8 +266,11 @@ const toErLedger = (l: RawErLedger): ErLedger => ({
   pendingRescueCollateral: l.pendingRescueCollateral.toNumber() / 1e6,
   pendingRescueTo: orNull(l.pendingRescueTo),
   deltas: l.deltas
-    .filter((d) => !d.market.equals(PublicKey.default) && (d.poolDelta.gtn(0) || d.poolDelta.ltn(0) || d.oiLongDelta.gtn(0) || d.oiLongDelta.ltn(0) || d.oiShortDelta.gtn(0) || d.oiShortDelta.ltn(0)))
-    .map((d) => ({ market: d.market.toBase58(), poolDelta: d.poolDelta.toNumber() / 1e6, oiLongDelta: d.oiLongDelta.toNumber() / 1e6, oiShortDelta: d.oiShortDelta.toNumber() / 1e6 })),
+    .filter((d) => !d.market.equals(PublicKey.default) && [d.poolDelta, d.oiLongDelta, d.oiShortDelta, d.reservedLong, d.reservedShort, d.reservedPool].some((v) => !v.isZero()))
+    .map((d) => ({
+      market: d.market.toBase58(), poolDelta: d.poolDelta.toNumber() / 1e6, oiLongDelta: d.oiLongDelta.toNumber() / 1e6, oiShortDelta: d.oiShortDelta.toNumber() / 1e6,
+      reservedLong: d.reservedLong.toNumber() / 1e6, reservedShort: d.reservedShort.toNumber() / 1e6, reservedPool: d.reservedPool.toNumber() / 1e6,
+    })),
 });
 const toPosition = (address: PublicKey, p: RawPosition): Position => ({
   address: address.toBase58(), market: p.market.toBase58(), owner: p.owner.toBase58(), pendingOwner: orNull(p.pendingOwner), transferReadyAt: p.transferReadyAt.toNumber(),
@@ -275,6 +284,16 @@ export async function fetchTrader(p: PerpProgram, wallet: PublicKey): Promise<Tr
 export async function fetchAgentSession(p: PerpProgram, wallet: PublicKey): Promise<AgentSession | null> {
   const s = await p.account.agentSession.fetchNullable(agentSessionPda(wallet));
   return s && toAgentSession(s);
+}
+/** The most ER capacity (per side, 6-decimal BN) this wallet can reserve on `market` right now: what is left
+ *  under the OI cap on both sides, the pool that Solana positions do not need, and collateral x max leverage.
+ *  Mirrors `reserve_er_capacity`'s checks, so reserving this amount succeeds unless the market moves first. */
+export async function erReservable(p: PerpProgram, market: string, collateral: BN): Promise<BN> {
+  const m = await p.account.market.fetch(new PublicKey(market));
+  const cap = m.params.oiCap;
+  const solanaOi = BN.max(BN.max(m.oiLong.sub(m.erLong), new BN(0)), BN.max(m.oiShort.sub(m.erShort), new BN(0)));
+  const limits = [cap.sub(m.oiLong), cap.sub(m.oiShort), m.pool.sub(solanaOi), collateral.muln(m.params.maxLeverage)];
+  return BN.max(limits.reduce((a, b) => BN.min(a, b)), new BN(0));
 }
 export async function fetchErLedger(p: PerpProgram, wallet: PublicKey): Promise<ErLedger | null> {
   const l = await p.account.erLedger.fetchNullable(erLedgerPda(wallet));

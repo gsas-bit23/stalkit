@@ -192,7 +192,7 @@ export const DOCS: DocSection[] = [
       { kind: "sub", id: "how-to-switch", title: "Starting and leaving a session" },
       { kind: "steps", items: [
         { title: "Pick Private or Fast", body: "In the ticket, choose the mode. Trades still use Solana until you start a session." },
-        { title: "Start the session", body: "Press **Start private session** (or **Start Fast session**) in the session card and approve. Your account moves into the rollup." },
+        { title: "Start the session", body: "Select the market you want to trade, then press **Start private session** (or **Start Fast session**) in the session card and approve. First, on Solana, your session reserves a share of that market's open-interest limit and pool (up to your collateral times the max leverage). Rollup trades stay within that share, so sessions can never oversell a market together. **Exit & settle** gives back what is left. Your account then moves into the rollup." },
         { title: "Trade", body: "Open and close as usual. Add a [[session-key|session key]] for one-click trading." },
         { title: "Leave", body: "Private: close every position, then press **Exit & settle to Solana**. Fast: press **Exit & settle**. Deposits and withdrawals always run on Solana and will settle your session first." },
       ] },
@@ -410,6 +410,8 @@ export const DOCS: DocSection[] = [
         ["\"Solana · Standard only for this market\"", "This market has no live rollup price. Exit your session and trade it in Standard. See [Markets](#standard-only)."],
         ["Private or Fast is greyed out", "Either the market is Standard only, or you are in a session of the other mode. Exit that session first."],
         ["\"Settle Fast Mode to trade on Solana\"", "You still have a rollup session. Press **Exit & settle** in the session card."],
+        ["\"Over this ER session's reserved capacity for the market\"", "Your session reserved room on the market you had selected when it started, and this trade needs more, or is on another market. Exit & settle, select the market, and start a new session."],
+        ["\"This ER session's pool cannot cover the gain\"", "The win is bigger than the pool your session reserved. Exit & settle, then close the position on Solana, where the whole market pool pays it."],
         ["\"All slots open (close one)\"", `A session holds up to ${DOC_FACTS.privateSlots} private or ${DOC_FACTS.fastSlots} Fast positions. Close one first.`],
         ["\"Close positions to exit\"", "Private sessions cannot leave with open positions. Close them, then press **Exit & settle to Solana**."],
         ["\"Session key has expired\" or the card says Expired", "Press **Re-approve session key**."],

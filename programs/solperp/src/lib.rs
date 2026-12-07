@@ -3,7 +3,13 @@
 //!
 //! Every market has its own Pyth feed, limits and pool, so one market's losses cannot drain another.
 //! All user money sits in one vault. `Trader.collateral`, `Position.margin` and `Market.pool` are
-//! ledger entries over it, so: vault balance == sum(collateral) + sum(margin) + sum(pool).
+//! ledger entries over it, so: vault balance == sum(collateral) + sum(margin) + sum(pool)
+//! + sum(ER session pools: reserved pool + pool delta, per `ErLedger` market slot) + ER rescue escrow.
+//!
+//! ER sessions never write the shared `Market`. Before a session, `reserve_er_capacity` moves a slice of the
+//! market's OI cap and pool into the trader's `ErLedger` on Solana; ER trades are bounded by that slice and
+//! winners are paid only from it, and `settle_er_market` hands back whatever is left. So many wallets trading
+//! in ERs at once can never exceed the shared cap or be paid more than the pool holds.
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, Transfer};
 use ephemeral_rollups_sdk::anchor::{commit, delegate, ephemeral};
@@ -83,6 +89,8 @@ pub mod solperp {
             oi_short: 0,
             bump: ctx.bumps.market,
             params,
+            er_long: 0,
+            er_short: 0,
         });
         mint_to(&a.protocol, &a.mint, &a.vault.to_account_info(), &a.authority, &a.token_program, params.oi_cap)
     }
@@ -585,31 +593,46 @@ pub mod solperp {
         Ok(())
     }
 
+    /// L1, owner only, while the ErLedger is on Solana (before delegating it): moves `long` / `short` of the
+    /// market's OI cap, and pool to back them (the larger of the two), into this wallet's ER session. ER opens
+    /// on this market are bounded by it and ER winners are paid from it; `settle_er_market` returns the rest.
+    /// The total reserved per side is limited by free collateral x max leverage, like an L1 open, and the
+    /// pool left behind must still cover every Solana position (same rule as `open_position`).
+    pub fn reserve_er_capacity(ctx: Context<ReserveEr>, long: u64, short: u64) -> Result<()> {
+        require!(long > 0 || short > 0, PerpError::BadAmount);
+        let m = &mut ctx.accounts.market;
+        let d = ctx.accounts.er_ledger.delta_mut(m.key())?;
+        d.reserved_long = d.reserved_long.checked_add(long).ok_or(PerpError::BadAmount)?;
+        d.reserved_short = d.reserved_short.checked_add(short).ok_or(PerpError::BadAmount)?;
+        let want = d.reserved_long.max(d.reserved_short);
+        require!(want as u128 <= ctx.accounts.trader.collateral as u128 * m.params.max_leverage as u128, PerpError::NotEnoughCollateral);
+        let add_pool = want.saturating_sub(d.reserved_pool);
+        d.reserved_pool = want;
+        m.pool = m.pool.checked_sub(add_pool).ok_or(PerpError::PoolFull)?;
+        m.oi_long = m.oi_long.checked_add(long).ok_or(PerpError::BadAmount)?;
+        m.oi_short = m.oi_short.checked_add(short).ok_or(PerpError::BadAmount)?;
+        m.er_long += long;
+        m.er_short += short;
+        require!(m.oi_long <= m.params.oi_cap && m.oi_short <= m.params.oi_cap && m.solana_oi_covered(), PerpError::PoolFull);
+        Ok(())
+    }
+
     /// Permissionless on L1 once `er_ledger` is undelegated: settles per-user ER pool/OI deltas into the shared `Market`.
     pub fn settle_er_market(ctx: Context<SettleErMarket>) -> Result<()> {
         let m = &mut ctx.accounts.market;
         let market_key = m.key();
         let l = &mut ctx.accounts.er_ledger;
-        for d in l.deltas.iter_mut() {
-            if d.market == market_key {
-                if d.pool_delta >= 0 {
-                    m.pool = m.pool.saturating_add(d.pool_delta as u64);
-                } else {
-                    m.pool = m.pool.saturating_sub(d.pool_delta.unsigned_abs());
-                }
-                if d.oi_long_delta >= 0 {
-                    m.oi_long = m.oi_long.saturating_add(d.oi_long_delta as u64);
-                } else {
-                    m.oi_long = m.oi_long.saturating_sub(d.oi_long_delta.unsigned_abs());
-                }
-                if d.oi_short_delta >= 0 {
-                    m.oi_short = m.oi_short.saturating_add(d.oi_short_delta as u64);
-                } else {
-                    m.oi_short = m.oi_short.saturating_sub(d.oi_short_delta.unsigned_abs());
-                }
-                *d = MarketDelta::default();
-                break;
-            }
+        if let Some(d) = l.deltas.iter_mut().find(|d| d.market == market_key) {
+            // The session pool goes back whole (never negative: ER payouts are bounded by it). The reservation
+            // leaves the OI totals and the positions still open take its place. Market OI always equals
+            // open positions + sum(reserved - session OI) over unsettled ledgers, each term >= 0, so none of this
+            // can underflow; checked math turns any accounting bug into a failed settle, not a hidden shortfall.
+            m.pool = add_signed(m.pool, d.session_pool())?;
+            m.oi_long = add_signed(m.oi_long, d.oi_long_delta as i128 - d.reserved_long as i128)?;
+            m.oi_short = add_signed(m.oi_short, d.oi_short_delta as i128 - d.reserved_short as i128)?;
+            m.er_long = m.er_long.checked_sub(d.reserved_long).ok_or(PerpError::BadAmount)?;
+            m.er_short = m.er_short.checked_sub(d.reserved_short).ok_or(PerpError::BadAmount)?;
+            *d = MarketDelta::default();
         }
         Ok(())
     }
@@ -716,8 +739,7 @@ pub mod solperp {
         let p = &a.position;
         require!(p.size > 0 && p.owner == a.owner.key() && p.market == a.market.key() && !p.is_healthy(price, &a.market), PerpError::NotLiquidatable);
         let fee = liq_fee(p, price);
-        let existing = a.er_ledger.delta_of(a.market.key());
-        let eff_pool = (a.market.pool as i128 + existing.pool_delta as i128).max(0) as u64;
+        let eff_pool = a.er_ledger.delta_of(a.market.key()).session_pool().max(0) as u64;
         let pnl = p.pnl(price);
         let left = p.margin - fee;
         let payout = if pnl >= 0 {
@@ -800,7 +822,8 @@ fn do_open_position<'info>(
     let oi = if is_long { &mut market.oi_long } else { &mut market.oi_short };
     *oi += notional as u64;
     // Each side is also capped by this market's own pool, so payouts are covered until the price doubles.
-    require!(*oi <= market.pool.min(market.params.oi_cap), PerpError::PoolFull);
+    // (ER reservations count against the cap but bring their own pool.)
+    require!(*oi <= market.params.oi_cap && market.solana_oi_covered(), PerpError::PoolFull);
 
     position.set_inner(Position {
         owner,
@@ -887,15 +910,11 @@ fn do_er_open_position<'info>(
     let cost = margin.checked_add(fee).ok_or(PerpError::BadAmount)?;
     trader.collateral = trader.collateral.checked_sub(cost).ok_or(PerpError::NotEnoughCollateral)?;
 
-    let existing = er_ledger.delta_of(market.key());
-    let eff_pool = (market.pool as i128 + existing.pool_delta as i128 + fee as i128).max(0) as u64;
-    let base_oi = if is_long {
-        market.oi_long as i128 + existing.oi_long_delta as i128
-    } else {
-        market.oi_short as i128 + existing.oi_short_delta as i128
-    };
-    let next_oi = (base_oi + not as i128).max(0) as u64;
-    require!(next_oi <= eff_pool.min(market.params.oi_cap), PerpError::PoolFull);
+    // Only this session's reservation counts: the shared Market is a stale read-only copy in the ER.
+    let d = er_ledger.delta_of(market.key());
+    let (session_oi, reserved) = if is_long { (d.oi_long_delta, d.reserved_long) } else { (d.oi_short_delta, d.reserved_short) };
+    let next_oi = session_oi as i128 + not as i128;
+    require!(next_oi <= reserved as i128 && next_oi <= d.session_pool() + fee as i128, PerpError::ErCapacity);
 
     er_ledger.record_open(market.key(), fee, is_long, not as u64)?;
 
@@ -924,12 +943,12 @@ fn do_er_close_position<'info>(
     require!(position.size > 0, PerpError::BadAmount);
     let exit = src.read(market, now()?, Venue::Er)?.exec(!position.is_long);
     let fee = bps(notional(position.size, exit), market.params.fee_bps as u128) as u64;
-    let existing = er_ledger.delta_of(market.key());
-    let eff_pool = (market.pool as i128 + existing.pool_delta as i128).max(0) as u64;
     let pnl = position.pnl(exit);
     let payout = if pnl >= 0 {
-        let gain = (pnl as u128).min(eff_pool as u128) as u64;
-        position.margin + gain
+        // Winners are paid from this session's pool only. If it cannot cover the gain, the trade must be
+        // closed on Solana, where the whole market pool backs it, instead of being silently cut.
+        require!(pnl <= er_ledger.delta_of(market.key()).session_pool(), PerpError::ErPoolShort);
+        position.margin + pnl as u64
     } else {
         let loss = pnl.unsigned_abs().min(position.margin as u128) as u64;
         position.margin - loss
@@ -981,6 +1000,11 @@ fn bps(v: u128, b: u128) -> u128 {
 /// USD value, 6 decimals
 fn notional(size: u64, price: u64) -> u128 {
     size as u128 * price as u128 / NOTIONAL_UNIT
+}
+
+/// `v + delta`, failing instead of wrapping or clamping.
+fn add_signed(v: u64, delta: i128) -> Result<u64> {
+    u64::try_from(v as i128 + delta).map_err(|_| error!(PerpError::BadAmount))
 }
 
 /// Settle `margin` against the pool at `price`; returns what the trader gets back.
@@ -1077,6 +1101,16 @@ pub struct Market {
     pub oi_short: u64,
     pub bump: u8,
     pub params: MarketParams,
+    /// Part of `oi_long` / `oi_short` reserved by ER sessions (`reserve_er_capacity`), backed by their own pools.
+    pub er_long: u64,
+    pub er_short: u64,
+}
+
+impl Market {
+    /// Solana positions (OI outside ER reservations) are covered by the pool until the price doubles.
+    fn solana_oi_covered(&self) -> bool {
+        self.oi_long.saturating_sub(self.er_long) <= self.pool && self.oi_short.saturating_sub(self.er_short) <= self.pool
+    }
 }
 
 #[account]
@@ -1190,6 +1224,21 @@ pub struct MarketDelta {
     pub pool_delta: i64,
     pub oi_long_delta: i64,
     pub oi_short_delta: i64,
+    /// Capacity moved out of the shared Market by `reserve_er_capacity`; ER opens stay within it.
+    pub reserved_long: u64,
+    pub reserved_short: u64,
+    /// Pool moved out of the Market with the reservation. ER winners are paid from it plus `pool_delta`.
+    pub reserved_pool: u64,
+}
+
+impl MarketDelta {
+    /// What this session can still pay out (never negative: payouts are bounded by it).
+    fn session_pool(&self) -> i128 {
+        self.reserved_pool as i128 + self.pool_delta as i128
+    }
+    fn is_empty(&self) -> bool {
+        self.pool_delta == 0 && self.oi_long_delta == 0 && self.oi_short_delta == 0 && self.reserved_long == 0 && self.reserved_short == 0 && self.reserved_pool == 0
+    }
 }
 
 #[account]
@@ -1211,8 +1260,8 @@ impl ErLedger {
         if let Some(i) = self.deltas.iter().position(|d| d.market == market) {
             return Ok(&mut self.deltas[i]);
         }
-        if let Some(i) = self.deltas.iter().position(|d| d.market == Pubkey::default() || (d.pool_delta == 0 && d.oi_long_delta == 0 && d.oi_short_delta == 0)) {
-            self.deltas[i] = MarketDelta { market, pool_delta: 0, oi_long_delta: 0, oi_short_delta: 0 };
+        if let Some(i) = self.deltas.iter().position(|d| d.market == Pubkey::default() || d.is_empty()) {
+            self.deltas[i] = MarketDelta { market, ..MarketDelta::default() };
             return Ok(&mut self.deltas[i]);
         }
         Err(error!(PerpError::ErLedgerFull))
@@ -1728,6 +1777,18 @@ pub struct ClaimErRescue<'info> {
 }
 
 #[derive(Accounts)]
+pub struct ReserveEr<'info> {
+    pub owner: Signer<'info>,
+    #[account(seeds = [b"trader", owner.key().as_ref()], bump = trader.bump)]
+    pub trader: Box<Account<'info, Trader>>,
+    /// Must be on Solana (owned by this program), i.e. not delegated.
+    #[account(mut, seeds = [b"er_ledger", owner.key().as_ref()], bump = er_ledger.bump)]
+    pub er_ledger: Box<Account<'info, ErLedger>>,
+    #[account(mut, seeds = [AUTHORITY, &market.index.to_le_bytes()], bump = market.bump)]
+    pub market: Box<Account<'info, Market>>,
+}
+
+#[derive(Accounts)]
 pub struct SettleErMarket<'info> {
     #[account(mut, seeds = [b"er_ledger", er_ledger.owner.as_ref()], bump = er_ledger.bump)]
     pub er_ledger: Box<Account<'info, ErLedger>>,
@@ -1972,4 +2033,8 @@ pub enum PerpError {
     PriceWentBack,
     #[msg("Accounts can only be delegated to an approved ER validator")]
     ValidatorNotAllowed,
+    #[msg("Over this ER session's reserved capacity for the market: reserve more on Solana first")]
+    ErCapacity,
+    #[msg("This ER session's pool cannot cover the gain: close the position on Solana instead")]
+    ErPoolShort,
 }

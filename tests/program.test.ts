@@ -77,10 +77,16 @@ async function open(w: Keypair, long: boolean, size: number, margin: number, m =
   await send([ix.open(w.publicKey, m, { id, long, size: qty(size), margin: usd(margin) })], w);
   return { address: perp.positionPda(w.publicKey, id).toBase58(), market: m.address };
 }
-/** The vault must always hold exactly what the ledger says. */
+/** The vault must always hold exactly what the ledger says (ER session pools included until settled). */
 function checkSolvent(wallets: Keypair[], positions: PositionRef[] = []) {
   const vault = Number(AccountLayout.decode(data(perp.VAULT)!).amount);
-  const sum = wallets.reduce((s, w) => s + traderOf(w).collateral.toNumber(), 0)
+  const sessions = (w: Keypair) => {
+    const d = data(perp.erLedgerPda(w.publicKey));
+    if (!d) return 0;
+    const l = program.coder.accounts.decode("erLedger", d);
+    return l.deltas.reduce((t: number, x: { reservedPool: BN; poolDelta: BN }) => t + x.reservedPool.toNumber() + x.poolDelta.toNumber(), 0);
+  };
+  const sum = wallets.reduce((s, w) => s + traderOf(w).collateral.toNumber() + sessions(w), 0)
     + positions.reduce((s, p) => s + positionOf(p).margin.toNumber(), 0) + [SOL, BTC].reduce((s, m) => s + market(m).pool.toNumber(), 0);
   expect(vault).toBe(sum);
 }
@@ -589,6 +595,8 @@ describe("ephemeral rollups (ER)", () => {
   it("opens, edits margin, closes, reuses slot, and settles deltas into Market with exact solvency", async () => {
     await send([
       ix.initErLedger(alice.publicKey),
+      ix.reserveEr(alice.publicKey, SOL.address, usd(5000), usd(5000)),
+      ix.reserveEr(alice.publicKey, BTC.address, usd(5000), usd(5000)),
       ix.initPositionSlot(alice.publicKey, SLOT_1),
     ], alice);
     const slotRef: PositionRef = { address: perp.positionPda(alice.publicKey, SLOT_1).toBase58(), market: SOL.address };
@@ -638,6 +646,8 @@ describe("ephemeral rollups (ER)", () => {
   it("supports session-key (agent) trading in ER while still blocking privileged actions", async () => {
     await send([
       ix.initErLedger(alice.publicKey),
+      ix.reserveEr(alice.publicKey, SOL.address, usd(5000), usd(5000)),
+      ix.reserveEr(alice.publicKey, BTC.address, usd(5000), usd(5000)),
       ix.initPositionSlot(alice.publicKey, SLOT_1),
       ix.approveAgent(alice.publicKey, agent.publicKey, time() + 3600, usd(150)),
       ix.setBackup(alice.publicKey, backup.publicKey),
@@ -670,6 +680,8 @@ describe("ephemeral rollups (ER)", () => {
   it("supports transfer propose, cancel, and accept on ER-opened positions", async () => {
     await send([
       ix.initErLedger(alice.publicKey),
+      ix.reserveEr(alice.publicKey, SOL.address, usd(5000), usd(5000)),
+      ix.reserveEr(alice.publicKey, BTC.address, usd(5000), usd(5000)),
       ix.initPositionSlot(alice.publicKey, SLOT_1),
       ix.initPositionSlot(alice.publicKey, SLOT_2),
       ix.setBackup(alice.publicKey, backup.publicKey),
@@ -705,6 +717,8 @@ describe("ephemeral rollups (ER)", () => {
   it("rejects unauthorized rescue_in_er and empty claim_er_rescue", async () => {
     await send([
       ix.initErLedger(alice.publicKey),
+      ix.reserveEr(alice.publicKey, SOL.address, usd(5000), usd(5000)),
+      ix.reserveEr(alice.publicKey, BTC.address, usd(5000), usd(5000)),
       ix.initPositionSlot(alice.publicKey, SLOT_1),
       ix.initTrader(alice.publicKey, backup.publicKey),
       ix.setBackup(alice.publicKey, backup.publicKey),

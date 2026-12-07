@@ -85,7 +85,7 @@ beforeEach(async () => {
   await send([ix.initProtocol(admin.publicKey, 60, 60), ix.setOracle(admin.publicKey, Keypair.generate().publicKey, 75)], admin);
   await send([ix.addMarket(admin.publicKey, SOL), ix.addMarket(admin.publicKey, BTC), ix.setLazerFeed(admin.publicKey, SOL)], admin);
   for (const w of [alice, bob, liquidator]) {
-    await send([ix.initTrader(w.publicKey, w.publicKey), ix.createTokenAccount(w.publicKey), ix.faucet(w.publicKey), ix.deposit(w.publicKey, usd(1000)), ix.initErLedger(w.publicKey)], w);
+    await send([ix.initTrader(w.publicKey, w.publicKey), ix.createTokenAccount(w.publicKey), ix.faucet(w.publicKey), ix.deposit(w.publicKey, usd(1000)), ix.initErLedger(w.publicKey), ix.reserveEr(w.publicKey, SOL.address, usd(2000), usd(2000)), ix.reserveEr(w.publicKey, BTC.address, usd(2000), usd(2000))], w);
   }
   setPyth({ price: 100 });
   setPyth({ price: 50_000 }, BTC);
@@ -268,7 +268,8 @@ describe("permissionless liquidation with trustless prices", () => {
     await send([px.erLiquidate(liquidator.publicKey, alice.publicKey, p)], liquidator);
     expect(free(liquidator)).toBeCloseTo(1000 + 4.5, 4);
     expect(await bit()).toBe(0);
-    await send([ix.settleErMarket(alice.publicKey, SOL.address)], bob);
+    // Settle every session (each wallet reserved SOL and BTC), so all pools are back in the markets.
+    await send([alice, bob, liquidator].flatMap((w) => [ix.settleErMarket(w.publicKey, SOL.address), ix.settleErMarket(w.publicKey, BTC.address)]), bob);
     const vault = Number(AccountLayout.decode(data(perp.VAULT)).amount);
     const sum = [alice, bob, liquidator].reduce((s, w) => s + traderOf(w).collateral.toNumber(), 0) + marketOf(SOL).pool.toNumber() + marketOf(BTC).pool.toNumber();
     expect(vault).toBe(sum);
