@@ -159,6 +159,8 @@ Program tests run the compiled program in LiteSVM with signed prices, so they us
 
 `SESSION_SECRET` (32+ random bytes, its own value) signs sign-in tokens and image links. The server refuses to issue or accept tokens without it. Rate limits key on Vercel's `x-real-ip`; they are per server instance, so they slow one visitor down rather than enforce an exact global cap.
 
+**Content Security Policy.** `proxy.ts` sends a policy with a fresh nonce on every page: only the app's own nonced scripts run (`'strict-dynamic'`), and the browser may only connect to this app, Coinbase (charts), Pyth and the MagicBlock hosts (`lib/csp.ts`). Pages therefore render per request. It ships as `Content-Security-Policy-Report-Only`; violations are logged by `/api/csp-report` as `csp violation: …` lines. Once those stop, set `CSP_ENFORCE=1` to enforce it. `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` and `Permissions-Policy` are always on (`next.config.ts`).
+
 For demos, open the site with `?burner=alice` to get a throwaway wallet stored in the browser. Different names give different wallets. `?burner=off` turns it off. Devnet only.
 
 | Path | What |
