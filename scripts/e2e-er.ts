@@ -58,8 +58,13 @@ async function main() {
 
   // 1. Ensure L1 setup: trader, er_ledger, 2 position slots, and agent session approval
   const infos = await connection.getMultipleAccountsInfo([tPda, lPda, slot1Pda, slot2Pda], "confirmed");
-  const initIxs: Promise<TransactionInstruction>[] = [];
+  const initIxs: (Promise<TransactionInstruction> | TransactionInstruction)[] = [];
   if (!infos[0]) initIxs.push(ix.initTrader(owner.publicKey, owner.publicKey));
+  // The ER reservation below is limited by free collateral x max leverage.
+  const t = infos[0] && !infos[0].owner.equals(DELEGATION_PROGRAM_ID) ? await perp.fetchTrader(program, owner.publicKey) : null;
+  if (!infos[0] || (t && t.collateral < 200)) {
+    initIxs.push(ix.createTokenAccount(owner.publicKey), ix.faucet(owner.publicKey), ix.deposit(owner.publicKey, perp.usd(1000)));
+  }
   if (!infos[1]) initIxs.push(ix.initErLedger(owner.publicKey));
   if (!infos[2]) initIxs.push(ix.initPositionSlot(owner.publicKey, slot1));
   if (!infos[3]) initIxs.push(ix.initPositionSlot(owner.publicKey, slot2));

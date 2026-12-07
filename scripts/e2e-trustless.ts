@@ -17,7 +17,7 @@ import * as perp from "../lib/perp";
 import { pythFeedAccount, waitFreshFeed } from "../lib/price-feeds";
 import { erOpenPrivate, privacyInstructions, privateSlots, SLOT_SECRET_MESSAGE, slotSecretFromSignature } from "../lib/privacy/program";
 import { TEE_VALIDATOR } from "../lib/private-er";
-import { connection, deployer, fund, ix, loadKey, program, send, sendPricedL1 } from "./lib";
+import { connection, deployer, fund, ix, loadKey, program, reserveEr, send, sendPricedL1 } from "./lib";
 import { explorerL1, logger, readPosition, signTestPrice, teeExplorerTx, teeFor, teeSend, testMarketInfo, TEST_FEED, waitVisible } from "./private-lib";
 
 const NOTES = process.env.NOTES || "../solperp-notes";
@@ -68,10 +68,18 @@ async function sendExpectFailL1(label: string, ixs: (Promise<TransactionInstruct
   const tx = new Transaction({ feePayer: signers[0].publicKey, blockhash, lastValidBlockHeight }).add(...all);
   tx.sign(...signers);
   const sig = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 2 });
-  const conf = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
-  if (!conf.value.err) fail(`${label}: UNEXPECTEDLY SUCCEEDED (${sig})`);
-  const res = await connection.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
-  const errLine = (res?.meta?.logMessages ?? []).find((l) => /Error Code:/.test(l)) ?? JSON.stringify(conf.value.err);
+  // web3.js sometimes rejects with the transaction's own error instead of returning it.
+  const err = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed")
+    .then((c) => c.value.err, (e) => (e && typeof e === "object" && "InstructionError" in e ? e : Promise.reject(e)));
+  if (!err) fail(`${label}: UNEXPECTEDLY SUCCEEDED (${sig})`);
+  // The RPC can confirm a transaction a moment before it serves it, so wait for the logs.
+  let res = null;
+  for (let i = 0; i < 10; i++) {
+    res = await connection.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+    if (res?.meta?.logMessages) break;
+    await sleep(1000);
+  }
+  const errLine = (res?.meta?.logMessages ?? []).find((l) => /Error Code:/.test(l)) ?? JSON.stringify(err);
   log(`✓ [L1 MUST-FAIL] ${label}: ${errLine}`);
   log(`  ${explorerL1(sig)}`);
   return { sig, errLine };
@@ -202,6 +210,7 @@ async function main() {
   if (!(await connection.getAccountInfo(erSlotPda))) {
     await send("L1 init Fast ER slot", [ix.initPositionSlot(trader.publicKey, erSlot)], trader);
   }
+  await reserveEr(trader, [SOL], 200); // ER opens are bounded by the session's reservation
   const delFastSig = await send("L1 delegate Trader + ErLedger + slot to Fast ER (devnet-as)", [
     ix.delegateAccount(trader.publicKey, 0, tPda, ER_VALIDATOR),
     ix.delegateAccount(trader.publicKey, 1, lPda, ER_VALIDATOR),
@@ -246,6 +255,7 @@ async function main() {
   for (const s of slots) if (!(await connection.getAccountInfo(s.address))) missingSlots.push(s);
   if (missingSlots.length) await send("session key: init_private_slot", missingSlots.map((s) => px.initPrivateSlot(agent.publicKey, s.seed)), agent);
 
+  await reserveEr(trader, [SOL, testM], 1200); // PRIVTEST opens 10 @ 100
   await send("trader: delegate Trader + ErLedger to TEE", [
     px.delegatePrivateAccount(trader.publicKey, 0),
     px.delegatePrivateAccount(trader.publicKey, 1),
