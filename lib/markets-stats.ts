@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Connection, PublicKey } from "@solana/web3.js";
 import type { MarketRow, MarketStatus } from "@/components/markets/types";
 import { browserRpcUrl } from "@/lib/config";
-import { fetchPrices, getProgram, MARKETS, type Market, type Prices } from "@/lib/perp";
+import { getErConnection } from "@/lib/er";
+import { fetchPrices, fetchRollupPrices, getProgram, MARKETS, type Market, type Prices } from "@/lib/perp";
 import { probeFetch, withProbeSignal } from "@/lib/probe-abort";
 
 /** Same staleness threshold as app/(app)/trade/page.tsx (`stale = old > 180`). */
@@ -58,7 +59,7 @@ export function parseCoinbaseStats(raw: unknown): Market24hStats {
 
 /** Derive market status from lib/markets.json (`paused`, `lazerId`) and trade-page staleness rules. */
 export function resolveMarketStatus(
-  m: Pick<Market, "paused" | "lazerId">,
+  m: Pick<Market, "paused" | "lazerId" | "rollupOnly">,
   price: { publishedAt: number } | undefined,
   nowSec: number,
   staleThresholdSec = PRICE_STALE_SEC,
@@ -74,6 +75,9 @@ export function resolveMarketStatus(
         statusNote: `Price feed stale (${ageSec}s old) — waiting for Pyth update`,
       };
     }
+  }
+  if (m.rollupOnly) {
+    return { status: "rollup-only", statusNote: "MagicBlock Fast and Private only: no fresh Pyth price on Solana" };
   }
   if (!m.lazerId) {
     return {
@@ -263,9 +267,11 @@ export function useMarketRows(opts: { prices?: Prices } = {}): UseMarketRowsResu
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       inFlight = true;
       try {
-        const next = await fetchPrices();
+        // Signed Pyth prices and the rollup-only markets' Lazer prices fail independently; keep the last of each.
+        const [signed, rollup] = await Promise.allSettled([fetchPrices(), fetchRollupPrices(getErConnection())]);
         if (!mountedRef.current) return;
-        setPrices(next);
+        if (signed.status === "rejected" && rollup.status === "rejected") throw signed.reason;
+        setPrices((prev) => ({ ...prev, ...(signed.status === "fulfilled" ? signed.value : {}), ...(rollup.status === "fulfilled" ? rollup.value : {}) }));
         setLastUpdatedAt(Date.now());
       } catch {
         // Keep last known prices on transient error

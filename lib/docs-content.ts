@@ -11,7 +11,7 @@
 import marketsJson from "./markets.json";
 import { PROGRAM_ADDRESS, REPO_URL, explorerAddress } from "./config";
 
-type RawMarket = { symbol: string; name: string; maxLeverage: number; maintenanceBps: number; feeBps: number; oiCap: number; paused?: boolean; community?: boolean; lazerId?: number };
+type RawMarket = { symbol: string; name: string; maxLeverage: number; maintenanceBps: number; feeBps: number; oiCap: number; paused?: boolean; rollupOnly?: boolean; community?: boolean; lazerId?: number };
 const MARKETS = marketsJson as RawMarket[];
 
 /** Numbers quoted in the docs, with where they come from. */
@@ -108,7 +108,9 @@ const marketRows: Inline[][] = MARKETS.map((m) => [
   `${m.maxLeverage}x`,
   m.paused
     ? "Paused"
-    : m.lazerId
+    : m.rollupOnly
+      ? "Fast and Private only"
+      : m.lazerId
       ? "All three modes"
       : "Usually Standard only",
 ]);
@@ -203,13 +205,14 @@ export const DOCS: DocSection[] = [
   {
     id: "markets",
     title: "Markets",
-    summary: `${LIVE_MARKET_COUNT} live markets, which are paused, and which are Standard only.`,
-    keywords: ["sol", "btc", "eth", "hype", "ray", "jitosol", "jup", "pyth", "jto", "msol", "inf", "jlp", "ore", "paused", "standard only", "leverage", "list"],
+    summary: `${LIVE_MARKET_COUNT} live markets, which are Fast and Private only, and which are Standard only.`,
+    keywords: ["sol", "btc", "eth", "hype", "ray", "jitosol", "jup", "pyth", "jto", "msol", "inf", "jlp", "ore", "paused", "fast and private only", "rollup only", "standard only", "leverage", "list"],
     blocks: [
       { kind: "p", text: `Stalkit lists ${MARKETS.length} markets. ${LIVE_MARKET_COUNT} are live. Each market has its own price feed, leverage limit and money pool, so a loss in one market cannot drain another.` },
       { kind: "table", caption: "All markets", head: ["Market", "Max leverage", "Modes"], rows: marketRows },
-      { kind: "sub", id: "paused", title: "Why HYPE and RAY are paused" },
-      { kind: "p", text: "Nobody keeps a fresh Pyth price for them on Solana mainnet. Without a fresh price the program refuses to trade, so they are paused." },
+      { kind: "sub", id: "rollup-only", title: "Why HYPE and RAY are Fast and Private only" },
+      { kind: "p", text: "Nobody keeps a fresh Pyth price for them on Solana mainnet, so they cannot trade in **Solana · Standard**. MagicBlock's rollups do have a live price for both, so they trade in **MagicBlock · Fast** and **MagicBlock · Private**. Pick one of them and the app switches to a rollup mode." },
+      { kind: "p", text: "A Fast session cannot exit while a HYPE or RAY position is open: back on Solana it would have no price, so nobody could close or liquidate it. Close those positions first, then press **Exit & settle**. Private sessions already need every position closed before you exit." },
       { kind: "sub", id: "standard-only", title: "Why some markets are Standard only" },
       { kind: "p", text: "Inside the MagicBlock rollups, a market needs a live MagicBlock price. JITOSOL, MSOL, INF, JLP and ORE have none, so the rollup falls back to a copy of the Solana price account, which devnet does not keep fresh. Those markets then trade in **Solana · Standard** only." },
       { kind: "callout", tone: "note", title: "Checked live", text: `The app checks rollup prices every ${DOC_FACTS.erFeedPollSec} seconds, so this list can change. The Markets table on [Trade](/trade) shows the current state in your chosen mode.` },
@@ -409,7 +412,8 @@ export const DOCS: DocSection[] = [
         ["\"No fresh Pyth price for this market right now\" or \"Waiting for a Pyth price\"", "Pyth has not sent a new price yet. Wait a moment and try again."],
         ["\"Price moved past your limit\"", "The price moved more than 1% while your trade was on its way. Try again."],
         ["\"Pyth price is too uncertain right now\"", "Pyth's confidence range is over 1%. Wait for calmer prices."],
-        ["Market is \"Paused\"", "HYPE and RAY have no fresh mainnet price. See [Markets](#paused)."],
+        ["\"Start a Fast session to trade\" or \"Start a private session to trade\"", "HYPE and RAY trade in Fast and Private only. Start a session in the card under the ticket. See [Markets](#rollup-only)."],
+        ["**Exit & settle** is greyed out in Fast", "You have an open HYPE or RAY position. Close it first. See [Markets](#rollup-only)."],
         ["\"Solana · Standard only for this market\"", "This market has no live rollup price. Exit your session and trade it in Standard. See [Markets](#standard-only)."],
         ["Private or Fast is greyed out", "Either the market is Standard only, or you are in a session of the other mode. Exit that session first."],
         ["\"Settle Fast Mode to trade on Solana\"", "You still have a rollup session. Press **Exit & settle** in the session card."],

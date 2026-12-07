@@ -1,6 +1,8 @@
 /** Regression through the real UI (local production build) with the v2 devnet burner (never printed).
  *  STEPS=private: selector → MagicBlock · Private → Start private session → open SOL long → close → Exit & settle,
  *    screenshots shots/regression-private-*-{1440,390}.png, then asserts the trader PDA is owned by the program again.
+ *  STEPS=rollup: Fast-only market (ROLLUP_SYMBOL, default HYPE): Standard unavailable, Fast session, open, Exit & settle
+ *    blocked while it is open, close, exit.
  *  STEPS=standard: Standard open/close on a market whose devnet Pyth push account is stale (SYMBOL, default JUP),
  *    expecting the client to post a fresh Wormhole-verified Pyth update ("fresh Pyth price posted").
  *  APP_URL=http://localhost:3077 STEPS=private,standard SYMBOL=JUP npx tsx scripts/ui-regression.ts
@@ -118,6 +120,51 @@ if (STEPS.has("private")) {
   console.log("✓ exited private session to Solana");
   await shots(page, "4-exited");
   await assertOwner("private exit");
+  await ctx.close();
+}
+
+if (STEPS.has("rollup")) {
+  // Rollup-only market (ROLLUP_SYMBOL, default HYPE): no Standard, Fast session, open, exit blocked, close, exit.
+  const sym = process.env.ROLLUP_SYMBOL || "HYPE";
+  const { ctx, page } = await context();
+  await ready(page, `/trade?burner=v2&market=${sym}&mode=fast`);
+  await page.getByRole("heading", { level: 1 }).first().waitFor({ timeout: 10_000 });
+  if ((await mode(page, "standard").getAttribute("aria-disabled")) !== "true") problems.push(`${sym}: Standard is selectable`);
+  if ((await mode(page, "fast").getAttribute("aria-checked")) !== "true") await mode(page, "fast").click();
+  const leftover = page.locator("tr", { hasText: new RegExp(`(Long|Short) .* ${sym}`) }).first();
+  if (!(await page.getByRole("button", { name: "Start Fast session" }).isVisible().catch(() => false))) {
+    // A previous interrupted run left a session: close its position, then exit
+    if (await leftover.isVisible().catch(() => false)) {
+      await leftover.getByRole("button", { name: "Close" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Close position" }).click();
+      await toastDone(page, "Close position");
+    }
+    await page.getByRole("button", { name: "Exit & settle" }).click({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Start Fast session" }).waitFor({ timeout: 240_000 });
+  }
+  const label: string = await page.getByRole("button", { name: /session to trade/ }).first().innerText().catch(() => "");
+  if (!/Start a Fast session to trade/.test(label)) problems.push(`${sym}: ticket before a session says "${label}"`);
+  await page.getByRole("button", { name: "Start Fast session" }).click({ timeout: 30_000 });
+  await page.getByText(/Free slots/).waitFor({ timeout: 240_000 });
+  console.log("✓ Fast session started");
+  await page.waitForTimeout(4000);
+  await page.getByLabel("Margin", { exact: false }).first().fill("20");
+  await page.getByRole("button", { name: /^Open long/ }).first().click({ timeout: 120_000 });
+  await toastDone(page, "Open long");
+  await page.waitForTimeout(5000);
+  const exit = page.getByRole("button", { name: "Exit & settle" });
+  if (!(await exit.isDisabled())) problems.push(`${sym}: Exit & settle enabled with an open ${sym} position`);
+  console.log(`✓ exit blocked: ${await page.getByTestId("exit-blocked").innerText().catch(() => "(no note)")}`);
+  await page.screenshot({ path: `${DIR}/regression-rollup-${sym}-open-1440.png` });
+  const row = page.locator("tr", { hasText: new RegExp(`Long .* ${sym}`) }).first();
+  await row.getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
+  await page.getByRole("dialog").getByRole("button", { name: "Close position" }).click({ timeout: 15_000 });
+  await toastDone(page, "Close position");
+  await page.waitForTimeout(4000);
+  await exit.click({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Start Fast session" }).waitFor({ timeout: 240_000 });
+  console.log("✓ exited Fast session to Solana");
+  await assertOwner("fast exit");
   await ctx.close();
 }
 

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export type MarketStatus = "live" | "paused" | "standard-only";
+export type MarketStatus = "live" | "paused" | "standard-only" | "rollup-only";
 
 export type MarketFunding = {
   /** Funding rate expressed as a percentage per interval (e.g. 0.0013 = +0.0013%). */

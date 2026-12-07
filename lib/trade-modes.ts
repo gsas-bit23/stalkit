@@ -51,28 +51,39 @@ export function parseMarketParam<M extends { symbol: string; paused?: boolean }>
 export type ModeGate = { ok: true } | { ok: false; reason: string };
 
 /** Can `market` trade in `mode`? `erPriceOk` is the latest rollup feed check (null = not checked yet). */
-export function modeGate(mode: ExecutionMode, market: { symbol: string; paused?: boolean }, erPriceOk: boolean | null | undefined): ModeGate {
+type GateMarket = { symbol: string; paused?: boolean; rollupOnly?: boolean };
+
+/** Can `market` trade in `mode`? `erPriceOk` is the latest rollup feed check (null = not checked yet).
+ *  Rollup-only markets (HYPE, RAY) have no fresh Solana Pyth price, so they never trade in Standard. */
+export function modeGate(mode: ExecutionMode, market: GateMarket, erPriceOk: boolean | null | undefined): ModeGate {
   if (market.paused) return { ok: false, reason: `${market.symbol} is paused on devnet` };
-  if (mode === "standard") return { ok: true };
+  if (mode === "standard") {
+    return market.rollupOnly ? { ok: false, reason: `${market.symbol} trades in ${EXECUTION_LABEL.fast} and ${EXECUTION_LABEL.private} only.` } : { ok: true };
+  }
   if (erPriceOk === false) {
-    return { ok: false, reason: `${market.symbol} has no live price inside MagicBlock rollups right now. ${EXECUTION_LABEL.standard} only.` };
+    return market.rollupOnly
+      ? { ok: false, reason: `${market.symbol} has no live price inside MagicBlock rollups right now. Try again shortly.` }
+      : { ok: false, reason: `${market.symbol} has no live price inside MagicBlock rollups right now. ${EXECUTION_LABEL.standard} only.` };
   }
   return { ok: true };
 }
 
-export type RowStatus = { status: "live" | "paused" | "standard-only"; statusNote?: string };
+export type RowStatus = { status: "live" | "paused" | "standard-only" | "rollup-only"; statusNote?: string };
 
 /** Table row status for the current mode: paused wins; in Fast/Private, markets the rollup cannot price are
- *  "standard-only"; in Standard nothing is marked standard-only. */
+ *  "standard-only" (or "paused" if they are rollup-only); in Standard, rollup-only markets are "rollup-only". */
 export function rowStatusForMode(
   base: { status?: RowStatus["status"]; statusNote?: string },
   mode: ExecutionMode,
-  market: { symbol: string; paused?: boolean },
+  market: GateMarket,
   erPriceOk: boolean | null | undefined,
 ): RowStatus {
   if (base.status === "paused") return { status: "paused", statusNote: base.statusNote };
   const g = modeGate(mode, market, erPriceOk);
-  if (!g.ok) return market.paused ? { status: "paused", statusNote: g.reason } : { status: "standard-only", statusNote: g.reason };
+  if (!g.ok) {
+    if (market.paused || (market.rollupOnly && mode !== "standard")) return { status: "paused", statusNote: g.reason };
+    return { status: market.rollupOnly ? "rollup-only" : "standard-only", statusNote: g.reason };
+  }
   return { status: "live" };
 }
 

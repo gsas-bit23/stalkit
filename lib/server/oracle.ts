@@ -4,7 +4,7 @@ import bs58 from "bs58";
 import { PublicKey } from "@solana/web3.js";
 import nacl from "tweetnacl";
 import { encodePrice, type SignedPrice } from "../oracle";
-import { LIVE_MARKETS, marketPriceFeeds } from "../perp";
+import { LIVE_MARKETS, marketPriceFeeds, STANDARD_MARKETS } from "../perp";
 import { ApiError } from "./auth";
 import { mainnetRpc } from "./rpc";
 
@@ -65,7 +65,7 @@ let cache: { at: number; prices: Promise<SignedPrice[]> } | null = null;
 /** The freshest valid mainnet Pyth price of every tradable market, signed. One RPC call per 1s however many visitors poll. */
 export function signedPrices(): Promise<SignedPrice[]> {
   if (!cache || Date.now() - cache.at > CACHE_MS) {
-    const plan = LIVE_MARKETS.map((m) => ({ market: m, keys: marketPriceFeeds(m) }));
+    const plan = STANDARD_MARKETS.map((m) => ({ market: m, keys: marketPriceFeeds(m) }));
     const allKeys = plan.flatMap((p) => p.keys);
     const prices = readMainnet(allKeys).then((accounts) => {
       let offset = 0;

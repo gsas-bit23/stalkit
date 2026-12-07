@@ -7,7 +7,7 @@ import idl from "./idl/solperp.json";
 import type { Solperp } from "./idl/types";
 import catalog from "./markets.json";
 import { fetchSigned, localTime } from "./oracle";
-import { lazerFeedAccount, priceFeedFor, type OracleKind, type Venue } from "./price-feeds";
+import { feedStatus, lazerFeedAccount, priceFeedFor, type OracleKind, type Venue } from "./price-feeds";
 
 export const PROGRAM_ID = new PublicKey(idl.address);
 
@@ -56,6 +56,9 @@ export type MarketInfo = {
   community?: boolean;
   /** On chain, but nobody keeps a mainnet price account fresh, so no price is signed for it */
   paused?: boolean;
+  /** Trades in MagicBlock Fast / Private only: its mainnet Pyth account is not kept fresh, but MagicBlock's Lazer
+   *  feed inside the rollup is. No Solana · Standard trades, and a Fast session cannot exit while one is open. */
+  rollupOnly?: boolean;
   /** Pyth Lazer id of the MagicBlock real-time oracle feed inside ERs (pyth_lazer_list.json), and its exponent. */
   lazerId?: number; lazerExpo?: number;
   /** Pyth price age limit in seconds (5..=60) when it differs from the program default (15). Set on chain by set_max_price_age. */
@@ -68,6 +71,9 @@ export type Market = MarketInfo & { address: string };
 /** Everything listed on devnet, written by scripts/add-market.ts. */
 export const MARKETS: Market[] = (catalog as MarketInfo[]).map((m) => ({ ...m, address: marketPda(m.index).toBase58() }));
 export const LIVE_MARKETS = MARKETS.filter((m) => !m.paused);
+/** Live markets with a fresh mainnet Pyth price, the ones the server signs and Standard trades. */
+export const STANDARD_MARKETS = LIVE_MARKETS.filter((m) => !m.rollupOnly);
+export const ROLLUP_ONLY_MARKETS = LIVE_MARKETS.filter((m) => m.rollupOnly);
 /** Markets that exist on chain but not in markets.json (the SignedDemo PRIVTEST market), registered by scripts. */
 const extraMarkets = new Map<string, MarketInfo>();
 export const registerMarket = (address: string, m: MarketInfo) => { extraMarkets.set(address, m); };
@@ -78,6 +84,10 @@ export const priceFeedOf = (market: string, venue: Venue): PublicKey => {
 };
 const byAddress = new Map(MARKETS.map((m) => [m.address, m]));
 const byAddressAll = (a: string): MarketInfo | undefined => byAddress.get(a) ?? extraMarkets.get(a);
+/** Open positions in rollup-only markets among the session's rollup slots. A Fast session must not exit while
+ *  one is open: back on Solana it has no fresh Pyth price, so it could be neither closed nor liquidated. */
+export const rollupOnlyOpen = <P extends { address: string; market: string }>(positions: readonly P[], slots: readonly string[]): P[] =>
+  positions.filter((p) => slots.includes(p.address) && byAddress.get(p.market)?.rollupOnly);
 export const marketOf = (p: { market: string }): Market => {
   const m = byAddress.get(p.market);
   if (!m) throw new Error("This market is not in lib/markets.json");
@@ -328,6 +338,16 @@ export type Prices = Record<string, PythPrice | undefined>;
 export async function fetchPrices(base = ""): Promise<Prices> {
   const all = await fetchSigned(base);
   return Object.fromEntries(all.map((p) => [p.market, { price: Number(p.price) * 10 ** p.expo, conf: Number(p.conf) * 10 ** p.expo, publishedAt: localTime(p) }]));
+}
+/** Rollup price of every Fast/Private-only market, read from MagicBlock's Lazer feed on `er` with the program's
+ *  checks. A market whose feed fails the checks is left out (shown as no price). */
+export async function fetchRollupPrices(er: Connection, markets: readonly Market[] = ROLLUP_ONLY_MARKETS): Promise<Prices> {
+  const now = Date.now() / 1000;
+  const all = await Promise.all(markets.map((m) => feedStatus(er, m, "er").catch(() => null)));
+  return Object.fromEntries(markets.flatMap((m, i) => {
+    const s = all[i];
+    return s?.ok ? [[m.address, { price: s.price, conf: s.conf, publishedAt: now - s.age }]] : [];
+  }));
 }
 
 export const pnl = (p: Position, price: number) => (price - p.entry) * p.size * (p.long ? 1 : -1);

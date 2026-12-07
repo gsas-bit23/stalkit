@@ -15,7 +15,7 @@ import { EXECUTION_LABEL } from "@/lib/private-er";
 import { BORROW_PER_HOUR, liquidationPrice, LIVE_MARKETS, MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
 import { parseMarketParam, parseModeParam, rowStatusForMode, syncTradeUrl } from "@/lib/trade-modes";
 import { withProbeSignal } from "@/lib/probe-abort";
-import { maxAgeOf } from "@/lib/price-feeds";
+import { LAZER_MAX_AGE, maxAgeOf } from "@/lib/price-feeds";
 
 const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), { ssr: false, loading: () => <div className="h-[448px] rounded-2xl bg-bg/60" /> });
 const age = (p: PythPrice, now: number) => Math.max(0, Math.round(now - p.publishedAt));
@@ -136,6 +136,7 @@ function MarketsPicker() {
     return { ...r, ...rowStatusForMode(r, choice, m, feeds[m.address]) };
   }), [base, choice, feeds]);
   const standardOnly = choice !== "standard" ? rows.filter((r) => r.status === "standard-only").length : 0;
+  const rollupOnly = choice === "standard" ? rows.filter((r) => r.status === "rollup-only").length : 0;
   const select = (symbol: string) => {
     const m = LIVE_MARKETS.find((x) => x.symbol === symbol);
     if (m) { setMarket(m); syncTradeUrl({ market: m.symbol }); }
@@ -188,6 +189,12 @@ function MarketsPicker() {
                   <Hint label="Standard only" doc="standard-only">These markets have no live MagicBlock price right now, so they trade on Solana only.</Hint>
                 </span>
               )}
+              {rollupOnly > 0 && (
+                <span className="inline-flex items-center gap-1 text-dim">
+                  {rollupOnly} Fast / Private only
+                  <Hint label="Fast / Private only" doc="rollup-only">Nobody keeps a fresh Pyth price for these on Solana, but MagicBlock&apos;s rollups do. Pick one to switch mode.</Hint>
+                </span>
+              )}
             </div>
           </div>
         }
@@ -220,7 +227,8 @@ function Ticket() {
   const [long, setLong] = useState(true);
   const [margin, setMargin] = useState("100");
   const [lev, setLev] = useState(Math.min(5, market.maxLeverage));
-  const now = useNow(), price = prices[market.address], old = price ? age(price, now) : 0, stale = old > 180, maxPriceAge = maxAgeOf(market);
+  const now = useNow(), price = prices[market.address], old = price ? age(price, now) : 0, stale = old > 180;
+  const rollupOnly = !!market.rollupOnly, maxPriceAge = rollupOnly ? LAZER_MAX_AGE : maxAgeOf(market);
   const m = Number(margin) || 0, p = price?.price ?? 0, notional = m * lev, fee = (notional * market.feeBps) / 10_000;
   const size = p ? notional / p : 0, free = trader?.collateral ?? 0, cost = m + fee;
   const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
@@ -232,6 +240,8 @@ function Ticket() {
   const useEr = fastMode && erDelegated && erFreeAddresses.length > 0 && !erNoPrice;
   const erName = erVenue === "private" ? "MagicBlock · Private" : "MagicBlock · Fast";
   const erBlockedForL1 = !fastMode && erDelegated;
+  /** Rollup-only markets never trade on Solana: without a rollup route the ticket waits for a session. */
+  const needsSession = rollupOnly && !useEr && !erNoPrice && !(fastMode && erDelegated && erFreeAddresses.length === 0);
   // Entry pays the confidence spread, so size a hair under the cap instead of failing at full leverage.
   const submit = () => {
     const id = new BN(Date.now());
@@ -294,14 +304,16 @@ function Ticket() {
       <div className="my-4 rounded-2xl border border-line/70 bg-bg/70 px-3.5 py-2.5">
         <Row k="Execution">
           <span className={`font-sans text-xs font-semibold ${useEr ? "text-up" : "text-dim"}`}>
-            {useEr ? `${erName}${useSession ? " + 1-click" : ""}` : `Solana · Standard${useSession ? " + 1-click" : ""}`}
+            {useEr ? `${erName}${useSession ? " + 1-click" : ""}` : rollupOnly ? EXECUTION_LABEL[pendingMode] : `Solana · Standard${useSession ? " + 1-click" : ""}`}
           </span>
         </Row>
-        {!useEr && fastMode && !erDelegated && pendingMode !== "standard" && (
-          <p className="pb-1 text-right text-[11px] text-dim" data-testid="session-hint">Uses Solana until you start a {pendingMode === "private" ? "private" : "Fast"} session.</p>
+        {!useEr && !erDelegated && pendingMode !== "standard" && (fastMode || rollupOnly) && (
+          <p className="pb-1 text-right text-[11px] text-dim" data-testid="session-hint">
+            {rollupOnly ? `${market.symbol} trades in rollups only: start a ${pendingMode === "private" ? "private" : "Fast"} session below.` : `Uses Solana until you start a ${pendingMode === "private" ? "private" : "Fast"} session.`}
+          </p>
         )}
-        <Row k="Pyth price"><span suppressHydrationWarning>{price ? price$(p) : "—"}</span></Row>
-        <Row k={<>Price age<Hint label="Price age" doc="freshness">Pyth prices must be under {maxPriceAge} seconds old to trade.</Hint></>}>
+        <Row k={rollupOnly ? "Lazer price" : "Pyth price"}><span suppressHydrationWarning>{price ? price$(p) : "—"}</span></Row>
+        <Row k={<>Price age<Hint label="Price age" doc="freshness">{rollupOnly ? "MagicBlock's Lazer price" : "Pyth prices"} must be under {maxPriceAge} seconds old to trade.</Hint></>}>
           <span suppressHydrationWarning className={price ? (old <= 15 ? "text-up" : old <= maxPriceAge - 10 ? "text-ink" : "text-down") : "text-dim"}>
             {price ? `${old}s` : "—"}
           </span>
@@ -312,18 +324,21 @@ function Ticket() {
         <Row k={<>Borrow fee<Hint label="Borrow fee" doc="fees">{+(BORROW_PER_HOUR * 100).toFixed(4)}% of position size per hour while open, paid to the pool.</Hint></>}>{money(notional * BORROW_PER_HOUR)} mUSDC / hour</Row>
       </div>
       {!me ? <ConnectButton className="w-full" /> : (
-        <Button tone={long ? "up" : "down"} className="w-full py-3" disabled={m < 1 || cost > free || !p || stale || erBlockedForL1 || erNoPrice || (fastMode && erDelegated && erFreeAddresses.length === 0)} onClick={submit}>
-          {stale ? "Waiting for a Pyth price"
-            : erNoPrice ? "Solana · Standard only for this market"
+        <Button tone={long ? "up" : "down"} className="w-full py-3" disabled={m < 1 || cost > free || !p || stale || erBlockedForL1 || erNoPrice || needsSession || (fastMode && erDelegated && erFreeAddresses.length === 0)} onClick={submit}>
+          {stale ? `Waiting for a ${rollupOnly ? "rollup" : "Pyth"} price`
+            : erNoPrice ? (rollupOnly ? "Waiting for a rollup price" : "Solana · Standard only for this market")
+            : needsSession ? (erDelegated ? `Switch to ${erName} to trade ${market.symbol}` : `Start a ${pendingMode === "private" ? "private" : "Fast"} session to trade`)
             : erBlockedForL1 ? "Settle Fast Mode to trade on Solana"
             : (fastMode && erDelegated && erFreeAddresses.length === 0) ? "All slots open (close one)"
             : cost > free ? "Not enough collateral"
             : `Open ${long ? "long" : "short"}${useEr ? (erVenue === "private" ? " (private)" : " (ER)") : ""}${useSession ? " · 1-click" : ""}`}
         </Button>
       )}
-      {erNoPrice && <p className="mt-2.5 text-xs text-dim">No rollup price for {market.symbol} now. Exit your session to trade it. <DocLink to="standard-only" /></p>}
+      {erNoPrice && (rollupOnly
+        ? <p className="mt-2.5 text-xs text-dim">No rollup price for {market.symbol} right now. It trades in Fast and Private only, so wait for MagicBlock&apos;s feed. <DocLink to="rollup-only" /></p>
+        : <p className="mt-2.5 text-xs text-dim">No rollup price for {market.symbol} now. Exit your session to trade it. <DocLink to="standard-only" /></p>)}
       {overSessionCap && <p className="mt-2.5 text-xs text-dim">Over session limit ({money(agentSession!.maxMargin)} mUSDC): your wallet will sign.</p>}
-      {price && old > maxPriceAge - 10 && <p className="mt-3 text-xs text-dim">Waiting for the next Pyth price (about once a minute).</p>}
+      {!rollupOnly && price && old > maxPriceAge - 10 && <p className="mt-3 text-xs text-dim">Waiting for the next Pyth price (about once a minute).</p>}
     </Card>
   );
 }

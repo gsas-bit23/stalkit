@@ -132,8 +132,7 @@ describe("markets-stats builders", () => {
       volume24h: null,
       openInterest: null,
       funding: null,
-      status: "paused",
-      statusNote: "Price feed paused on devnet",
+      status: "rollup-only",
     });
   });
 
@@ -154,9 +153,13 @@ describe("markets-stats builders", () => {
       status: "standard-only",
     });
 
-    // Paused in lib/markets.json -> paused regardless of price
-    expect(ray.paused).toBe(true);
+    // Rollup-only in lib/markets.json (no fresh Solana Pyth price) -> rollup-only
+    expect(ray.rollupOnly).toBe(true);
     expect(resolveMarketStatus(ray, { publishedAt: nowSec - 5 }, nowSec)).toMatchObject({
+      status: "rollup-only",
+    });
+    // Paused -> paused regardless of price
+    expect(resolveMarketStatus({ ...ray, paused: true }, { publishedAt: nowSec - 5 }, nowSec)).toMatchObject({
       status: "paused",
     });
 
