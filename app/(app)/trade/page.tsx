@@ -15,6 +15,7 @@ import { EXECUTION_LABEL } from "@/lib/private-er";
 import { liquidationPrice, LIVE_MARKETS, MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
 import { parseMarketParam, parseModeParam, rowStatusForMode, syncTradeUrl } from "@/lib/trade-modes";
 import { withProbeSignal } from "@/lib/probe-abort";
+import { maxAgeOf } from "@/lib/price-feeds";
 
 const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), { ssr: false, loading: () => <div className="h-[448px] rounded-2xl bg-bg/60" /> });
 const age = (p: PythPrice, now: number) => Math.max(0, Math.round(now - p.publishedAt));
@@ -211,7 +212,7 @@ function useDayChange(product: string | null) {
 
 function Ticket() {
   const {
-    me, publicKey, market, prices, trader, maxPriceAge,
+    me, publicKey, market, prices, trader,
     agentSession, agentKey, agentReady,
     fastMode, erDelegated, erFreeAddresses, erVenue, erOpenIx,
     ix, send, sendAsAgent, sendEr, sendErAsAgent,
@@ -219,7 +220,7 @@ function Ticket() {
   const [long, setLong] = useState(true);
   const [margin, setMargin] = useState("100");
   const [lev, setLev] = useState(Math.min(5, market.maxLeverage));
-  const now = useNow(), price = prices[market.address], old = price ? age(price, now) : 0, stale = old > 180;
+  const now = useNow(), price = prices[market.address], old = price ? age(price, now) : 0, stale = old > 180, maxPriceAge = maxAgeOf(market);
   const m = Number(margin) || 0, p = price?.price ?? 0, notional = m * lev, fee = (notional * market.feeBps) / 10_000;
   const size = p ? notional / p : 0, free = trader?.collateral ?? 0, cost = m + fee;
   const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
@@ -300,7 +301,7 @@ function Ticket() {
           <p className="pb-1 text-right text-[11px] text-dim" data-testid="session-hint">Uses Solana until you start a {pendingMode === "private" ? "private" : "Fast"} session.</p>
         )}
         <Row k="Pyth price"><span suppressHydrationWarning>{price ? price$(p) : "—"}</span></Row>
-        <Row k={<>Price age<Hint label="Price age" doc="freshness">Pyth prices must be under 60 seconds old to trade.</Hint></>}>
+        <Row k={<>Price age<Hint label="Price age" doc="freshness">Pyth prices must be under {maxPriceAge} seconds old to trade.</Hint></>}>
           <span suppressHydrationWarning className={price ? (old <= 15 ? "text-up" : old <= maxPriceAge - 10 ? "text-ink" : "text-down") : "text-dim"}>
             {price ? `${old}s` : "—"}
           </span>

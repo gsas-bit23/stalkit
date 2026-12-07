@@ -8,7 +8,9 @@ import {
 } from "../lib/price-feeds";
 import { MARKETS } from "../lib/perp";
 
-const [SOL, BTC] = MARKETS;
+const [LISTED_SOL, BTC] = MARKETS;
+// The program default (15 s) unless a test sets a market limit; devnet listings carry their own.
+const SOL = { ...LISTED_SOL, maxPriceAge: undefined };
 const NOW = 1_800_000_000;
 function acct(o: { price: number; conf?: number; expo?: number; age?: number; feedId?: string; full?: boolean; disc?: Buffer }) {
   const d = Buffer.alloc(134);
