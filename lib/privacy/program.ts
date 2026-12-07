@@ -1,7 +1,7 @@
 /** Private mode (MagicBlock Private Ephemeral Rollup, TEE): addresses, slot secrets and instruction builders.
  *  Kept out of lib/perp.ts so the public paths stay untouched. Nothing here is secret except the
  *  per-wallet slot secret, which only ever lives in the owner's browser (or a script's memory). */
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { PublicKey, SYSVAR_INSTRUCTIONS_PUBKEY, type TransactionInstruction } from "@solana/web3.js";
 import { agentSessionPda, erLedgerPda, ORACLE, priceFeedOf, PROGRAM_ID, traderPda, VALIDATORS, type Market, type PerpProgram, type PositionRef } from "../perp";

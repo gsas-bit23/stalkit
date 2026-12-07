@@ -9,7 +9,7 @@
  *
  *  pnpm tsx scripts/e2e-trustless.ts   Log: /workspace/solperp-notes/privacy-full/e2e-trustless.log */
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SYSVAR_INSTRUCTIONS_PUBKEY, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import nacl from "tweetnacl";
 import { confirmErFast, DELEGATION_PROGRAM_ID, ER_RPC_URL, ER_SLOT_IDS, ER_VALIDATOR, ER_WS_URL, erExplorerTx, waitForOwner } from "../lib/er";

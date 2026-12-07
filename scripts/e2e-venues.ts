@@ -3,7 +3,7 @@
  *
  *  pnpm tsx scripts/e2e-venues.ts [SECOND_SYMBOL]   Log: /workspace/solperp-notes/v2/e2e-venues.txt */
 import { existsSync } from "node:fs";
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { Connection, LAMPORTS_PER_SOL, Transaction, type Keypair, type TransactionInstruction } from "@solana/web3.js";
 import nacl from "tweetnacl";
 import { confirmErFast, DELEGATION_PROGRAM_ID, ER_RPC_URL, ER_SLOT_IDS, ER_VALIDATOR, ER_WS_URL, erExplorerTx, waitForOwner } from "../lib/er";

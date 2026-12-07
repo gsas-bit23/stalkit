@@ -2,7 +2,7 @@
  *  Reuses saved test keys in ../solperp-notes/secrets/ (never logs or commits secrets).
  *  Usage: pnpm tsx scripts/e2e-er.ts */
 import { writeFileSync } from "node:fs";
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import { confirmErFast, DELEGATION_PROGRAM_ID, ER_RPC_URL, ER_SLOT_IDS, ER_VALIDATOR, ER_WS_URL, erExplorerTx, waitForOwner } from "../lib/er";
 import { freshPrice, priceInstruction } from "../lib/oracle";

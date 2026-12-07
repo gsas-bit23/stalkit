@@ -1,7 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { useApp } from "@/components/app-state";
 import { Positions, Incoming } from "@/components/positions";
 import { SessionKeyCard } from "@/components/session-key";

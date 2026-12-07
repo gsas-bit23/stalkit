@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { LiteSVM, FailedTransactionMetadata } from "litesvm";
 import { address, getTransactionDecoder, lamports } from "@solana/kit";
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { AccountLayout } from "@solana/spl-token";
 import { Connection, Ed25519Program, Keypair, PublicKey, SYSVAR_INSTRUCTIONS_PUBKEY, Transaction, TransactionInstruction } from "@solana/web3.js";
 import bs58 from "bs58";

@@ -7,7 +7,7 @@
  *  5. Backup calls `claim_er_rescue` on L1 and receives victim's collateral + owns the rescued position on L1.
  *  Usage: pnpm tsx scripts/e2e-rescue-er.ts */
 import { writeFileSync } from "node:fs";
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { Connection, Keypair, LAMPORTS_PER_SOL, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import { confirmErFast, DELEGATION_PROGRAM_ID, ER_RPC_URL, ER_SLOT_IDS, ER_VALIDATOR, ER_WS_URL, erExplorerTx, waitForOwner } from "../lib/er";
 import * as perp from "../lib/perp";

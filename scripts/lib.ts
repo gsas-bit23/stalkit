@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, sendAndConfirmTransaction, SystemProgram, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import { priorityFee } from "../lib/fees";
 import { freshPrice, priceInstruction } from "../lib/oracle";
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { fetchErLedger, getProgram, instructions, MARKETS, marketPda, PROGRAM_ID, usd, type Market, type MarketInfo } from "../lib/perp";
 import { feedStatus, maxAgeOf } from "../lib/price-feeds";
 import { buildPostedPriceTxs, consumerTxIndex, fetchPythUpdates } from "../lib/pyth-post";
