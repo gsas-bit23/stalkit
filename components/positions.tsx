@@ -164,7 +164,7 @@ function SendModal({ p, onClose }: { p: Position; onClose: () => void }) {
         <Button tone="ghost" onClick={onClose}>Back</Button>
         <Button tone="primary" disabled={!key || key.equals(publicKey!)} onClick={async () => {
           const fn = inEr ? sendEr : send;
-          if (await fn("Send position", [ix.proposeTransfer(publicKey!, p, key!)], instant ? [] : [p.market])) onClose();
+          if (await fn("Send position", [ix.proposeTransfer(publicKey!, p, key!, inEr ? "er" : "l1")], instant ? [] : [p.market])) onClose();
         }}>Send position</Button>
       </div>
     </Modal>
@@ -216,7 +216,7 @@ export function Incoming() {
         const ok = await send("Init trader account", [ix.initTrader(publicKey!, publicKey!)]);
         if (!ok) return;
       }
-      return sendEr("Accept position", [ix.acceptTransfer(publicKey!, p), ix.undelegatePosition(publicKey!, p)], [p.market]);
+      return sendEr("Accept position", [ix.acceptTransfer(publicKey!, p, "er"), ix.undelegatePosition(publicKey!, p)], [p.market]);
     }
     return send("Accept position", [...(trader ? [] : [ix.initTrader(publicKey!, publicKey!)]), ix.acceptTransfer(publicKey!, p)], [p.market]);
   };

@@ -94,7 +94,8 @@ pub enum Venue {
     L1,
     /// Inside an ER: the market's Lazer feed if it has one, otherwise the (cloned) Pyth receiver account.
     Er,
-    /// Read-only simulations (quote_price, is_liquidatable): either source. Never used to move funds;
+    /// Either source, picked by the account passed: read-only simulations (quote_price, is_liquidatable) and
+    /// the transfer health gates, which price no payout. Never used where a price moves funds;
     /// remove_margin uses read_margin_price, which picks the source itself.
     Any,
 }

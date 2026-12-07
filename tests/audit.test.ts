@@ -270,6 +270,50 @@ describe("audit #4: remove_margin must not let the trader pick the price source"
   });
 });
 
+describe("follow-up to #2: transfers inside an ER are priced by the Lazer feed", () => {
+  // Inside an ER the cloned Pyth account is often older than its 15 s limit (devnet: about half the time for
+  // BTC/ETH), so sending or accepting a position there failed with StalePrice. The health gate takes the
+  // account passed: the market's Lazer feed inside an ER, the Pyth account on Solana.
+  async function longSol() {
+    const id = new BN(nextId++);
+    await send([ix.open(alice.publicKey, SOL, { id, long: true, size: qty(10), margin: usd(200) })], alice);
+    opened.push(perp.positionPda(alice.publicKey, id));
+    return { address: perp.positionPda(alice.publicKey, id).toBase58(), market: SOL.address };
+  }
+  const stalePyth = () => put(pythFeedAccount(SOL.feedId), PYTH_RECEIVER, feedData({ price: 100, feedId: SOL.feedId, age: 20 }));
+  const warp = (secs: number) => { const c = svm.getClock(); c.unixTimestamp += BigInt(secs); svm.setClock(c); };
+
+  it("propose and accept work on a fresh Lazer price while the Pyth account is too old", async () => {
+    const p = await longSol();
+    stalePyth();
+    setLazer(100);
+    await fails(send([ix.proposeTransfer(alice.publicKey, p, bob.publicKey)], alice), "StalePrice");
+    await send([ix.proposeTransfer(alice.publicKey, p, bob.publicKey, "er")], alice);
+    warp(61);
+    stalePyth();
+    setLazer(100);
+    await fails(send([ix.acceptTransfer(bob.publicKey, p)], bob), "StalePrice");
+    await send([ix.acceptTransfer(bob.publicKey, p, "er")], bob);
+    expect(decode("position", new PublicKey(p.address)).owner.toBase58()).toBe(bob.publicKey.toBase58());
+  });
+  it("the Lazer price really gates health: an unhealthy position cannot be sent", async () => {
+    const p = await longSol();
+    setLazer(82); // equity 20 < maintenance 41
+    await fails(send([ix.proposeTransfer(alice.publicKey, p, bob.publicKey, "er")], alice), "Unhealthy");
+  });
+  it("only this market's Lazer account, owned by the MagicBlock oracle, is accepted", async () => {
+    const p = await longSol();
+    // A real, fresh Lazer account of another market.
+    const btcLazer = lazerFeedAccount(MARKETS[1].lazerId!);
+    put(btcLazer, MAGICBLOCK_ORACLE, data(lazerFeedAccount(SOL.lazerId!)));
+    const i = await ix.proposeTransfer(alice.publicKey, p, bob.publicKey, "er");
+    i.keys = i.keys.map((k) => (k.pubkey.equals(lazerFeedAccount(SOL.lazerId!)) ? { ...k, pubkey: btcLazer } : k));
+    await fails(send([i], alice), "WrongFeed");
+    setLazer(100, 11); // too old for Lazer's 10 s limit
+    await fails(send([ix.proposeTransfer(alice.publicKey, p, bob.publicKey, "er")], alice), "StalePrice");
+  });
+});
+
 describe("audit #3: accounts can only be delegated to an approved ER validator", () => {
   const pxi = privacyInstructions(program);
   const rogue = Keypair.generate().publicKey;
