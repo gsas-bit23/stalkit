@@ -11,7 +11,7 @@ import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
 import { abortProbes, probeSignal } from "@/lib/probe-abort";
 import { DEFAULT_MAX_AGE, fetchSigned, localTime, type SignedPrice } from "@/lib/oracle";
-import { feedStatus, PYTH_MAX_AGE, waitFreshFeed } from "@/lib/price-feeds";
+import { feedStatus, maxAgeOf, waitFreshFeed } from "@/lib/price-feeds";
 import { buildPostedPriceTxs, consumerTxIndex, fetchPythUpdates } from "@/lib/pyth-post";
 import type { AgentSession, ErLedger, Market, Position, Prices, Trader } from "@/lib/perp";
 import { teeConnection } from "@/lib/private-er";
@@ -298,13 +298,14 @@ function useAppState() {
       // fresh, so when one is stale we post a fresh Wormhole-verified update first and point the instruction at it.
       const markets = priced.map((a) => perp.marketOf({ market: a }));
       const statuses = await Promise.all(markets.map((m) => feedStatus(connection, m, "l1")));
-      const stale = markets.filter((_, i) => { const st = statuses[i]; return !(st.ok && st.age <= PYTH_MAX_AGE - 15); });
+      const stale = markets.filter((_, i) => { const st = statuses[i]; return !(st.ok && st.age <= maxAgeOf(markets[i]) - 5); });
       if (stale.length && signAll) {
         setToast({ text: `${label}: fetching a fresh signed Pyth price…`, kind: "busy" });
         const feedIds = stale.map((m) => m.feedId);
         const ups = await fetchPythUpdates(feedIds);
         const oldest = Math.min(...ups.map((u) => u.publishTime));
-        if (Math.floor(Date.now() / 1000) - oldest > PYTH_MAX_AGE - 20) throw new Error("No fresh Pyth price for this market right now. Try again in a moment.");
+        // Posting and confirming takes a few seconds, so leave that much of the market's age limit.
+        if (Math.floor(Date.now() / 1000) - oldest > Math.min(...stale.map(maxAgeOf)) - 8) throw new Error("No fresh Pyth price for this market right now. Try again in a moment.");
         const micro = Number((fee as TransactionInstruction).data.readBigUInt64LE(1));
         const [built, latest] = await Promise.all([
           buildPostedPriceTxs({ connection, payer: feePayer, feedIds, updates: ups.map((u) => u.update), ixs: all, microLamports: micro }),
@@ -443,6 +444,23 @@ function useAppState() {
     return sendErWith(label, agentKey.publicKey, async (tx) => { tx.sign(agentKey); return tx; }, ixs, priced, opts);
   }, [agentKey, sendErWith]);
 
+  /** ER trades are bounded by capacity reserved on Solana before the session (audit #1). Reserves as much of the
+   *  selected market as this wallet's collateral and the market allow, unless the ErLedger already holds a
+   *  reservation there. Must run while the ErLedger is still on Solana. */
+  const reserveErCapacity = useCallback(async () => {
+    if (!publicKey) return false;
+    const ledger = await perp.fetchErLedger(program, publicKey).catch(() => null);
+    const held = ledger?.deltas.find((d) => d.market === market.address);
+    if (held && (held.reservedLong > 0 || held.reservedShort > 0)) return true;
+    const trader = await program.account.trader.fetchNullable(perp.traderPda(publicKey));
+    const amount = trader ? await perp.erReservable(program, market.address, trader.collateral) : new BN(0);
+    if (amount.isZero()) {
+      setToast({ text: `No ${market.symbol} capacity to reserve for Fast Mode: deposit collateral first, or the market is full`, kind: "error" });
+      return false;
+    }
+    return send(`Reserve ${market.symbol} capacity for Fast Mode`, [ix.reserveEr(publicKey, market.address, amount, amount)]);
+  }, [publicKey, program, market, ix, send]);
+
   /** Private session on the MagicBlock TEE. Slots are unlinkable (seeded from a wallet-signature secret) and,
    *  when a session key is approved, created/delegated/claimed by it so the main wallet never touches them. */
   const startPrivateSession = useCallback(async () => {
@@ -458,6 +476,7 @@ function useAppState() {
       if (!infos[0]) owner.push(ix.initTrader(publicKey, publicKey));
       if (!infos[1]) owner.push(ix.initErLedger(publicKey));
       if (owner.length && !(await send("Prepare private trading account", owner))) return false;
+      if (!infos[1]?.owner.equals(DELEGATION_PROGRAM_ID) && !(await reserveErCapacity())) return false;
       const fresh = slots.filter((_, i) => !infos[2 + i]);
       if (fresh.length && !(await l1As("Create private position slots", fresh.map((s) => px.initPrivateSlot(payer, s.seed))))) return false;
       const del: Promise<TransactionInstruction>[] = [];
@@ -488,7 +507,7 @@ function useAppState() {
       setToast({ text: explain(e), kind: "error" });
       return false;
     }
-  }, [publicKey, me, signMessage, connection, agentReady, agentKey, ix, px, send, sendAsAgent, sendErWith, signTransaction, priv, refresh]);
+  }, [publicKey, me, signMessage, connection, agentReady, agentKey, ix, px, send, sendAsAgent, sendErWith, signTransaction, priv, refresh, reserveErCapacity]);
 
   /** Initializes per-user ER ledger + reusable position slots on L1 and delegates them to MagicBlock Asia ER. */
   const startErSession = useCallback(async () => {
@@ -508,6 +527,7 @@ function useAppState() {
       const ok = await send("Prepare Fast Mode slots", initIxs);
       if (!ok) return false;
     }
+    if (!infos[1]?.owner.equals(DELEGATION_PROGRAM_ID) && !(await reserveErCapacity())) return false;
     // Delegate Trader + ErLedger + 6 slots in batches of 3 to stay comfortably within L1 tx size limits
     const delIxs: Promise<TransactionInstruction>[] = [];
     if (!infos[0]?.owner.equals(DELEGATION_PROGRAM_ID)) delIxs.push(ix.delegateAccount(publicKey, 0, tPda, ER_VALIDATOR));
@@ -525,7 +545,7 @@ function useAppState() {
     setFastMode(true);
     await refresh();
     return true;
-  }, [publicKey, connection, ix, send, refresh, priv.fastVenue, startPrivateSession]);
+  }, [publicKey, connection, ix, send, refresh, priv.fastVenue, startPrivateSession, reserveErCapacity]);
 
   /** Commits ER state to L1, optionally undelegating and settling market deltas back into L1 Markets. */
   const commitErSession = useCallback(async (undelegate: boolean) => {

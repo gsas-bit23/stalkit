@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, sendAndConfirmTransaction, SystemProgram, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import { priorityFee } from "../lib/fees";
 import { freshPrice, priceInstruction } from "../lib/oracle";
-import { getProgram, instructions, MARKETS, marketPda, PROGRAM_ID, type Market, type MarketInfo } from "../lib/perp";
-import { feedStatus } from "../lib/price-feeds";
+import { BN } from "@coral-xyz/anchor";
+import { fetchErLedger, getProgram, instructions, MARKETS, marketPda, PROGRAM_ID, usd, type Market, type MarketInfo } from "../lib/perp";
+import { feedStatus, maxAgeOf } from "../lib/price-feeds";
 import { buildPostedPriceTxs, consumerTxIndex, fetchPythUpdates } from "../lib/pyth-post";
 
 const helius = process.env.HELIUS_API_KEY && `https://devnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}`;
@@ -30,8 +31,20 @@ export async function send(label: string, ixs: (Promise<TransactionInstruction> 
   console.log(`✓ ${label}\n  ${isLocal ? `local tx ${sig}` : `https://explorer.solana.com/tx/${sig}?cluster=devnet`}`);
   return sig;
 }
+/** ER trades are bounded by capacity reserved on Solana first (audit #1). Reserves `perSide` USD of each market
+ *  for `owner`'s ER session unless its ErLedger already holds at least that; call before delegating the ErLedger. */
+export async function reserveEr(owner: Keypair, markets: { address: string; symbol: string }[], perSide: number) {
+  const ledger = await fetchErLedger(program, owner.publicKey);
+  const ixs = markets.flatMap((m) => {
+    const d = ledger?.deltas.find((x) => x.market === m.address);
+    const need = (have = 0) => usd(Math.max(0, perSide - have));
+    const [l, s] = [need(d?.reservedLong), need(d?.reservedShort)];
+    return l.isZero() && s.isZero() ? [] : [ix.reserveEr(owner.publicKey, m.address, l, s)];
+  });
+  if (ixs.length) await send(`reserve_er_capacity ${markets.map((m) => m.symbol).join(", ")} (${perSide} USD per side)`, ixs, owner);
+}
 /** Sends an L1 instruction bundle that reads a Pyth price feed. Uses the sponsored shard-0 push account when
- *  fresh (<=50s old); otherwise posts a fresh Wormhole-verified Pyth update via /api/oracle/update + lib/pyth-post.ts
+ *  fresh enough (5 s inside the market's age limit); otherwise posts a fresh Wormhole-verified Pyth update via /api/oracle/update + lib/pyth-post.ts
  *  and closes the temporary update account afterwards. */
 export async function sendPricedL1(
   label: string,
@@ -43,7 +56,7 @@ export async function sendPricedL1(
   let lastErr: unknown = null;
   for (let attempt = 0; attempt < 5; attempt++) {
     const s = await feedStatus(connection, m, "l1");
-    if (s.ok && s.age <= 50) return send(label, ixs, ...signers);
+    if (s.ok && s.age <= maxAgeOf(m) - 5) return send(label, ixs, ...signers);
     try {
       u = await fetchPythUpdates([m.feedId], { base: APP_URL });
       break;

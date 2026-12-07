@@ -15,8 +15,9 @@ export const PYTH_PUSH_ORACLE = new PublicKey("pythWSnswVUd12oZpeFP8e9CVaEqJg25g
 export const MAGICBLOCK_ORACLE = new PublicKey("PriCems5tHihc6UDXDjzjeawomAwBduWMGAi8ZUjppd");
 export const PRICE_UPDATE_V2 = Buffer.from([34, 241, 35, 99, 157, 126, 244, 205]);
 export const PRICE_UPDATE_V3 = Buffer.from([234, 161, 14, 36, 172, 239, 15, 232]);
-export const PYTH_MAX_AGE = 60;
-export const LAZER_MAX_AGE = 30;
+/** Default Pyth age limit; a market may have its own (`maxPriceAge`, set on chain by set_max_price_age). */
+export const PYTH_MAX_AGE = 15;
+export const LAZER_MAX_AGE = 10;
 export const MAX_FUTURE = 10;
 export const MAX_CONF_BPS = 100n;
 export const PRICE_DECIMALS = 10;
@@ -26,7 +27,9 @@ export const MIN_EXPO = -18;
 export type Venue = "l1" | "er" | "any";
 export type OracleKind = "pyth" | "signed-demo";
 /** What price-feeds needs to know about a market. */
-export type FeedMarket = { feedId: string; lazerId?: number; lazerExpo?: number; oracle?: OracleKind };
+export type FeedMarket = { feedId: string; lazerId?: number; lazerExpo?: number; oracle?: OracleKind; maxPriceAge?: number };
+/** The Pyth age limit the program applies to this market. */
+export const maxAgeOf = (m: FeedMarket) => m.maxPriceAge || PYTH_MAX_AGE;
 
 export const pythFeedAccount = (feedIdHex: string, shard = 0) => {
   const s = Buffer.alloc(2);
@@ -93,7 +96,7 @@ export function verifyFeed(m: FeedMarket, key: PublicKey, acc: Pick<AccountInfo<
   const f = parseFeed(acc.data, PRICE_UPDATE_V2);
   if (f.feedId !== m.feedId.toLowerCase()) throw new OracleError("WrongFeed");
   if (!f.full) throw new OracleError("NotFullyVerified");
-  return { ...checkPrice(f.price, f.conf, f.expo, f.publishTime, now, PYTH_MAX_AGE), publishTime: f.publishTime, source: "pyth-receiver" as const };
+  return { ...checkPrice(f.price, f.conf, f.expo, f.publishTime, now, maxAgeOf(m)), publishTime: f.publishTime, source: "pyth-receiver" as const };
 }
 
 export type FeedStatus = { ok: true; price: number; conf: number; age: number; source: string; account: string } | { ok: false; reason: string; account: string };
@@ -117,8 +120,8 @@ export async function feedStatus(conn: Connection, m: FeedMarket, venue: Venue, 
 
 /** Waits (up to `timeoutMs`) until the program would accept this venue's feed, leaving `headroom` seconds. */
 export async function waitFreshFeed(conn: Connection, m: FeedMarket, venue: Venue, o: { headroom?: number; timeoutMs?: number; onWait?: () => void } = {}) {
-  const headroom = o.headroom ?? 10;
-  const max = (venue === "er" && m.lazerId ? LAZER_MAX_AGE : PYTH_MAX_AGE) - headroom;
+  const headroom = o.headroom ?? 5;
+  const max = (venue === "er" && m.lazerId ? LAZER_MAX_AGE : maxAgeOf(m)) - headroom;
   for (const end = Date.now() + (o.timeoutMs ?? 60_000); ; await new Promise((r) => setTimeout(r, 1500))) {
     const s = await feedStatus(conn, m, venue);
     if (s.ok && s.age <= max) return s;
