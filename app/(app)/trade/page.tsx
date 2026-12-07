@@ -12,7 +12,7 @@ import { ErFeedsProvider, useErFeeds, useErPriceOk } from "@/components/trade/er
 import { useAppNavHeight } from "@/components/shell";
 import { DocLink, Hint } from "@/components/hint";
 import { EXECUTION_LABEL } from "@/lib/private-er";
-import { liquidationPrice, LIVE_MARKETS, MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
+import { BORROW_PER_HOUR, liquidationPrice, LIVE_MARKETS, MARKETS, positionPda, px, qty, usd, type Position, type PythPrice } from "@/lib/perp";
 import { parseMarketParam, parseModeParam, rowStatusForMode, syncTradeUrl } from "@/lib/trade-modes";
 import { withProbeSignal } from "@/lib/probe-abort";
 import { maxAgeOf } from "@/lib/price-feeds";
@@ -309,6 +309,7 @@ function Ticket() {
         <Row k="Position size">{amount(size)} {market.symbol}</Row>
         <Row k={<>Liquidation price<Hint label="Liquidation price" doc="g-liquidation">If the price reaches this, anyone may close your position.</Hint></>}>{size ? price$(liquidationPrice({ market: market.address, long, entry: p, size, margin: m })) : "—"}</Row>
         <Row k={<>Fee<Hint label="Fee" doc="fees">0.1% of position size, on open and on close.</Hint></>}>{money(fee)} mUSDC</Row>
+        <Row k={<>Borrow fee<Hint label="Borrow fee" doc="fees">{+(BORROW_PER_HOUR * 100).toFixed(4)}% of position size per hour while open, paid to the pool.</Hint></>}>{money(notional * BORROW_PER_HOUR)} mUSDC / hour</Row>
       </div>
       {!me ? <ConnectButton className="w-full" /> : (
         <Button tone={long ? "up" : "down"} className="w-full py-3" disabled={m < 1 || cost > free || !p || stale || erBlockedForL1 || erNoPrice || (fastMode && erDelegated && erFreeAddresses.length === 0)} onClick={submit}>

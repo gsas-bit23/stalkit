@@ -25,6 +25,8 @@ export const DOC_FACTS = {
   maxConfPct: 1,
   /** programs/solperp/src/lib.rs LIQ_FEE_BPS (50 bps) */
   liqFeePct: 0.5,
+  /** programs/solperp/src/lib.rs BORROW_PER_HOUR (1_000 per 1e8 = 0.001% an hour) */
+  borrowPctPerHour: 0.001,
   /** programs/solperp/src/lib.rs MIN_MARGIN (1_000_000 = 1 mUSDC) */
   minMargin: 1,
   /** programs/solperp/src/lib.rs FAUCET_AMOUNT (1_000_000_000 = 1,000 mUSDC) */
@@ -88,7 +90,7 @@ export const GLOSSARY: GlossaryTerm[] = [
   { id: "pnl", term: "PnL", def: "Profit and loss. How much a position has made or lost so far." },
   { id: "mark-price", term: "Mark price", def: "The current price used to value positions. On Stalkit it is the live Pyth price from Solana mainnet." },
   { id: "slippage", term: "Slippage", def: "The gap between the price you saw and the price you got. Stalkit cancels an open if the price moves more than 1% before it lands." },
-  { id: "funding", term: "Funding", def: "On many exchanges, longs and shorts pay each other a small fee every few hours. Stalkit has no funding payments today." },
+  { id: "funding", term: "Funding", def: `On many exchanges, longs and shorts pay each other a small fee every few hours. Stalkit has no such payments. Instead every open position pays its market's pool a borrow fee of ${DOC_FACTS.borrowPctPerHour}% of its size per hour.` },
   { id: "oracle", term: "Oracle", def: "A service that brings outside prices onto the blockchain. Stalkit uses Pyth." },
   { id: "musdc", term: "mUSDC", def: "Mock USDC. Free test dollars on Solana devnet. It has no real value." },
   { id: "devnet", term: "Devnet", def: "Solana's public test network. Same software as the real network, but the money is fake." },
@@ -253,9 +255,10 @@ export const DOCS: DocSection[] = [
       { kind: "sub", id: "fees", title: "Fees" },
       { kind: "table", caption: "What you pay", head: ["Fee", "Amount", "Paid to"], rows: [
         ["Trading fee", `${DOC_FACTS.feePct}% of position size, on open and on close`, "The market's pool"],
+        ["Borrow fee", `${DOC_FACTS.borrowPctPerHour}% of position size (at entry) per hour while open, about ${Math.round(DOC_FACTS.borrowPctPerHour * 24 * 365 * 10) / 10}% a year. Taken from your margin when the position closes, and counted toward liquidation`, "The market's pool"],
         ["Liquidation fee", `${DOC_FACTS.liqFeePct}% of position size, at most your margin`, "Whoever liquidates"],
         ["Network fee", "A tiny amount of devnet SOL per transaction", "Solana"],
-        ["Funding", "None today", "—"],
+        ["Funding", "None: longs and shorts do not pay each other", "—"],
       ] },
       { kind: "sub", id: "send-position", title: "Sending a position" },
       { kind: "p", text: "Press **Send** on an open position to hand it to another wallet without closing it. Margin, entry and profit move with it. It waits out a timelock first, then the receiver must accept. The position must be healthy when sent and when accepted. Sending to your own backup wallet is instant." },

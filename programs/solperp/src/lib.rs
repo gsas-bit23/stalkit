@@ -33,6 +33,13 @@ pub const PRICE_DECIMALS: i32 = 10;
 /// size (9 decimals) * price (10 decimals) / this = USD with 6 decimals
 pub const NOTIONAL_UNIT: u128 = 10_000_000_000_000;
 pub const LIQ_FEE_BPS: u128 = 50; // 0.5% of notional, paid out of the position's margin
+/// Borrow fee: every open position pays its market's pool this share of its entry notional per hour, for as long as
+/// it is open (0.001% an hour, about 8.8% a year). It needs nothing stored: it is worked out from `opened_at`. It is
+/// counted in every health check and taken from the margin on close and liquidation.
+pub const BORROW_PER_HOUR: u128 = 1_000;
+pub const BORROW_UNIT: u128 = 100_000_000 * 3_600;
+/// When the fee started (the upgrade that added it). Positions opened earlier pay only from here.
+pub const BORROW_START: i64 = 1_796_688_000;
 pub const MIN_MARGIN: u64 = 1_000_000; // 1 mUSDC
 pub const FAUCET_AMOUNT: u64 = 1_000_000_000; // 1,000 mUSDC
 pub const FAUCET_COOLDOWN: i64 = 600;
@@ -295,12 +302,15 @@ pub mod solperp {
     pub fn liquidate(ctx: Context<Liquidate>) -> Result<()> {
         let a = ctx.accounts;
         require!(a.position.size > 0, PerpError::BadAmount);
-        let p = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), now()?, Venue::L1)?;
+        let t = now()?;
+        let p = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), t, Venue::L1)?;
         oracle::mark_used(&mut a.market, &p);
         let price = p.price;
-        require!(!a.position.is_healthy(price, &a.market), PerpError::Healthy);
-        let fee = liq_fee(&a.position, price);
-        let payout = settle(&mut a.market, &a.position, price, a.position.margin - fee);
+        require!(!a.position.is_healthy(price, &a.market, t), PerpError::Healthy);
+        let (borrow, left) = a.position.take_borrow(t);
+        let fee = liq_fee(&a.position, price, left);
+        a.market.pool += borrow;
+        let payout = settle(&mut a.market, &a.position, price, left - fee);
         a.trader.collateral += payout;
         a.liquidator_trader.collateral += fee;
         Ok(())
@@ -321,7 +331,7 @@ pub mod solperp {
         // Health gate only (no payout is priced). Either source: inside an ER the cloned Pyth account is often
         // older than its limit, so the client passes the market's Lazer feed there.
         let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), t, Venue::Any)?.price;
-        require!(a.position.is_healthy(price, &a.market), PerpError::Unhealthy);
+        require!(a.position.is_healthy(price, &a.market, t), PerpError::Unhealthy);
         a.position.pending_owner = new_owner;
         a.position.transfer_ready_at = t + a.protocol.transfer_delay;
         Ok(())
@@ -333,7 +343,7 @@ pub mod solperp {
         let t = now()?;
         require!(t >= a.position.transfer_ready_at, PerpError::Timelocked);
         let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), t, Venue::Any)?.price;
-        require!(a.position.is_healthy(price, &a.market), PerpError::Unhealthy);
+        require!(a.position.is_healthy(price, &a.market, t), PerpError::Unhealthy);
         a.position.give_to(a.receiver.key());
         Ok(())
     }
@@ -737,13 +747,16 @@ pub mod solperp {
     /// only one bit to the caller: "not liquidatable with these accounts".
     pub fn er_liquidate(ctx: Context<ErLiquidate>) -> Result<()> {
         let a = ctx.accounts;
-        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), now()?, Venue::Er)?.price;
+        let t = now()?;
+        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), t, Venue::Er)?.price;
         let p = &a.position;
-        require!(p.size > 0 && p.owner == a.owner.key() && p.market == a.market.key() && !p.is_healthy(price, &a.market), PerpError::NotLiquidatable);
-        let fee = liq_fee(p, price);
+        require!(p.size > 0 && p.owner == a.owner.key() && p.market == a.market.key() && !p.is_healthy(price, &a.market, t), PerpError::NotLiquidatable);
+        // The borrow fee stays in the session pool: it is part of margin - payout - fee below.
+        let (_, after_borrow) = p.take_borrow(t);
+        let fee = liq_fee(p, price, after_borrow);
         let eff_pool = a.er_ledger.delta_of(a.market.key()).session_pool().max(0) as u64;
         let pnl = p.pnl(price);
-        let left = p.margin - fee;
+        let left = after_borrow - fee;
         let payout = if pnl >= 0 {
             left + (pnl as u128).min(eff_pool as u128) as u64
         } else {
@@ -762,9 +775,10 @@ pub mod solperp {
     /// price, using exactly `er_liquidate`'s rule. Needs no owner. 0 for an empty slot or another market.
     pub fn is_liquidatable(ctx: Context<IsLiquidatable>) -> Result<()> {
         let a = &ctx.accounts;
-        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), now()?, Venue::Any)?.price;
+        let t = now()?;
+        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), t, Venue::Any)?.price;
         let p = &a.position;
-        let yes = p.size > 0 && p.market == a.market.key() && !p.is_healthy(price, &a.market);
+        let yes = p.size > 0 && p.market == a.market.key() && !p.is_healthy(price, &a.market, t);
         anchor_lang::solana_program::program::set_return_data(&[yes as u8]);
         Ok(())
     }
@@ -790,9 +804,10 @@ fn px<'a, 'info>(feed: &'a UncheckedAccount<'info>, instructions: &'a AccountInf
 fn venue_of(v: u8) -> Result<Venue> {
     Ok(match v { 0 => Venue::L1, 1 => Venue::Er, 2 => Venue::Any, _ => return err!(PerpError::BadAmount) })
 }
-/// 0.5% of notional at the liquidation price, capped by the margin. Same on Solana and in the ER.
-fn liq_fee(p: &Position, price: u64) -> u64 {
-    (bps(notional(p.size, price), LIQ_FEE_BPS) as u64).min(p.margin)
+/// 0.5% of notional at the liquidation price, capped by what is left of the margin after the borrow fee.
+/// Same on Solana and in the ER.
+fn liq_fee(p: &Position, price: u64, left: u64) -> u64 {
+    (bps(notional(p.size, price), LIQ_FEE_BPS) as u64).min(left)
 }
 
 fn do_open_position<'info>(
@@ -849,11 +864,14 @@ fn do_close_position<'info>(
     src: PriceSrc<'_, 'info>,
 ) -> Result<()> {
     require!(position.size > 0, PerpError::BadAmount);
-    let p = src.read(market, now()?, Venue::L1)?;
+    let t = now()?;
+    let p = src.read(market, t, Venue::L1)?;
     oracle::mark_used(market, &p);
     let exit = p.exec(!position.is_long);
     let fee = bps(notional(position.size, exit), market.params.fee_bps as u128) as u64;
-    let payout = settle(market, position, exit, position.margin);
+    let (borrow, left) = position.take_borrow(t);
+    market.pool += borrow;
+    let payout = settle(market, position, exit, left);
     let fee = fee.min(payout);
     market.pool += fee;
     trader.collateral += payout - fee;
@@ -879,10 +897,11 @@ fn do_remove_margin<'info>(
     // The receiver of a pending transfer must get what they were shown.
     require!(!position.is_pending(), PerpError::TransferPending);
     // This instruction runs on Solana and inside ERs alike, so the program, not the trader, picks the source.
-    let price = oracle::read_margin_price(market, src.feed, lazer, (src.instructions, src.oracle), now()?)?.price;
+    let t = now()?;
+    let price = oracle::read_margin_price(market, src.feed, lazer, (src.instructions, src.oracle), t)?.price;
     position.margin = position.margin.checked_sub(amount).ok_or(PerpError::BadAmount)?;
     require!(position.margin >= MIN_MARGIN, PerpError::BadAmount);
-    require!(position.equity(price) * market.params.max_leverage as i128 >= notional(position.size, price) as i128, PerpError::TooMuchLeverage);
+    require!(position.equity(price, t) * market.params.max_leverage as i128 >= notional(position.size, price) as i128, PerpError::TooMuchLeverage);
     trader.collateral += amount;
     Ok(())
 }
@@ -943,17 +962,20 @@ fn do_er_close_position<'info>(
     src: PriceSrc<'_, 'info>,
 ) -> Result<()> {
     require!(position.size > 0, PerpError::BadAmount);
-    let exit = src.read(market, now()?, Venue::Er)?.exec(!position.is_long);
+    let t = now()?;
+    let exit = src.read(market, t, Venue::Er)?.exec(!position.is_long);
     let fee = bps(notional(position.size, exit), market.params.fee_bps as u128) as u64;
     let pnl = position.pnl(exit);
+    // The borrow fee stays in the session pool: record_close credits it margin - net_payout.
+    let (_, left) = position.take_borrow(t);
     let payout = if pnl >= 0 {
         // Winners are paid from this session's pool only. If it cannot cover the gain, the trade must be
         // closed on Solana, where the whole market pool backs it, instead of being silently cut.
         require!(pnl <= er_ledger.delta_of(market.key()).session_pool(), PerpError::ErPoolShort);
-        position.margin + pnl as u64
+        left + pnl as u64
     } else {
-        let loss = pnl.unsigned_abs().min(position.margin as u128) as u64;
-        position.margin - loss
+        let loss = pnl.unsigned_abs().min(left as u128) as u64;
+        left - loss
     };
     let fee = fee.min(payout);
     let net_payout = payout - fee;
@@ -1171,11 +1193,22 @@ impl Position {
         let diff = if self.is_long { diff } else { -diff };
         self.size as i128 * diff / NOTIONAL_UNIT as i128
     }
-    fn equity(&self, price: u64) -> i128 {
-        self.margin as i128 + self.pnl(price)
+    /// Borrow fee owed at `t`, from `opened_at` (or `BORROW_START`, if later). May exceed the margin.
+    fn borrow_fee(&self, t: i64) -> u64 {
+        let secs = t.saturating_sub(self.opened_at.max(BORROW_START)).max(0) as u128;
+        u64::try_from(notional(self.size, self.entry_price) * secs * BORROW_PER_HOUR / BORROW_UNIT).unwrap_or(u64::MAX)
     }
-    fn is_healthy(&self, price: u64, m: &Market) -> bool {
-        self.equity(price) >= bps(notional(self.size, price), m.params.maintenance_bps as u128) as i128
+    /// Margin plus profit, minus the borrow fee owed so far.
+    fn equity(&self, price: u64, t: i64) -> i128 {
+        self.margin as i128 + self.pnl(price) - self.borrow_fee(t) as i128
+    }
+    fn is_healthy(&self, price: u64, m: &Market, t: i64) -> bool {
+        self.equity(price, t) >= bps(notional(self.size, price), m.params.maintenance_bps as u128) as i128
+    }
+    /// The borrow fee actually collected at `t` (never more than the margin) and the margin left after it.
+    fn take_borrow(&self, t: i64) -> (u64, u64) {
+        let fee = self.borrow_fee(t).min(self.margin);
+        (fee, self.margin - fee)
     }
     fn is_pending(&self) -> bool {
         self.pending_owner != Pubkey::default()

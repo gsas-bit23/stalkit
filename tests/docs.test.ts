@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { allAnchors, DOC_FACTS, DOCS, GLOSSARY, LIVE_MARKET_COUNT, searchDocs } from "../lib/docs-content";
 import { PROGRAM_ADDRESS, REPO_URL } from "../lib/config";
+import { BORROW_PER_HOUR, BORROW_START } from "../lib/perp";
 import markets from "../lib/markets.json";
 import idl from "../lib/idl/solperp.json";
 
@@ -61,6 +62,9 @@ describe("/docs content", () => {
     expect(constOf(oracle, "LAZER_MAX_AGE")).toBe(DOC_FACTS.lazerMaxAge);
     expect(constOf(oracle, "MAX_CONF_BPS") / 100).toBe(DOC_FACTS.maxConfPct);
     expect(constOf(lib, "LIQ_FEE_BPS") / 100).toBe(DOC_FACTS.liqFeePct);
+    expect(constOf(lib, "BORROW_PER_HOUR") / 1e6).toBe(DOC_FACTS.borrowPctPerHour);
+    expect(constOf(lib, "BORROW_PER_HOUR") / 1e8).toBe(BORROW_PER_HOUR);
+    expect(constOf(lib, "BORROW_START")).toBe(BORROW_START);
     expect(constOf(lib, "MIN_MARGIN") / 1e6).toBe(DOC_FACTS.minMargin);
     expect(constOf(lib, "FAUCET_AMOUNT") / 1e6).toBe(DOC_FACTS.faucetAmount);
     expect(constOf(lib, "FAUCET_COOLDOWN") / 60).toBe(DOC_FACTS.faucetCooldownMin);

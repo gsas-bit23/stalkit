@@ -78,8 +78,9 @@ Honest security boundaries:
 - **Counterparty:** each market has its own mock USDC pool. Open interest per side is capped by that pool and by the market's limit.
 - **Sending a position** moves its margin, entry price and profit with it. It must be healthy when sent and when accepted.
 - **Liquidation** is permissionless and pays the liquidator 0.5% of notional from the margin.
+- **Borrow fee:** every open position pays its market's pool 0.001% of its entry notional per hour (about 8.8% a year), in every mode. It is worked out from the position's open time (`BORROW_PER_HOUR` in `lib.rs`), so no account stores it. It counts in every health check (liquidation, removing margin, sending) and is taken from the margin on close and liquidation. Positions opened before the fee started (`BORROW_START`, Dec 8 2026) pay only from then.
 
-Known limits: no funding rate, full closes only. The admin can change timelock lengths (30 seconds to 7 days); transfers already in progress keep their deadline.
+Known limits: no funding between longs and shorts (the borrow fee does not depend on which side is larger; skew-based funding is planned for the mainnet program), full closes only. The admin can change timelock lengths (30 seconds to 7 days); transfers already in progress keep their deadline.
 
 ### Prices
 

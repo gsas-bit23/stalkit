@@ -168,6 +168,51 @@ describe("trading", () => {
   });
 });
 
+describe("borrow fee", () => {
+  const HOUR = 3600;
+  it("charges 0.001% of entry notional an hour on close and pays it to the pool", async () => {
+    const p = await open(alice, true, 10, 200); // $1000 notional
+    const pool0 = market().pool.toNumber();
+    warp(100 * HOUR); // 0.1% = $1
+    setPrice(100);
+    await send([ix.close(alice.publicKey, p)], alice);
+    expect(free(alice)).toBeCloseTo(1000 - 1 - 1 - 1, 5); // open fee, borrow fee, close fee
+    expect(market().pool.toNumber() - pool0).toBe(2_000_000); // borrow fee + close fee
+    checkSolvent([alice, bob]);
+  });
+  it("counts in health: a flat position becomes liquidatable once the fee eats its margin", async () => {
+    const p = await open(alice, true, 10, 100); // 10x, maintenance $50 at $100
+    warp(4999 * HOUR); // fee $49.99, equity $50.01
+    setPrice(100);
+    await fails(send([ix.liquidate(bob.publicKey, p, alice.publicKey)], bob), "Healthy");
+    warp(2 * HOUR); // fee $50.01, equity $49.99
+    setPrice(100);
+    await send([ix.liquidate(bob.publicKey, p, alice.publicKey)], bob);
+    expect(free(bob)).toBeCloseTo(1000 + 5, 5); // 0.5% of $1000
+    expect(free(alice)).toBeCloseTo(899 + 100 - 50.01 - 5, 5);
+    checkSolvent([alice, bob]);
+  });
+  it("blocks removing margin the fee has already used", async () => {
+    const p = await open(alice, true, 10, 200);
+    await send([ix.removeMargin(alice.publicKey, p, usd(100))], alice); // exactly 10x
+    await send([ix.addMargin(alice.publicKey, p, usd(10))], alice);
+    warp(500 * HOUR); // fee $5
+    setPrice(100);
+    await fails(send([ix.removeMargin(alice.publicKey, p, usd(6))], alice), "TooMuchLeverage");
+    await send([ix.removeMargin(alice.publicKey, p, usd(5))], alice);
+    checkSolvent([alice, bob], [p]);
+  });
+  it("positions opened before the fee started pay only from its start", async () => {
+    const c = svm.getClock(); c.unixTimestamp = BigInt(1_796_688_000 - 10 * HOUR); svm.setClock(c);
+    setPrice(100);
+    const p = await open(alice, true, 10, 200);
+    warp(10 * HOUR + 100 * HOUR); // 100 hours after the start
+    setPrice(100);
+    await send([ix.close(alice.publicKey, p)], alice);
+    expect(free(alice)).toBeCloseTo(1000 - 1 - 1 - 1, 5);
+  });
+});
+
 describe("oracle", () => {
   const order = (id = nextId++) => ix.open(alice.publicKey, SOL, { id: new BN(id), long: true, size: qty(1), margin: usd(50) });
   const openWith = (p: SignedPrice) => sendRaw([priceInstruction(p), order()], alice);
@@ -635,6 +680,14 @@ describe("ephemeral rollups (ER)", () => {
     expect(positionOf(slotBtc).size.toNumber()).toBe(10_000_000);
     await send([ix.erClose(alice.publicKey, alice.publicKey, slotBtc)], alice);
     expect(positionOf(slotBtc).size.toNumber()).toBe(0);
+
+    // The borrow fee applies in the ER too, and stays in the session pool until settled
+    await send([ix.erOpen(alice.publicKey, alice.publicKey, SOL, { id: SLOT_1, long: true, size: qty(10), margin: usd(200) })], alice);
+    const beforeFee = free(alice);
+    warp(100 * 3600); // $1100 notional at $110: 0.1% = $1.10
+    setPrice(110);
+    await send([ix.erClose(alice.publicKey, alice.publicKey, slotRef)], alice);
+    expect(free(alice) - beforeFee).toBeCloseTo(200 - 1.1 - 1.1, 5); // margin back, minus borrow and close fee
 
     // Settle both markets on L1 and verify exact vault solvency!
     await send([ix.settleErMarket(alice.publicKey, SOL.address), ix.settleErMarket(alice.publicKey, BTC.address)], bob); // permissionless

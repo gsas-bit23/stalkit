@@ -66,12 +66,12 @@ export async function rpc(url: string, method: string, params: unknown[]) {
   }
 }
 
-export type PositionView = { owner: string; market: string; side: string; size: number; entry: number; margin: number } | null;
+export type PositionView = { owner: string; market: string; side: string; size: number; entry: number; margin: number; openedAt: number } | null;
 export function decodePosition(b64?: string): PositionView | "undecodable" {
   if (!b64) return null;
   try {
     const p = program.coder.accounts.decode("position", Buffer.from(b64, "base64"));
-    return { owner: p.owner.toBase58(), market: p.market.toBase58(), side: p.size.isZero() ? "none" : p.isLong ? "LONG" : "SHORT", size: Number(p.size) / 1e9, entry: Number(p.entryPrice) / 1e10, margin: p.margin.toNumber() / 1e6 };
+    return { owner: p.owner.toBase58(), market: p.market.toBase58(), side: p.size.isZero() ? "none" : p.isLong ? "LONG" : "SHORT", size: Number(p.size) / 1e9, entry: Number(p.entryPrice) / 1e10, margin: p.margin.toNumber() / 1e6, openedAt: p.openedAt.toNumber() };
   } catch {
     return "undecodable";
   }
