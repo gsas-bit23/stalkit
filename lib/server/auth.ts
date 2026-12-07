@@ -34,8 +34,14 @@ export async function verifySigned(body: unknown, host: string): Promise<Signed 
 
 // Polling can't pop up the wallet every few seconds. Signing in returns a short-lived token that
 // only unlocks reading *your own* notifications and messages. Every write still needs a signature.
-export const mac = (payload: string, use: "session" | "image" = "session") =>
-  createHmac("sha256", createHash("sha256").update(`${use}:${process.env.SOLPERP_SUPABASE_SERVER_SECRET}`).digest()).update(payload).digest();
+// The key is its own secret, used only for these MACs: never derived from the database secret, and never a
+// default when unset (that would make every token forgeable).
+function macKey(use: "session" | "image") {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || Buffer.byteLength(secret) < 32) throw new Error("SESSION_SECRET is not set (32 bytes or more)");
+  return createHash("sha256").update(`${use}:${secret}`).digest();
+}
+export const mac = (payload: string, use: "session" | "image" = "session") => createHmac("sha256", macKey(use)).update(payload).digest();
 
 export function issueSession(wallet: string) {
   const payload = `${wallet}.${Date.now() + SESSION_MS}`;

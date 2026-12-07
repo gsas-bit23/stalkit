@@ -76,7 +76,9 @@ export async function runAction(s: Signed & { wallet: string; message: string; s
     case "send_message": {
       const body = text(parseData(s.data).body, 2000);
       if (!body) throw new ApiError(400, "Message is empty");
-      const message = await db("send_message", { a: wallet, b: other(), m: body }); // and notifies the recipient
+      // Null when this wallet sent 20 messages in the last minute. Notifies the recipient otherwise.
+      const message = await db("send_message", { a: wallet, b: other(), m: body });
+      if (!message) throw new ApiError(429, "Too many messages, try again in a minute");
       return { message };
     }
     default:

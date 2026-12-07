@@ -52,7 +52,9 @@ export function limited(req: Request, limit = 400, kind = "rpc") {
 
 /** In case an upstream error message ever quotes the URL we called. */
 const clean = (s: string) => (process.env.HELIUS_API_KEY ? s.replaceAll(process.env.HELIUS_API_KEY, "") : s);
-const ip = (req: Request) => req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0] ?? "unknown";
+// Vercel sets x-real-ip to the connecting address and overwrites any value the client sent. x-forwarded-for
+// keeps client-supplied entries, so trusting it would let anyone pick a fresh limit per request.
+const ip = (req: Request) => req.headers.get("x-real-ip") ?? "unknown";
 const fail = (status: number, message: string, id: unknown = null) =>
   Response.json({ jsonrpc: "2.0", id, error: { code: -32600, message } }, { status });
 
