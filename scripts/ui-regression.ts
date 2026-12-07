@@ -110,6 +110,7 @@ if (STEPS.has("private")) {
   await shots(page, "3-open");
   const row = page.locator("tr", { hasText: /Long .* SOL/ }).first();
   await row.getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
+  await page.getByRole("dialog").getByRole("button", { name: "Close position" }).click({ timeout: 15_000 }); // Close opens a 25/50/75/100% dialog
   await toastDone(page, "Close position");
   await page.waitForTimeout(4000);
   await page.getByRole("button", { name: "Exit & settle to Solana" }).click({ timeout: 60_000 });
@@ -132,7 +133,18 @@ if (STEPS.has("standard")) {
   await page.waitForTimeout(4000);
   await page.screenshot({ path: `${DIR}/regression-standard-${SYMBOL}-open-1440.png` });
   const row = page.locator("tr", { hasText: new RegExp(`Long .* ${SYMBOL}`) }).first();
+  // Partial close: half, then the rest
+  const before = await row.locator("td").nth(1).innerText();
   await row.getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
+  await page.getByRole("dialog").getByRole("radio", { name: "50%" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close 50%" }).click({ timeout: 15_000 });
+  await toastDone(page, "Close part");
+  await page.waitForTimeout(4000);
+  const after = await row.locator("td").nth(1).innerText();
+  console.log(`partial close: ${before} -> ${after}`);
+  if (after === before) problems.push(`${SYMBOL} partial close did not change the size (${after})`);
+  await row.getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
+  await page.getByRole("dialog").getByRole("button", { name: "Close position" }).click({ timeout: 15_000 }); // Close opens a 25/50/75/100% dialog
   const c = await toastDone(page, "Close position");
   if (!/fresh Pyth price posted/.test(c)) console.log(`note: close toast: ${c.split("\n")[0]}`);
   await ctx.close();

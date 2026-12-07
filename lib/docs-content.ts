@@ -247,7 +247,7 @@ export const DOCS: DocSection[] = [
         `Each position has its own [[margin]] (isolated margin). The smallest margin is ${DOC_FACTS.minMargin} mUSDC.`,
         "[[leverage|Leverage]] goes up to 10x on SOL, BTC and ETH, 5x on most others and 3x on INF, JLP and ORE. See [Markets](#markets).",
         "When you open, the ticket sets a 1% price limit. If the price moves further before the trade lands, it fails with \"Price moved past your limit\" ([[slippage]]).",
-        "**Close** always closes the whole position. Use **Margin** to add or remove margin on an open position.",
+        "**Close** lets you close 25%, 50%, 75% or all of a position. A partial close works like a full close of that part: it gets the same share of your margin, profit and borrow fee, and the rest stays open at the same entry price. At least 1 mUSDC of margin must stay, and a position waiting to be sent can only be closed in full. Use **Margin** to add or remove margin on an open position.",
         "Your counterparty is the market's pool, priced by Pyth. Each market has an open interest cap.",
       ] },
       { kind: "sub", id: "liquidations", title: "Liquidations" },

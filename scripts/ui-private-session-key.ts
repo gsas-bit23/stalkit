@@ -57,6 +57,7 @@ await done("Open long");
 await page.waitForTimeout(5000);
 await page.screenshot({ path: "/workspace/solperp-notes/privacy-full/oneclick-view.png" });
 await page.getByRole("button", { name: "Close", exact: true }).first().click({ timeout: 60_000 });
+await page.getByRole("dialog").getByRole("button", { name: "Close position" }).click({ timeout: 15_000 }); // Close opens a 25/50/75/100% dialog
 await done("Close position");
 await page.waitForTimeout(4000);
 await page.getByRole("button", { name: "Exit & settle to Solana" }).click({ timeout: 60_000 });
