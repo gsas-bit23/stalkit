@@ -11,7 +11,22 @@ Devnet test money only. Built for the Solana Foundation "Perps and Prediction Ma
 
 ## What is and is not private
 
-**Positions are not private on-chain.** Solana accounts are public, so anyone can read every position, balance and backup wallet straight from the network. The privacy settings here are enforced by this app and its API: they decide what *this site* shows to whom. Chat messages are stored in the app's database and are not end-to-end encrypted.
+**Standard and Fast positions are public.** Solana accounts and MagicBlock's public rollup can be read by anyone, so every position, balance and backup wallet there is visible straight from the network. The profile privacy settings are enforced by this app and its API: they decide what *this site* shows to whom. Chat messages are stored in the app's database and are not end-to-end encrypted.
+
+### Private mode (MagicBlock · Private)
+
+Private mode moves your trading account and position slots into MagicBlock's private ephemeral rollup, which runs in a TEE (Intel TDX). While the session runs, size, side, entry, margin, liquidation price and profit are hidden from everyone except the members of the slot's permission list: you, your backup wallet, the liquidation keeper, your session key and up to 8 viewers you choose (`er_set_privacy`).
+
+| | Visible |
+|---|---|
+| Open positions, while the session runs | Hidden (members only) |
+| Your wallet address, deposits and withdrawals | **Public** |
+| That you use Stalkit, and each market's net result when you leave | **Public** |
+
+- **You must close every position before leaving** (`commit_er` refuses otherwise), and slots forget their owner before they return to Solana, so no size, side or entry ever reaches the base layer.
+- **Liquidation still works:** the keeper is on every list, and any wallet in the same rollup may try a blind `er_liquidate`. Every miss fails with the same error, so a guess reveals only "not liquidatable".
+- **The backup wallet can rescue** a private session (`rescue_in_er`); rescued positions return to Solana in plain view.
+- **Trust:** you trust MagicBlock's TEE and operator, and MagicBlock's price pusher (as in Fast mode).
 
 ### Private balance (beta)
 
@@ -23,13 +38,11 @@ The Private page uses [Helius Privacy Rings](https://www.helius.dev/docs/privacy
 | Private balance, after you have sent or received privately | Hidden |
 | Which wallets are involved, at every step | **Public** |
 | Amounts added and withdrawn | **Public** |
-| Positions, trading accounts, backup wallets | **Public** |
+| Positions, trading accounts, backup wallets | **Public** (use Private mode to hide positions) |
 
 So it hides *how much* one trader sends another. It does **not** unlink a trading wallet from a main wallet. Helius' open ring keeps sender and recipient public; only its custom rings hide them.
 
 The private key is made from a wallet signature and stays in the browser. Balances are decrypted there. A backup wallet cannot rescue a private balance. The SDK is an alpha release.
-
-Private positions are on the roadmap and not built.
 
 ## Stolen-key rescue
 
