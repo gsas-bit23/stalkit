@@ -100,15 +100,50 @@ describe("Pyth receiver price (Standard, Solana)", () => {
     // +100 profit, 1 open fee (0.1% of 1000) and 1.1 close fee
     expect(free(alice)).toBeCloseTo(1000 - 1 + 100 - 1.1, 4);
   });
-  it("accepts up to 60 s old, rejects older and more than 10 s in the future (ER/Solana clock skew tolerance)", async () => {
-    setPyth({ price: 100, age: 60 });
+  it("accepts up to 15 s old by default, rejects older and more than 10 s in the future (ER/Solana clock skew tolerance)", async () => {
+    setPyth({ price: 100, age: 15 });
     await open(alice, true, 1, 10);
-    setPyth({ price: 100, age: 61 });
+    setPyth({ price: 100, age: 16 });
     await fails(open(alice, true, 1, 10), "StalePrice");
     setPyth({ price: 100, age: -10 });
     await open(alice, true, 1, 10);
     setPyth({ price: 100, age: -11 });
     await fails(open(alice, true, 1, 10), "StalePrice");
+  });
+  it("only the admin sets a market's own age limit, within 5..=60 s", async () => {
+    await fails(send([ix.setMaxPriceAge(alice.publicKey, SOL, 30)], alice), "ConstraintHasOne");
+    await fails(send([ix.setMaxPriceAge(admin.publicKey, SOL, 4)], admin), "BadMarket");
+    await fails(send([ix.setMaxPriceAge(admin.publicKey, SOL, 61)], admin), "BadMarket");
+    await send([ix.setMaxPriceAge(admin.publicKey, SOL, 40)], admin);
+    expect(marketOf(SOL).oracleCfg.maxAge).toBe(40);
+    setPyth({ price: 100, age: 40 });
+    await open(alice, true, 1, 10);
+    setPyth({ price: 100, age: 41 });
+    await fails(open(alice, true, 1, 10), "StalePrice");
+    // Other markets keep the default.
+    setPyth({ price: 50_000, age: 16 }, BTC);
+    await fails(open(alice, true, 0.001, 10, BTC), "StalePrice");
+  });
+  it("a market's price never goes back in time: no picking an older valid update (audit #2)", async () => {
+    setPyth({ price: 100, age: 2 });
+    const p = await open(alice, true, 10, 100);
+    expect(marketOf(SOL).oracleCfg.lastPublishTime.toNumber()).toBe(time() - 2);
+    // A different, older (but still within 15 s) verified update would let the trader pick a better exit.
+    setPyth({ price: 120, age: 10 });
+    await fails(send([ix.close(alice.publicKey, p)], alice), "PriceWentBack");
+    await fails(open(bob, true, 1, 10), "PriceWentBack");
+    // Same or newer is fine.
+    setPyth({ price: 101, age: 2 });
+    await send([ix.close(alice.publicKey, p)], alice);
+    setPyth({ price: 102, age: 0 });
+    await open(bob, true, 1, 20);
+    expect(marketOf(SOL).oracleCfg.lastPublishTime.toNumber()).toBe(time());
+  });
+  it("a liquidator cannot use an older price than the market has seen either", async () => {
+    setPyth({ price: 100, age: 0 });
+    const p = await open(alice, true, 10, 110);
+    setPyth({ price: 90, age: 5 }); // older, and would make the position liquidatable
+    await fails(send([ix.liquidate(liquidator.publicKey, p, alice.publicKey)], liquidator), "PriceWentBack");
   });
   it("rejects another feed's account (WrongFeed)", async () => {
     setPyth({ price: 100, feedId: BTC.feedId });
@@ -184,8 +219,10 @@ describe("MagicBlock Lazer price (Fast / Private, inside the ER)", () => {
     i.keys = i.keys.map((k) => (k.pubkey.equals(lazerFeedAccount(SOL.lazerId!)) ? { ...k, pubkey: lazerFeedAccount(1) } : k));
     await fails(send([i], alice), "WrongFeed");
   });
-  it("rejects stale Lazer prices (30 s) and a fake owner", async () => {
-    setLazer({ price: 100, age: 31 });
+  it("rejects stale Lazer prices (10 s) and a fake owner", async () => {
+    setLazer({ price: 100, age: 10 });
+    await erOpen(alice, 1, 10);
+    setLazer({ price: 100, age: 11 });
     await fails(erOpen(alice, 1, 10), "StalePrice");
     setLazer({ price: 100 }, SOL.lazerId!, Keypair.generate().publicKey);
     await fails(erOpen(alice, 1, 10), "WrongFeedOwner");

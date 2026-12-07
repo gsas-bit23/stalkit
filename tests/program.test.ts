@@ -176,9 +176,10 @@ describe("oracle", () => {
   });
   it("accepts a price up to the age limit, and rejects older ones and far-future ones", async () => {
     await openWith(signPrice(100, { age: MAX_PRICE_AGE }));
-    await openWith(signPrice(100, { age: -5 })); // devnet clock a little behind
+    await openWith(signPrice(100, { age: -10 })); // devnet clock a little behind
     await fails(openWith(signPrice(100, { age: MAX_PRICE_AGE + 1 })), "StalePrice");
-    await fails(openWith(signPrice(100, { age: -MAX_PRICE_AGE - 1 })), "StalePrice");
+    // Only 10 s of future tolerance, not the whole age window (audit #2).
+    await fails(openWith(signPrice(100, { age: -11 })), "StalePrice");
   });
   it("rejects a missing price, and one from any other signer", async () => {
     await fails(sendRaw([order()], alice), "BadOracle");

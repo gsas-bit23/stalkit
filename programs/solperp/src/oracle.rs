@@ -42,10 +42,14 @@ const PRICE_UPDATE_V2: [u8; 8] = [34, 241, 35, 99, 157, 126, 244, 205];
 /// sha256("account:PriceUpdateV3")[..8], the MagicBlock oracle's account (same layout as V2)
 const PRICE_UPDATE_V3: [u8; 8] = [234, 161, 14, 36, 172, 239, 15, 232];
 
-/// Oldest Pyth receiver price accepted, seconds.
-pub const PYTH_MAX_AGE: i64 = 60;
+/// Oldest Pyth receiver price accepted by default, seconds. A market can be given its own limit with
+/// `set_max_price_age` (MIN_PRICE_AGE..=MAX_PRICE_AGE). Kept short because anyone may post any verified update:
+/// the longer the window, the more a trader can pick a favourable past price against the pool.
+pub const PYTH_MAX_AGE: i64 = 15;
+pub const MIN_PRICE_AGE: u16 = 5;
+pub const MAX_PRICE_AGE: u16 = 60;
 /// Oldest MagicBlock Lazer price accepted, seconds (the pusher writes every ~50–200 ms).
-pub const LAZER_MAX_AGE: i64 = 30;
+pub const LAZER_MAX_AGE: i64 = 10;
 /// How far a publish time may be ahead of this validator's clock. ER clocks and Solana's can differ
 /// by a few seconds, so a small tolerance; anything further is rejected as bogus.
 pub const MAX_FUTURE: i64 = 10;
@@ -70,6 +74,11 @@ pub struct Price {
     pub price: u64,
     /// confidence half-width, same scale
     pub conf: u64,
+    /// unix seconds the source published this price
+    pub publish_time: i64,
+    /// From a Pyth receiver account, which the caller can choose (any verified update for the feed), so it
+    /// must never be older than the last one this market used. Lazer and signed prices are not tracked.
+    pub pyth: bool,
 }
 
 impl Price {
@@ -126,9 +135,21 @@ pub fn check(price: i64, conf: u64, expo: i32, publish_time: i64, now: i64, max_
     require!(now.saturating_sub(publish_time) <= max_age, PerpError::StalePrice);
     require!(price > 0, PerpError::BadOracle);
     require!(conf as u128 * crate::BPS <= price as u128 * MAX_CONF_BPS, PerpError::PriceUncertain);
-    let out = Price { price: normalize(price as u64, expo)?, conf: normalize(conf, expo)? };
+    let out = Price { price: normalize(price as u64, expo)?, conf: normalize(conf, expo)?, publish_time, pyth: false };
     require!(out.price > 0, PerpError::BadOracle);
     Ok(out)
+}
+
+/// The market's own Pyth age limit, or the default.
+pub fn max_age(market: &Market) -> i64 {
+    match market.oracle_cfg.max_age { 0 => PYTH_MAX_AGE, a => a as i64 }
+}
+
+/// Records the newest Pyth price a market has used. Call it wherever the market is writable.
+pub fn mark_used(market: &mut Market, p: &Price) {
+    if p.pyth && p.publish_time > market.oracle_cfg.last_publish_time {
+        market.oracle_cfg.last_publish_time = p.publish_time;
+    }
 }
 
 /// `v * 10^expo` with `PRICE_DECIMALS` decimals. Exponents outside [-18, 0] are rejected; results that do
@@ -191,7 +212,11 @@ pub fn read_price(market: &Account<Market>, feed: &AccountInfo, signed: (&Accoun
                 let f = parse(&feed.try_borrow_data()?, &PRICE_UPDATE_V2)?;
                 require!(f.feed_id == market.params.feed_id, PerpError::WrongFeed);
                 require!(f.full, PerpError::NotFullyVerified);
-                check(f.price, f.conf, f.expo, f.publish_time, now, PYTH_MAX_AGE)
+                let p = check(f.price, f.conf, f.expo, f.publish_time, now, max_age(market))?;
+                // Any verified update for this feed is accepted, so a trader could pass an older one than
+                // the market has already seen. Prices on a market only move forward in time.
+                require!(f.publish_time >= cfg.last_publish_time, PerpError::PriceWentBack);
+                Ok(Price { pyth: true, ..p })
             }
         }
         _ => err!(PerpError::BadOracle),
@@ -226,11 +251,12 @@ fn read_signed(instructions: &AccountInfo, oracle: &Account<Oracle>, market: &Ac
     let expo = i32::from_le_bytes(d[16..20].try_into().unwrap());
     let published = i64::from_le_bytes(d[20..28].try_into().unwrap());
 
-    // Both directions: the devnet clock can run a few seconds behind the mainnet publish time.
-    require!(now.abs_diff(published) <= oracle.max_price_age as u64, PerpError::StalePrice);
+    // The devnet clock can run a few seconds behind the mainnet publish time, so a small future tolerance.
+    require!(published <= now.saturating_add(MAX_FUTURE), PerpError::StalePrice);
+    require!(now.saturating_sub(published) <= oracle.max_price_age, PerpError::StalePrice);
     require!(price > 0 && (-12..=0).contains(&expo), PerpError::BadOracle);
     require!(conf as u128 * 10_000 <= price as u128 * MAX_CONF_BPS, PerpError::PriceUncertain);
-    let out = Price { price: normalize(price as u64, expo)?, conf: normalize(conf, expo)? };
+    let out = Price { price: normalize(price as u64, expo)?, conf: normalize(conf, expo)?, publish_time: published, pyth: false };
     require!(out.price > 0, PerpError::BadOracle);
     Ok(out)
 }

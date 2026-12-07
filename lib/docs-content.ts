@@ -18,9 +18,9 @@ const MARKETS = marketsJson as RawMarket[];
 export const DOC_FACTS = {
   programId: PROGRAM_ADDRESS,
   /** programs/solperp/src/oracle.rs PYTH_MAX_AGE */
-  pythMaxAge: 60,
+  pythMaxAge: 15,
   /** programs/solperp/src/oracle.rs LAZER_MAX_AGE */
-  lazerMaxAge: 30,
+  lazerMaxAge: 10,
   /** programs/solperp/src/oracle.rs MAX_CONF_BPS (100 bps = 1%) */
   maxConfPct: 1,
   /** programs/solperp/src/lib.rs LIQ_FEE_BPS (50 bps) */
@@ -222,7 +222,7 @@ export const DOCS: DocSection[] = [
     blocks: [
       { kind: "p", text: "Prices come from [[oracle|Pyth]], a price network. Stalkit uses the live mainnet price of each market, so your test trades follow the real market." },
       { kind: "sub", id: "freshness", title: "The freshness rule" },
-      { kind: "p", text: `On Solana, the program reads a Pyth price account owned by the **Pyth Solana Receiver**. Before any trade it checks that the price is for the right market, is fully verified, is at most **${DOC_FACTS.pythMaxAge} seconds old**, and is not too uncertain (confidence at most ${DOC_FACTS.maxConfPct}%). If any check fails, the trade fails. No Stalkit server is trusted for this.` },
+      { kind: "p", text: `On Solana, the program reads a Pyth price account owned by the **Pyth Solana Receiver**. Before any trade it checks that the price is for the right market, is fully verified, is at most **${DOC_FACTS.pythMaxAge} seconds old** (a market may be given its own limit between 5 and 60 seconds), is not older than the last price that market used, and is not too uncertain (confidence at most ${DOC_FACTS.maxConfPct}%). If any check fails, the trade fails. No Stalkit server is trusted for this.` },
       { kind: "p", text: `Inside MagicBlock rollups the program uses MagicBlock's real-time oracle instead. Those prices must be at most ${DOC_FACTS.lazerMaxAge} seconds old.` },
       { kind: "sub", id: "price-update", title: "How a fresh price gets posted with your trade" },
       { kind: "steps", items: [

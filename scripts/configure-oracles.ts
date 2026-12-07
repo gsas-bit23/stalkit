@@ -30,6 +30,15 @@ async function main() {
     console.log("set_lazer_feed tx:", sig);
   }
 
+  // 1b. Per-market Pyth age limit from lib/markets.json `maxPriceAge` (0 on chain = program default).
+  const ages = [];
+  for (const m of perp.MARKETS) {
+    const want = m.maxPriceAge ?? 0;
+    const have = (await program.account.market.fetch(perp.marketPda(m.index))).oracleCfg.maxAge;
+    if (want && want !== have) ages.push(ix.setMaxPriceAge(deployer.publicKey, m, want));
+  }
+  if (ages.length) console.log("set_max_price_age tx:", await send(`set_max_price_age x${ages.length}`, ages, deployer));
+
   // 2. Ensure a SignedDemo (kind=1) PRIVTEST market exists.
   //    (Pre-upgrade index 13 was created before oracle_cfg existed, so its kind is 0 and cannot use SignedDemo.)
   const { marketCount } = await program.account.protocol.fetch(perp.PROTOCOL);

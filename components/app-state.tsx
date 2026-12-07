@@ -11,7 +11,7 @@ import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
 import { abortProbes, probeSignal } from "@/lib/probe-abort";
 import { DEFAULT_MAX_AGE, fetchSigned, localTime, type SignedPrice } from "@/lib/oracle";
-import { feedStatus, PYTH_MAX_AGE, waitFreshFeed } from "@/lib/price-feeds";
+import { feedStatus, maxAgeOf, waitFreshFeed } from "@/lib/price-feeds";
 import { buildPostedPriceTxs, consumerTxIndex, fetchPythUpdates } from "@/lib/pyth-post";
 import type { AgentSession, ErLedger, Market, Position, Prices, Trader } from "@/lib/perp";
 import { teeConnection } from "@/lib/private-er";
@@ -298,13 +298,14 @@ function useAppState() {
       // fresh, so when one is stale we post a fresh Wormhole-verified update first and point the instruction at it.
       const markets = priced.map((a) => perp.marketOf({ market: a }));
       const statuses = await Promise.all(markets.map((m) => feedStatus(connection, m, "l1")));
-      const stale = markets.filter((_, i) => { const st = statuses[i]; return !(st.ok && st.age <= PYTH_MAX_AGE - 15); });
+      const stale = markets.filter((_, i) => { const st = statuses[i]; return !(st.ok && st.age <= maxAgeOf(markets[i]) - 5); });
       if (stale.length && signAll) {
         setToast({ text: `${label}: fetching a fresh signed Pyth price…`, kind: "busy" });
         const feedIds = stale.map((m) => m.feedId);
         const ups = await fetchPythUpdates(feedIds);
         const oldest = Math.min(...ups.map((u) => u.publishTime));
-        if (Math.floor(Date.now() / 1000) - oldest > PYTH_MAX_AGE - 20) throw new Error("No fresh Pyth price for this market right now. Try again in a moment.");
+        // Posting and confirming takes a few seconds, so leave that much of the market's age limit.
+        if (Math.floor(Date.now() / 1000) - oldest > Math.min(...stale.map(maxAgeOf)) - 8) throw new Error("No fresh Pyth price for this market right now. Try again in a moment.");
         const micro = Number((fee as TransactionInstruction).data.readBigUInt64LE(1));
         const [built, latest] = await Promise.all([
           buildPostedPriceTxs({ connection, payer: feePayer, feedIds, updates: ups.map((u) => u.update), ixs: all, microLamports: micro }),

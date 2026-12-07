@@ -4022,6 +4022,82 @@ export type Solperp = {
       ]
     },
     {
+      "name": "setMaxPriceAge",
+      "docs": [
+        "Admin: this market's Pyth price age limit (MIN_PRICE_AGE..=MAX_PRICE_AGE seconds). Shorter is safer for",
+        "the pool; longer keeps a market tradable when fresh updates are slow to arrive."
+      ],
+      "discriminator": [
+        10,
+        95,
+        102,
+        138,
+        170,
+        177,
+        225,
+        67
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.index",
+                "account": "market"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "maxAge",
+          "type": "u16"
+        }
+      ]
+    },
+    {
       "name": "setOracle",
       "docs": [
         "Sets who may sign prices and how old they may be. Takes effect at once: the admin is trusted here,",
@@ -4597,6 +4673,11 @@ export type Solperp = {
       "code": 6033,
       "name": "notLiquidatable",
       "msg": "Not liquidatable with these accounts"
+    },
+    {
+      "code": 6034,
+      "name": "priceWentBack",
+      "msg": "This price is older than one this market already used, fetch a fresh one"
     }
   ],
   "types": [
@@ -4777,11 +4858,25 @@ export type Solperp = {
             "type": "u8"
           },
           {
+            "name": "maxAge",
+            "docs": [
+              "Oldest Pyth receiver price this market accepts, seconds; 0 = oracle::PYTH_MAX_AGE. Set by `set_max_price_age`."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "lastPublishTime",
+            "docs": [
+              "Publish time of the newest Pyth receiver price this market has used. Older ones are refused."
+            ],
+            "type": "i64"
+          },
+          {
             "name": "reserved",
             "type": {
               "array": [
                 "u8",
-                25
+                15
               ]
             }
           }

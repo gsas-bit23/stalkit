@@ -97,6 +97,14 @@ pub mod solperp {
         Ok(())
     }
 
+    /// Admin: this market's Pyth price age limit (MIN_PRICE_AGE..=MAX_PRICE_AGE seconds). Shorter is safer for
+    /// the pool; longer keeps a market tradable when fresh updates are slow to arrive.
+    pub fn set_max_price_age(ctx: Context<SetLazerFeed>, max_age: u16) -> Result<()> {
+        require!((oracle::MIN_PRICE_AGE..=oracle::MAX_PRICE_AGE).contains(&max_age), PerpError::BadMarket);
+        ctx.accounts.market.oracle_cfg.max_age = max_age;
+        Ok(())
+    }
+
     /// Read-only: runs the same price checks a trade would, and returns `(price, conf)` (10 decimals, u64 LE)
     /// as return data. `venue`: 0 = Solana, 1 = ER, 2 = either. For clients/keepers to test a feed by simulation.
     pub fn quote_price(ctx: Context<QuotePrice>, venue: u8) -> Result<()> {
@@ -276,7 +284,9 @@ pub mod solperp {
     pub fn liquidate(ctx: Context<Liquidate>) -> Result<()> {
         let a = ctx.accounts;
         require!(a.position.size > 0, PerpError::BadAmount);
-        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), now()?, Venue::L1)?.price;
+        let p = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), now()?, Venue::L1)?;
+        oracle::mark_used(&mut a.market, &p);
+        let price = p.price;
         require!(!a.position.is_healthy(price, &a.market), PerpError::Healthy);
         let fee = liq_fee(&a.position, price);
         let payout = settle(&mut a.market, &a.position, price, a.position.margin - fee);
@@ -757,7 +767,9 @@ fn do_open_position<'info>(
     limit_price: u64,
 ) -> Result<()> {
     let t = now()?;
-    let entry = src.read(market, t, Venue::L1)?.exec(is_long);
+    let p = src.read(market, t, Venue::L1)?;
+    oracle::mark_used(market, &p);
+    let entry = p.exec(is_long);
     require!(limit_price == 0 || (is_long && entry <= limit_price) || (!is_long && entry >= limit_price), PerpError::Slippage);
     let notional = notional(size, entry);
     require!(size > 0 && margin >= MIN_MARGIN, PerpError::BadAmount);
@@ -795,7 +807,9 @@ fn do_close_position<'info>(
     src: PriceSrc<'_, 'info>,
 ) -> Result<()> {
     require!(position.size > 0, PerpError::BadAmount);
-    let exit = src.read(market, now()?, Venue::L1)?.exec(!position.is_long);
+    let p = src.read(market, now()?, Venue::L1)?;
+    oracle::mark_used(market, &p);
+    let exit = p.exec(!position.is_long);
     let fee = bps(notional(position.size, exit), market.params.fee_bps as u128) as u64;
     let payout = settle(market, position, exit, position.margin);
     let fee = fee.min(payout);
@@ -1025,7 +1039,11 @@ pub struct MarketOracle {
     pub lazer_id: u32,
     pub lazer_expo: i8,
     pub lazer_bump: u8,
-    pub reserved: [u8; 25],
+    /// Oldest Pyth receiver price this market accepts, seconds; 0 = oracle::PYTH_MAX_AGE. Set by `set_max_price_age`.
+    pub max_age: u16,
+    /// Publish time of the newest Pyth receiver price this market has used. Older ones are refused.
+    pub last_publish_time: i64,
+    pub reserved: [u8; 15],
 }
 
 #[account]
@@ -1894,4 +1912,6 @@ pub enum PerpError {
     NotFullyVerified,
     #[msg("Not liquidatable with these accounts")]
     NotLiquidatable,
+    #[msg("This price is older than one this market already used, fetch a fresh one")]
+    PriceWentBack,
 }

@@ -55,6 +55,8 @@ export type MarketInfo = {
   paused?: boolean;
   /** Pyth Lazer id of the MagicBlock real-time oracle feed inside ERs (pyth_lazer_list.json), and its exponent. */
   lazerId?: number; lazerExpo?: number;
+  /** Pyth price age limit in seconds (5..=60) when it differs from the program default (15). Set on chain by set_max_price_age. */
+  maxPriceAge?: number;
   /** On-chain price source, fixed at creation. Default "pyth" (trustless). "signed-demo" = PRIVTEST only. */
   oracle?: OracleKind;
 };
@@ -111,6 +113,9 @@ export function instructions(p: PerpProgram) {
     /** Once per market: its MagicBlock Lazer feed (ER prices). */
     setLazerFeed: (admin: PublicKey, i: MarketInfo) =>
       m.setLazerFeed(i.lazerId!, i.lazerExpo ?? -8).accountsPartial({ admin, protocol: PROTOCOL, market: marketPda(i.index) }).instruction(),
+    /** Admin: the market's Pyth price age limit, seconds (5..=60). */
+    setMaxPriceAge: (admin: PublicKey, i: MarketInfo, seconds: number) =>
+      m.setMaxPriceAge(seconds).accountsPartial({ admin, protocol: PROTOCOL, market: marketPda(i.index) }).instruction(),
     /** Simulate to test a feed: return data = price u64 LE ‖ conf u64 LE (10 decimals). venue 0 Solana, 1 ER, 2 either. */
     quotePrice: (market: string, venue: Venue) =>
       m.quotePrice(venue === "l1" ? 0 : venue === "er" ? 1 : 2).accountsPartial({ market: new PublicKey(market), oracle: ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY, priceFeed: priceFeedOf(market, venue) }).instruction(),

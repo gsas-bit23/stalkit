@@ -32,9 +32,12 @@ describe("trustless price checks (client mirror of oracle.rs)", () => {
     expect(Number(r.price) / 1e10).toBeCloseTo(59.37, 8);
     expect(r.source).toBe("pyth-receiver");
   });
-  it("stale rejection: 60 s ok, 61 s stale, > 10 s in the future stale", () => {
-    expect(pyth({ price: 1, age: 60 })).toBe("ok");
-    expect(pyth({ price: 1, age: 61 })).toBe("StalePrice");
+  it("stale rejection: 15 s ok, 16 s stale, > 10 s in the future stale; a market's own limit wins", () => {
+    expect(pyth({ price: 1, age: 15 })).toBe("ok");
+    expect(pyth({ price: 1, age: 16 })).toBe("StalePrice");
+    const slow = { ...SOL, maxPriceAge: 40 };
+    expect(code(() => verifyFeed(slow, pythFeedAccount(SOL.feedId), { owner: PYTH_RECEIVER, data: acct({ price: 1, age: 40 }) }, NOW, "l1"))).toBe("ok");
+    expect(code(() => verifyFeed(slow, pythFeedAccount(SOL.feedId), { owner: PYTH_RECEIVER, data: acct({ price: 1, age: 41 }) }, NOW, "l1"))).toBe("StalePrice");
     expect(pyth({ price: 1, age: -10 })).toBe("ok");
     expect(pyth({ price: 1, age: -11 })).toBe("StalePrice");
   });
@@ -60,14 +63,14 @@ describe("trustless price checks (client mirror of oracle.rs)", () => {
     expect(code(() => normalize(1n, -19))).toBe("BadOracle");
     expect(code(() => normalize(1n, 1))).toBe("BadOracle");
   });
-  it("Lazer (ER): identity = PDA address, owner = MagicBlock oracle, exponent from the market, 30 s", () => {
+  it("Lazer (ER): identity = PDA address, owner = MagicBlock oracle, exponent from the market, 10 s", () => {
     const d = acct({ price: 59.4, disc: PRICE_UPDATE_V3, feedId: "00".repeat(32) });
     d.writeInt32LE(8, 89); // the on-chain exponent field is wrong (+8); it must be ignored
     const key = lazerFeedAccount(SOL.lazerId!);
     expect(Number(verifyFeed(SOL, key, { owner: MAGICBLOCK_ORACLE, data: d }, NOW, "er").price) / 1e10).toBeCloseTo(59.4, 8);
     expect(code(() => verifyFeed(SOL, lazerFeedAccount(1), { owner: MAGICBLOCK_ORACLE, data: d }, NOW, "er"))).toBe("WrongFeed");
     expect(code(() => verifyFeed(SOL, key, { owner: PYTH_RECEIVER, data: d }, NOW, "er"))).toBe("WrongFeedOwner");
-    expect(code(() => verifyFeed(SOL, key, { owner: MAGICBLOCK_ORACLE, data: d }, NOW + 31, "er"))).toBe("StalePrice");
+    expect(code(() => verifyFeed(SOL, key, { owner: MAGICBLOCK_ORACLE, data: d }, NOW + 11, "er"))).toBe("StalePrice");
   });
   it("picks the account per venue", () => {
     expect(priceFeedFor(SOL, "l1").toBase58()).toBe("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"); // Pyth sponsored, shard 0
