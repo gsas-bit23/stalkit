@@ -113,6 +113,12 @@ async function main() {
     ["BTC"],
   );
   await sendErTx(
+    "er_reduce_position (close half of the BTC long in ER, session key only)",
+    [ix.erReduce(delegate.publicKey, owner.publicKey, btcRef, perp.qty(size / 2), true)],
+    [delegate],
+    ["BTC"],
+  );
+  await sendErTx(
     "er_close_position (BTC long in ER, session key only)",
     [ix.erClose(delegate.publicKey, owner.publicKey, btcRef, true)],
     [delegate],

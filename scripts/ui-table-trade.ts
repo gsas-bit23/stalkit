@@ -150,6 +150,7 @@ if (STEPS.has("trade") || STEPS.has("fast")) {
   await toastDone(page, "Open long");
   const btcRow = page.locator("tr", { hasText: /Long .* BTC/ }).first();
   await btcRow.getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
+  await page.getByRole("dialog").getByRole("button", { name: "Close position" }).click({ timeout: 15_000 }); // Close opens a 25/50/75/100% dialog
   await toastDone(page, "Close position");
   }
 
@@ -170,6 +171,7 @@ if (STEPS.has("trade") || STEPS.has("fast")) {
   await page.waitForTimeout(3000);
   const solRow = page.locator("tr", { hasText: /Long .* SOL/ }).first();
   await solRow.getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
+  await page.getByRole("dialog").getByRole("button", { name: "Close position" }).click({ timeout: 15_000 }); // Close opens a 25/50/75/100% dialog
   await toastDone(page, "Close position");
   await page.screenshot({ path: `${DIR}/table-trade-fast-done-desktop.png` });
   await page.getByRole("button", { name: /Exit (&|and) settle/ }).click({ timeout: 30_000 });

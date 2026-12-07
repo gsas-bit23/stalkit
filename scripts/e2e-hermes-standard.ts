@@ -68,6 +68,11 @@ async function main() {
     await sendPosted(`L1 open ${sym} LONG ~$20 notional (freshly posted Pyth PriceUpdateV2)`, m, [
       await ix.open(trader.publicKey, m, { id, long: true, size: perp.qty(size), margin: perp.usd(10), limit: perp.px(price * 1.02) }),
     ]);
+    const opened = await program.account.position.fetch(ref.address);
+    await sendPosted(`L1 partial close ${sym}: half (reduce_position)`, m, [await ix.reduce(trader.publicKey, ref, opened.size.divn(2))]);
+    const left = await program.account.position.fetch(ref.address);
+    log(`  size ${opened.size.toString()} -> ${left.size.toString()}, margin ${opened.margin.toString()} -> ${left.margin.toString()}`);
+    if (!left.size.eq(opened.size.sub(opened.size.divn(2)))) throw new Error("partial close left the wrong size");
     await sendPosted(`L1 close ${sym} (freshly posted Pyth PriceUpdateV2)`, m, [await ix.close(trader.publicKey, ref)]);
   }
   log(`\ntrader SOL left: ${(await connection.getBalance(trader.publicKey)) / LAMPORTS_PER_SOL}`);

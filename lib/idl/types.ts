@@ -651,6 +651,105 @@ export type Solperp = {
       ]
     },
     {
+      "name": "agentReducePosition",
+      "discriminator": [
+        246,
+        157,
+        204,
+        251,
+        183,
+        155,
+        158,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "delegate",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner",
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "agentSession",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  103,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
+        },
+        {
+          "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
+        }
+      ],
+      "args": [
+        {
+          "name": "size",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "agentRemoveMargin",
       "discriminator": [
         225,
@@ -2359,6 +2458,119 @@ export type Solperp = {
       ]
     },
     {
+      "name": "erReducePosition",
+      "docs": [
+        "Partial close inside the ER (owner or approved session key); see `reduce_position`."
+      ],
+      "discriminator": [
+        220,
+        156,
+        249,
+        215,
+        237,
+        171,
+        143,
+        22
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner",
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "agentSession",
+          "optional": true
+        },
+        {
+          "name": "market",
+          "docs": [
+            "Read-only on L1 so base-layer trades are never blocked."
+          ],
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "erLedger",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  114,
+                  95,
+                  108,
+                  101,
+                  100,
+                  103,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
+        },
+        {
+          "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
+        }
+      ],
+      "args": [
+        {
+          "name": "size",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "erSetPrivacy",
       "docs": [
         "ER: creates (private) or rewrites the permission of each `(account, permission)` pair in",
@@ -3476,6 +3688,85 @@ export type Solperp = {
         {
           "name": "venue",
           "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "reducePosition",
+      "docs": [
+        "Partial close: closes `size` (9 decimals, less than the whole position) at the current price, exactly like a",
+        "full close of that part, with a proportional share of the margin. The rest stays open with the same entry."
+      ],
+      "discriminator": [
+        96,
+        202,
+        33,
+        80,
+        24,
+        197,
+        33,
+        77
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true
+        },
+        {
+          "name": "oracle",
+          "docs": [
+            "SignedDemo market only (with `instructions`); ignored for PythPull markets."
+          ]
+        },
+        {
+          "name": "instructions"
+        },
+        {
+          "name": "priceFeed"
+        }
+      ],
+      "args": [
+        {
+          "name": "size",
+          "type": "u64"
         }
       ]
     },

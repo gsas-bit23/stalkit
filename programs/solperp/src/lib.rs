@@ -234,6 +234,16 @@ pub mod solperp {
         a.position.close(a.owner.to_account_info())
     }
 
+    /// Partial close: closes `size` (9 decimals, less than the whole position) at the current price, exactly like a
+    /// full close of that part, with a proportional share of the margin. The rest stays open with the same entry.
+    pub fn reduce_position(ctx: Context<Trade>, size: u64) -> Result<()> {
+        let a = ctx.accounts;
+        let part = split_off(&a.position, size)?;
+        do_close_position(&mut a.market, &mut a.trader, &part, px(&a.price_feed, &a.instructions, &a.oracle))?;
+        shrink(&mut a.position, &part);
+        Ok(())
+    }
+
     pub fn add_margin(ctx: Context<MarginTrade>, amount: u64) -> Result<()> {
         let a = ctx.accounts;
         do_add_margin(&mut a.trader, &mut a.position, amount)
@@ -281,6 +291,15 @@ pub mod solperp {
         a.agent_session.check(a.owner.key(), a.delegate.key(), now()?)?;
         do_close_position(&mut a.market, &mut a.trader, &a.position, px(&a.price_feed, &a.instructions, &a.oracle))?;
         a.position.close(a.delegate.to_account_info())
+    }
+
+    pub fn agent_reduce_position(ctx: Context<AgentTrade>, size: u64) -> Result<()> {
+        let a = ctx.accounts;
+        a.agent_session.check(a.owner.key(), a.delegate.key(), now()?)?;
+        let part = split_off(&a.position, size)?;
+        do_close_position(&mut a.market, &mut a.trader, &part, px(&a.price_feed, &a.instructions, &a.oracle))?;
+        shrink(&mut a.position, &part);
+        Ok(())
     }
 
     pub fn agent_add_margin(ctx: Context<AgentMarginTrade>, amount: u64) -> Result<()> {
@@ -487,6 +506,16 @@ pub mod solperp {
             s.check(a.owner.key(), a.signer.key(), now()?)?;
         }
         do_er_close_position(&a.market, &mut a.trader, &mut a.er_ledger, &mut a.position, px(&a.price_feed, &a.instructions, &a.oracle))
+    }
+
+    /// Partial close inside the ER (owner or approved session key); see `reduce_position`.
+    pub fn er_reduce_position(ctx: Context<ErTrade>, size: u64) -> Result<()> {
+        let a = ctx.accounts;
+        check_signer(a.signer.key(), a.owner.key(), a.agent_session.as_deref())?;
+        let part = split_off(&a.position, size)?;
+        er_settle(&a.market, &mut a.trader, &mut a.er_ledger, &part, px(&a.price_feed, &a.instructions, &a.oracle))?;
+        shrink(&mut a.position, &part);
+        Ok(())
     }
 
     /// Commits (and optionally undelegates) `trader`, `er_ledger`, and any delegated `Position` PDAs
@@ -857,10 +886,26 @@ fn do_open_position<'info>(
     Ok(())
 }
 
+/// The part of `p` a partial close of `size` takes: same entry, side and open time (so its borrow fee is its share
+/// of the whole), and the same share of the margin, rounded down. The rest must stay at least `MIN_MARGIN`, and a
+/// position waiting for a transfer cannot shrink (the receiver must get what they were shown).
+fn split_off(p: &Position, size: u64) -> Result<Position> {
+    require!(size > 0 && size < p.size, PerpError::BadAmount);
+    require!(!p.is_pending(), PerpError::TransferPending);
+    let margin = (p.margin as u128 * size as u128 / p.size as u128) as u64;
+    require!(p.margin - margin >= MIN_MARGIN, PerpError::BadAmount);
+    Ok(Position { size, margin, ..p.clone() })
+}
+/// What is left after `part` was closed.
+fn shrink(p: &mut Position, part: &Position) {
+    p.size -= part.size;
+    p.margin -= part.margin;
+}
+
 fn do_close_position<'info>(
     market: &mut Account<'info, Market>,
     trader: &mut Account<'info, Trader>,
-    position: &Account<'info, Position>,
+    position: &Position,
     src: PriceSrc<'_, 'info>,
 ) -> Result<()> {
     require!(position.size > 0, PerpError::BadAmount);
@@ -961,6 +1006,19 @@ fn do_er_close_position<'info>(
     position: &mut Account<'info, Position>,
     src: PriceSrc<'_, 'info>,
 ) -> Result<()> {
+    er_settle(market, trader, er_ledger, position, src)?;
+    position.clear_slot();
+    Ok(())
+}
+
+/// Closes `position` (a whole one, or the part a partial close takes) against this session's pool.
+fn er_settle<'info>(
+    market: &Account<'info, Market>,
+    trader: &mut Account<'info, Trader>,
+    er_ledger: &mut Account<'info, ErLedger>,
+    position: &Position,
+    src: PriceSrc<'_, 'info>,
+) -> Result<()> {
     require!(position.size > 0, PerpError::BadAmount);
     let t = now()?;
     let exit = src.read(market, t, Venue::Er)?.exec(!position.is_long);
@@ -982,8 +1040,6 @@ fn do_er_close_position<'info>(
     let entry_notional = notional(position.size, position.entry_price) as u64;
     er_ledger.record_close(market.key(), position.margin, net_payout, position.is_long, entry_notional)?;
     trader.collateral += net_payout;
-
-    position.clear_slot();
     Ok(())
 }
 

@@ -104,6 +104,7 @@ await o.getByText("MagicBlock · Private").first().waitFor({ timeout: 60_000 });
 await o.waitForTimeout(5000);
 await o.bringToFront();
 await o.getByRole("button", { name: "Close", exact: true }).first().click({ timeout: 30_000 });
+await o.getByRole("dialog").getByRole("button", { name: "Close position" }).click({ timeout: 15_000 }); // Close opens a 25/50/75/100% dialog
 await waitToast(o, "Close position");
 await o.waitForTimeout(4000);
 await o.getByRole("button", { name: "Exit & settle to Solana" }).click({ timeout: 60_000 });

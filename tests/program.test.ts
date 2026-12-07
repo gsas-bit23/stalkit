@@ -168,6 +168,45 @@ describe("trading", () => {
   });
 });
 
+describe("partial close", () => {
+  it("closes part at the current price with its share of the margin; the rest keeps its entry", async () => {
+    const p = await open(alice, true, 10, 200); // $1000 at $100
+    setPrice(110);
+    await send([ix.reduce(alice.publicKey, p, qty(4))], alice);
+    // part: $80 margin + $40 profit - 0.1% of $440
+    expect(free(alice)).toBeCloseTo(799 + 80 + 40 - 0.44, 5);
+    const rest = positionOf(p);
+    expect(rest.size.toNumber()).toBe(6e9);
+    expect(rest.margin.toNumber()).toBe(120e6);
+    expect(rest.entryPrice.toString()).toBe(px(100).toString());
+    expect(market().oiLong.toNumber()).toBe(600e6);
+    checkSolvent([alice, bob], [p]);
+    // Closing the rest ends where one full close would have
+    await send([ix.close(alice.publicKey, p)], alice);
+    expect(free(alice)).toBeCloseTo(1000 - 1 + 100 - 1.1, 5);
+    expect(market().oiLong.toNumber()).toBe(0);
+    checkSolvent([alice, bob]);
+  });
+  it("refuses empty, whole or too-small remainders, pending transfers and other owners", async () => {
+    const p = await open(alice, true, 10, 200);
+    await fails(send([ix.reduce(alice.publicKey, p, qty(0))], alice), "BadAmount");
+    await fails(send([ix.reduce(alice.publicKey, p, qty(10))], alice), "BadAmount"); // use close
+    await fails(send([ix.reduce(alice.publicKey, p, qty(9.96))], alice), "BadAmount"); // $0.80 margin left
+    await fails(send([ix.reduce(bob.publicKey, p, qty(1))], bob), "ConstraintHasOne");
+    await send([ix.proposeTransfer(alice.publicKey, p, bob.publicKey)], alice);
+    await fails(send([ix.reduce(alice.publicKey, p, qty(1))], alice), "TransferPending");
+  });
+  it("a losing part takes its loss and its share of the borrow fee", async () => {
+    const p = await open(alice, false, 10, 200); // short $1000
+    warp(100 * 3600); // whole fee $1
+    setPrice(105);
+    await send([ix.reduce(alice.publicKey, p, qty(5))], alice);
+    // half: $100 margin - $25 loss - $0.50 borrow - 0.1% of $525
+    expect(free(alice)).toBeCloseTo(799 + 100 - 25 - 0.5 - 0.525, 5);
+    checkSolvent([alice, bob], [p]);
+  });
+});
+
 describe("borrow fee", () => {
   const HOUR = 3600;
   it("charges 0.001% of entry notional an hour on close and pays it to the pool", async () => {
@@ -497,10 +536,16 @@ describe("agent wallet / session key", () => {
     await send([ix.agentRemoveMargin(agent.publicKey, alice.publicKey, p, usd(100))], agent);
     expect(positionOf(p).margin.toNumber()).toBe(150e6);
 
+    await send([ix.agentReduce(agent.publicKey, alice.publicKey, p, qty(5))], agent);
+    expect(positionOf(p).size.toNumber()).toBe(5e9);
+    expect(positionOf(p).margin.toNumber()).toBe(75e6);
+    await fails(send([ix.agentReduce(bob.publicKey, alice.publicKey, p, qty(1))], bob), "Unauthorized");
+
     setPrice(110);
     await send([ix.agentClose(agent.publicKey, alice.publicKey, p)], agent);
     expect(data(new PublicKey(p.address))).toBeNull();
-    expect(free(alice)).toBeCloseTo(1000 - 1 + 100 - 1.1, 5);
+    // Half closed flat at $100 (fee 0.5), half at $110 (+$50, fee 0.55)
+    expect(free(alice)).toBeCloseTo(1000 - 1 + 50 - 0.5 - 0.55, 5);
     checkSolvent([alice, bob]);
   });
 
@@ -686,6 +731,11 @@ describe("ephemeral rollups (ER)", () => {
     const beforeFee = free(alice);
     warp(100 * 3600); // $1100 notional at $110: 0.1% = $1.10
     setPrice(110);
+    // Partial close in the ER: 40% with its share of margin, borrow fee and close fee
+    await send([ix.erReduce(alice.publicKey, alice.publicKey, slotRef, qty(4))], alice);
+    expect(positionOf(slotRef).size.toNumber()).toBe(6e9);
+    expect(free(alice) - beforeFee).toBeCloseTo(80 - 0.44 - 0.44, 5);
+    await fails(send([ix.erReduce(bob.publicKey, alice.publicKey, slotRef, qty(1))], bob), "Unauthorized");
     await send([ix.erClose(alice.publicKey, alice.publicKey, slotRef)], alice);
     expect(free(alice) - beforeFee).toBeCloseTo(200 - 1.1 - 1.1, 5); // margin back, minus borrow and close fee
 

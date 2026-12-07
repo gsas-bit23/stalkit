@@ -144,6 +144,8 @@ export function instructions(p: PerpProgram) {
     open: (owner: PublicKey, market: Market, a: { id: BN; long: boolean; size: BN; margin: BN; limit?: BN }) =>
       m.openPosition(a.id, a.long, a.size, a.margin, a.limit ?? new BN(0)).accountsPartial(trade(owner, { address: positionPda(owner, a.id).toBase58(), market: market.address })).instruction(),
     close: (owner: PublicKey, position: PositionRef) => m.closePosition().accountsPartial(trade(owner, position)).instruction(),
+    /** Partial close of `size` (9 decimals, less than the whole position). */
+    reduce: (owner: PublicKey, position: PositionRef, size: BN) => m.reducePosition(size).accountsPartial(trade(owner, position)).instruction(),
     /** Same instruction on Solana and in an ER. */
     addMargin: (owner: PublicKey, position: PositionRef, amount: BN) => m.addMargin(amount).accountsPartial(margin(owner, position)).instruction(),
     /** Same instruction on Solana and in an ER: the program uses a fresh Lazer price if one exists, else Pyth. */
@@ -159,6 +161,8 @@ export function instructions(p: PerpProgram) {
       }).instruction(),
     agentClose: (delegate: PublicKey, owner: PublicKey, position: PositionRef) =>
       m.agentClosePosition().accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position) }).instruction(),
+    agentReduce: (delegate: PublicKey, owner: PublicKey, position: PositionRef, size: BN) =>
+      m.agentReducePosition(size).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...trade(owner, position) }).instruction(),
     agentAddMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN) =>
       m.agentAddMargin(amount).accountsPartial({ delegate, agentSession: agentSessionPda(owner), ...margin(owner, position) }).instruction(),
     agentRemoveMargin: (delegate: PublicKey, owner: PublicKey, position: PositionRef, amount: BN) =>
@@ -201,6 +205,11 @@ export function instructions(p: PerpProgram) {
       }).instruction(),
     erClose: (signer: PublicKey, owner: PublicKey, position: PositionRef, useAgent = false) =>
       m.erClosePosition().accountsPartial({
+        signer, agentSession: useAgent ? agentSessionPda(owner) : null,
+        erLedger: erLedgerPda(owner), ...trade(owner, position, "er"),
+      }).instruction(),
+    erReduce: (signer: PublicKey, owner: PublicKey, position: PositionRef, size: BN, useAgent = false) =>
+      m.erReducePosition(size).accountsPartial({
         signer, agentSession: useAgent ? agentSessionPda(owner) : null,
         erLedger: erLedgerPda(owner), ...trade(owner, position, "er"),
       }).instruction(),

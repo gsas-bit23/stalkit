@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
+import BN from "bn.js";
 import { isDelegated } from "@/lib/er";
 import { borrowFee, liquidationPrice, marketOf, pnl, usd, type Position } from "@/lib/perp";
 import { useApp, type PendingPosition } from "./app-state";
@@ -79,6 +80,7 @@ export function Positions() {
   const here = merged.filter((p) => p.market === market.address), shown = all ? merged : here;
   const [sending, setSending] = useState<Position | null>(null);
   const [editing, setEditing] = useState<Position | null>(null);
+  const [closing, setClosing] = useState<Position | null>(null);
   const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
   const closePos = (p: Position) => {
     if (erSet.has(p.address)) {
@@ -131,7 +133,7 @@ export function Positions() {
                     ? <><span className="text-xs text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => cancelXfer(p)}>Cancel</Button></>
                     : <Button onClick={() => setSending(p)}>Send</Button>}
                   <Button onClick={() => setEditing(p)}>Margin</Button>
-                  <Button onClick={() => closePos(p)}>Close</Button>
+                  <Button onClick={() => setClosing(p)}>Close</Button>
                 </div>
               )
           )}
@@ -139,6 +141,7 @@ export function Positions() {
       )}
       {sending && <SendModal p={sending} onClose={() => setSending(null)} />}
       {editing && <MarginModal p={editing} onClose={() => setEditing(null)} />}
+      {closing && <CloseModal p={closing} closeAll={() => closePos(closing)} onClose={() => setClosing(null)} />}
     </Card>
   );
 }
@@ -169,6 +172,63 @@ function SendModal({ p, onClose }: { p: Position; onClose: () => void }) {
           const fn = inEr ? sendEr : send;
           if (await fn("Send position", [ix.proposeTransfer(publicKey!, p, key!, inEr ? "er" : "l1")], instant ? [] : [p.market])) onClose();
         }}>Send position</Button>
+      </div>
+    </Modal>
+  );
+}
+
+const CLOSE_SHARES = [25, 50, 75, 100];
+
+/** Close all of a position, or part of it (`reduce_position`: same price checks, a proportional share of margin,
+ *  borrow fee and profit). Partial closes need at least 1 mUSDC of margin left and no transfer waiting. */
+function CloseModal({ p, closeAll, onClose }: { p: Position; closeAll: () => Promise<unknown>; onClose: () => void }) {
+  const { publicKey, prices, erSlotAddresses, agentSession, agentKey, agentReady, ix, send, sendAsAgent, sendEr, sendErAsAgent } = useApp();
+  const now = useNow();
+  const [share, setShare] = useState(100);
+  const inEr = erSlotAddresses.includes(p.address);
+  const sessionLive = !!(agentSession && agentKey && agentReady && agentSession.expiresAt > now);
+  const price = prices[p.market]?.price;
+  const f = share / 100, size = p.size * f;
+  const partOk = (s: number) => s === 100 || (!p.pendingOwner && p.margin * (1 - s / 100) >= 1);
+  const fee = price ? (size * price * marketOf(p).feeBps) / 10_000 : 0;
+  const back = price ? Math.max(0, p.margin * f + (pnl(p, price) - borrowFee(p, now)) * f - fee) : null;
+  const submit = async () => {
+    if (share === 100) { onClose(); await closeAll(); return; }
+    const units = new BN(Math.floor(p.size * 1e9 * f));
+    const ok = inEr
+      ? sessionLive
+        ? await sendErAsAgent("Close part", [ix.erReduce(agentKey!.publicKey, publicKey!, p, units, true)], [p.market])
+        : await sendEr("Close part", [ix.erReduce(publicKey!, publicKey!, p, units)], [p.market])
+      : sessionLive
+        ? await sendAsAgent("Close part", [ix.agentReduce(agentKey!.publicKey, publicKey!, p, units)], [p.market])
+        : await send("Close part", [ix.reduce(publicKey!, p, units)], [p.market]);
+    if (ok) onClose();
+  };
+  return (
+    <Modal title={`Close ${label(p)}`} onClose={onClose}>
+      <div className="grid grid-cols-4 gap-1 rounded-full border border-line bg-bg p-1 text-sm" role="radiogroup" aria-label="How much to close">
+        {CLOSE_SHARES.map((s) => (
+          <button
+            key={s}
+            role="radio"
+            aria-checked={share === s}
+            disabled={!partOk(s)}
+            onClick={() => setShare(s)}
+            className={`min-h-[36px] rounded-full text-xs font-semibold transition-all disabled:opacity-40 ${share === s ? "studio-pill-active text-ink" : "text-dim hover:text-ink"}`}
+          >
+            {s}%
+          </button>
+        ))}
+      </div>
+      <div className="my-4 rounded-2xl border border-line bg-bg/80 px-3.5 py-2.5 text-sm">
+        <div className="flex justify-between py-1"><span className="text-dim">Closing</span><span className="font-mono text-ink">{amount(size)} {marketOf(p).symbol}</span></div>
+        <div className="flex justify-between py-1"><span className="text-dim">You get back about</span><span className="font-mono text-ink">{back === null ? "—" : `${money(back)} mUSDC`}</span></div>
+        {share < 100 && <div className="flex justify-between py-1"><span className="text-dim">Stays open</span><span className="font-mono text-ink">{amount(p.size - size)} {marketOf(p).symbol}, {money(p.margin * (1 - f))} margin</span></div>}
+      </div>
+      {p.pendingOwner && <p className="mb-3 text-xs text-dim">A transfer is waiting, so only a full close is possible.</p>}
+      <div className="flex justify-end gap-2">
+        <Button tone="ghost" onClick={onClose}>Back</Button>
+        <Button tone="primary" disabled={!partOk(share)} onClick={submit}>{share === 100 ? "Close position" : `Close ${share}%`}</Button>
       </div>
     </Modal>
   );
