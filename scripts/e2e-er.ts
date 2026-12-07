@@ -7,7 +7,7 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, Transaction, type Tra
 import { confirmErFast, DELEGATION_PROGRAM_ID, ER_RPC_URL, ER_SLOT_IDS, ER_VALIDATOR, ER_WS_URL, erExplorerTx, waitForOwner } from "../lib/er";
 import { freshPrice, priceInstruction } from "../lib/oracle";
 import * as perp from "../lib/perp";
-import { connection, deployer, fund, loadKey, program, send } from "./lib";
+import { connection, deployer, fund, loadKey, program, reserveEr, send } from "./lib";
 
 const APP = process.env.APP_URL || "https://stalkit.vercel.app";
 const erConn = new Connection(ER_RPC_URL, { commitment: "confirmed", wsEndpoint: ER_WS_URL });
@@ -58,8 +58,13 @@ async function main() {
 
   // 1. Ensure L1 setup: trader, er_ledger, 2 position slots, and agent session approval
   const infos = await connection.getMultipleAccountsInfo([tPda, lPda, slot1Pda, slot2Pda], "confirmed");
-  const initIxs: Promise<TransactionInstruction>[] = [];
+  const initIxs: (Promise<TransactionInstruction> | TransactionInstruction)[] = [];
   if (!infos[0]) initIxs.push(ix.initTrader(owner.publicKey, owner.publicKey));
+  // The ER reservation below is limited by free collateral x max leverage.
+  const t = infos[0] && !infos[0].owner.equals(DELEGATION_PROGRAM_ID) ? await perp.fetchTrader(program, owner.publicKey) : null;
+  if (!infos[0] || (t && t.collateral < 200)) {
+    initIxs.push(ix.createTokenAccount(owner.publicKey), ix.faucet(owner.publicKey), ix.deposit(owner.publicKey, perp.usd(1000)));
+  }
   if (!infos[1]) initIxs.push(ix.initErLedger(owner.publicKey));
   if (!infos[2]) initIxs.push(ix.initPositionSlot(owner.publicKey, slot1));
   if (!infos[3]) initIxs.push(ix.initPositionSlot(owner.publicKey, slot2));
@@ -67,7 +72,9 @@ async function main() {
   const setupSig = await send("L1 setup (er_ledger + slots + approve_agent)", initIxs, owner);
   log(`✓ [L1] setup: https://explorer.solana.com/tx/${setupSig}?cluster=devnet`);
 
-  // 2. Delegate Trader, ErLedger, and 2 Position slots to MagicBlock Asia ER
+  // 2. Reserve BTC + ETH capacity for the session (ER trades are bounded by it), then delegate Trader,
+  //    ErLedger, and 2 Position slots to MagicBlock Asia ER
+  if (!infos[1]?.owner.equals(DELEGATION_PROGRAM_ID)) await reserveEr(owner, perp.MARKETS.filter((m) => m.symbol === "BTC" || m.symbol === "ETH"), 200);
   const refreshed = await connection.getMultipleAccountsInfo([tPda, lPda, slot1Pda, slot2Pda], "confirmed");
   const delIxs: Promise<TransactionInstruction>[] = [];
   if (!refreshed[0]?.owner.equals(DELEGATION_PROGRAM_ID)) delIxs.push(ix.delegateAccount(owner.publicKey, 0, tPda, ER_VALIDATOR));

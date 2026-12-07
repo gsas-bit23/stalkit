@@ -12,7 +12,7 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, Transaction, type TransactionIns
 import { confirmErFast, DELEGATION_PROGRAM_ID, ER_RPC_URL, ER_SLOT_IDS, ER_VALIDATOR, ER_WS_URL, erExplorerTx, waitForOwner } from "../lib/er";
 import * as perp from "../lib/perp";
 import { waitFreshFeed } from "../lib/price-feeds";
-import { connection, deployer, fund, loadKey, program, send, sendPricedL1 } from "./lib";
+import { connection, deployer, fund, loadKey, program, reserveEr, send, sendPricedL1 } from "./lib";
 
 const erConn = new Connection(ER_RPC_URL, { commitment: "confirmed", wsEndpoint: ER_WS_URL });
 const ix = perp.instructions(program);
@@ -102,7 +102,8 @@ async function main() {
     await send("L1 faucet + deposit", [ix.createTokenAccount(victim.publicKey), ix.faucet(victim.publicKey), ix.deposit(victim.publicKey, perp.usd(1000))], victim);
   }
 
-  // 2. Delegate victim's Trader, ErLedger, and Position slot to Asia ER
+  // 2. Reserve SOL capacity (ER trades are bounded by it), then delegate victim's Trader, ErLedger, and Position slot to Asia ER
+  if (!infos[1]?.owner.equals(DELEGATION_PROGRAM_ID)) await reserveEr(victim, perp.MARKETS.filter((m) => m.symbol === "SOL"), 200);
   const refreshed = await connection.getMultipleAccountsInfo([tPda, lPda, slotPda], "confirmed");
   const delIxs: Promise<TransactionInstruction>[] = [];
   if (!refreshed[0]?.owner.equals(DELEGATION_PROGRAM_ID)) delIxs.push(ix.delegateAccount(victim.publicKey, 0, tPda, ER_VALIDATOR));

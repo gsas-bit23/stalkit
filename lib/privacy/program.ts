@@ -4,7 +4,7 @@
 import { BN } from "@coral-xyz/anchor";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { PublicKey, SYSVAR_INSTRUCTIONS_PUBKEY, type TransactionInstruction } from "@solana/web3.js";
-import { agentSessionPda, erLedgerPda, ORACLE, priceFeedOf, PROGRAM_ID, traderPda, type Market, type PerpProgram, type PositionRef } from "../perp";
+import { agentSessionPda, erLedgerPda, ORACLE, priceFeedOf, PROGRAM_ID, traderPda, VALIDATORS, type Market, type PerpProgram, type PositionRef } from "../perp";
 
 export const PERMISSION_PROGRAM_ID = new PublicKey("ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1");
 export const EPHEMERAL_VAULT_ID = new PublicKey("MagicVau1t999999999999999999999999999999999");
@@ -58,9 +58,9 @@ export function privacyInstructions(p: PerpProgram) {
       m.initPrivateSlot(arr(seed)).accountsPartial({ payer, position: privateSlotPda(seed) }).instruction(),
     /** L1. kind 0 = Trader, 1 = ErLedger. Adds the permission rent, then delegates to `validator`. */
     delegatePrivateAccount: (owner: PublicKey, kind: 0 | 1, validator: PublicKey = TEE_VALIDATOR) =>
-      m.delegatePrivateAccount(kind, validator).accountsPartial({ owner, pda: kind === 0 ? traderPda(owner) : erLedgerPda(owner) }).instruction(),
+      m.delegatePrivateAccount(kind, validator).accountsPartial({ owner, validatorAllowlist: VALIDATORS, pda: kind === 0 ? traderPda(owner) : erLedgerPda(owner) }).instruction(),
     delegatePrivateSlot: (payer: PublicKey, seed: Uint8Array, validator: PublicKey = TEE_VALIDATOR) =>
-      m.delegatePrivateSlot(arr(seed), validator).accountsPartial({ payer, pda: privateSlotPda(seed) }).instruction(),
+      m.delegatePrivateSlot(arr(seed), validator).accountsPartial({ payer, validatorAllowlist: VALIDATORS, pda: privateSlotPda(seed) }).instruction(),
     /** ER. Owner or session key proves the nonce and takes the slot. */
     claimSlot: (signer: PublicKey, owner: PublicKey, slot: PrivateSlot, useAgent = false) =>
       m.erClaimPrivateSlot(arr(slot.nonce)).accountsPartial({ signer, owner, agentSession: useAgent ? agentSessionPda(owner) : null, position: slot.address }).instruction(),

@@ -13,7 +13,7 @@ import { buildPostedPriceTxs, consumerTxIndex, fetchPythUpdates } from "../lib/p
 import { connection, deployer, fund, ix, loadKey, program, send } from "./lib";
 import { APP, logger } from "./private-lib";
 
-const NOTES = "/workspace/solperp-notes";
+const NOTES = process.env.NOTES || "../solperp-notes";
 const log = logger(process.env.OUT || `${NOTES}/v2/e2e-hermes-standard.txt`);
 const path = `${NOTES}/secrets/v2-hermes-trader.json`;
 if (!existsSync(path)) { writeFileSync(path, JSON.stringify([...Keypair.generate().secretKey]), { mode: 0o600 }); chmodSync(path, 0o600); }

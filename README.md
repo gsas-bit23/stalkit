@@ -148,7 +148,7 @@ cp .env.example .env.local      # fill in the database values
 pnpm dev
 
 anchor build                    # needed once before the program tests
-pnpm test                       # 39 program tests, 41 API tests
+pnpm test                       # program (LiteSVM), audit regression and API tests
 scripts/deploy-devnet.sh        # deploy, list the markets, run the rescue story on devnet
 pnpm tsx scripts/e2e-agent-wallet.ts  # live devnet verification for agent wallet / session key
 ```
@@ -161,11 +161,22 @@ Program tests run the compiled program in LiteSVM with signed prices, so they us
 
 **Content Security Policy.** `proxy.ts` sends a policy with a fresh nonce on every page: only the app's own nonced scripts run (`'strict-dynamic'`), and the browser may only connect to this app, Coinbase (charts), Pyth and the MagicBlock hosts (`lib/csp.ts`). Pages therefore render per request. It ships as `Content-Security-Policy-Report-Only`; violations are logged by `/api/csp-report` as `csp violation: …` lines. Once those stop, set `CSP_ENFORCE=1` to enforce it. `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` and `Permissions-Policy` are always on (`next.config.ts`).
 
+### Devnet deployment and audit fixes
+
+The program was redeployed under a new id for the December 2026 audit fixes. The old deployment (`76Kd2d…jofKd`) keeps its accounts but the app no longer points at it. After a fresh deploy, run in order: `init-protocol.ts`, `configure-oracles.ts` (Lazer feeds, price ages, ER validator allowlist, PRIVTEST), `set-keeper.ts`.
+
+- **Pyth receiver prices** are accepted for 15 seconds by default (`set_max_price_age`, 5 to 60 per market), and a market never accepts a Pyth price older than the last one it used. Lazer prices in ERs: 10 seconds.
+- **Ephemeral rollups:** accounts can only be delegated to validators on the admin's allowlist. Before delegating, a session reserves part of each market's open interest cap and pool on Solana (`reserve_er_capacity`, limited by collateral x max leverage). ER trades are bounded by that reservation and paid only from it; `settle_er_market` returns the rest. So concurrent sessions can never exceed a market's cap or pay out more than its pool.
+- **`remove_margin`** reads the market's own price source.
+- `tests/audit.test.ts` checks after every step that the vault equals collateral + margins + pools + ER session pools + rescue escrow.
+
+`e2e-er.ts`, `e2e-rescue-er.ts`, `e2e-private.ts` and `e2e-trustless.ts` passed against the new deployment on 2026-12-07. Afterwards the vault matched every account to the unit, counting one keeper Trader that was still delegated to the TEE.
+
 For demos, open the site with `?burner=alice` to get a throwaway wallet stored in the browser. Different names give different wallets. `?burner=off` turns it off. Devnet only.
 
 | Path | What |
 |---|---|
-| `programs/solperp` | The Anchor program (on-chain name is still `solperp`; program id unchanged) |
+| `programs/solperp` | The Anchor program (on-chain name is still `solperp`), on devnet at `6nF7fT8niGmsKFuKf3jVdf612F4XLQrGponNYi1mNiWb` |
 | `lib/perp.ts` | Typed client, shared by app, API, tests and scripts |
 | `lib/oracle.ts`, `lib/server/oracle.ts` | Signed price format, and the server that signs |
 | `lib/server/mainnet.ts` | Everything read from mainnet except prices |

@@ -5,7 +5,7 @@
  * IDL can be found at `target/idl/solperp.json`.
  */
 export type Solperp = {
-  "address": "76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd",
+  "address": "6nF7fT8niGmsKFuKf3jVdf612F4XLQrGponNYi1mNiWb",
   "metadata": {
     "name": "solperp",
     "version": "0.1.0",
@@ -144,6 +144,9 @@ export type Solperp = {
         },
         {
           "name": "priceFeed"
+        },
+        {
+          "name": "lazerFeed"
         }
       ],
       "args": [
@@ -383,6 +386,9 @@ export type Solperp = {
         },
         {
           "name": "priceFeed"
+        },
+        {
+          "name": "lazerFeed"
         }
       ],
       "args": [
@@ -733,6 +739,9 @@ export type Solperp = {
         },
         {
           "name": "priceFeed"
+        },
+        {
+          "name": "lazerFeed"
         }
       ],
       "args": [
@@ -1206,6 +1215,28 @@ export type Solperp = {
           "signer": true
         },
         {
+          "name": "validatorAllowlist",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  108,
+                  105,
+                  100,
+                  97,
+                  116,
+                  111,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "bufferPda",
           "writable": true,
           "pda": {
@@ -1229,38 +1260,38 @@ export type Solperp = {
             "program": {
               "kind": "const",
               "value": [
-                90,
-                131,
-                20,
-                164,
-                114,
-                166,
-                130,
-                238,
-                49,
-                18,
-                65,
-                170,
-                237,
-                37,
-                82,
-                183,
-                150,
-                218,
-                215,
-                121,
-                52,
+                85,
+                225,
+                135,
+                225,
+                116,
+                76,
+                250,
+                233,
                 62,
-                125,
-                15,
-                18,
-                206,
-                30,
-                46,
-                142,
-                140,
-                94,
-                160
+                42,
+                103,
+                64,
+                98,
+                54,
+                244,
+                122,
+                123,
+                223,
+                230,
+                99,
+                17,
+                89,
+                186,
+                171,
+                41,
+                202,
+                229,
+                201,
+                40,
+                48,
+                114,
+                64
               ]
             }
           }
@@ -1342,7 +1373,7 @@ export type Solperp = {
         },
         {
           "name": "ownerProgram",
-          "address": "76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd"
+          "address": "6nF7fT8niGmsKFuKf3jVdf612F4XLQrGponNYi1mNiWb"
         },
         {
           "name": "delegationProgram",
@@ -1392,6 +1423,28 @@ export type Solperp = {
           "signer": true
         },
         {
+          "name": "validatorAllowlist",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  108,
+                  105,
+                  100,
+                  97,
+                  116,
+                  111,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "bufferPda",
           "writable": true,
           "pda": {
@@ -1415,38 +1468,38 @@ export type Solperp = {
             "program": {
               "kind": "const",
               "value": [
-                90,
-                131,
-                20,
-                164,
-                114,
-                166,
-                130,
-                238,
-                49,
-                18,
-                65,
-                170,
-                237,
-                37,
-                82,
-                183,
-                150,
-                218,
-                215,
-                121,
-                52,
+                85,
+                225,
+                135,
+                225,
+                116,
+                76,
+                250,
+                233,
                 62,
-                125,
-                15,
-                18,
-                206,
-                30,
-                46,
-                142,
-                140,
-                94,
-                160
+                42,
+                103,
+                64,
+                98,
+                54,
+                244,
+                122,
+                123,
+                223,
+                230,
+                99,
+                17,
+                89,
+                186,
+                171,
+                41,
+                202,
+                229,
+                201,
+                40,
+                48,
+                114,
+                64
               ]
             }
           }
@@ -1528,7 +1581,7 @@ export type Solperp = {
         },
         {
           "name": "ownerProgram",
-          "address": "76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd"
+          "address": "6nF7fT8niGmsKFuKf3jVdf612F4XLQrGponNYi1mNiWb"
         },
         {
           "name": "delegationProgram",
@@ -1574,6 +1627,28 @@ export type Solperp = {
           "signer": true
         },
         {
+          "name": "validatorAllowlist",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  108,
+                  105,
+                  100,
+                  97,
+                  116,
+                  111,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "bufferPda",
           "writable": true,
           "pda": {
@@ -1597,38 +1672,38 @@ export type Solperp = {
             "program": {
               "kind": "const",
               "value": [
-                90,
-                131,
-                20,
-                164,
-                114,
-                166,
-                130,
-                238,
-                49,
-                18,
-                65,
-                170,
-                237,
-                37,
-                82,
-                183,
-                150,
-                218,
-                215,
-                121,
-                52,
+                85,
+                225,
+                135,
+                225,
+                116,
+                76,
+                250,
+                233,
                 62,
-                125,
-                15,
-                18,
-                206,
-                30,
-                46,
-                142,
-                140,
-                94,
-                160
+                42,
+                103,
+                64,
+                98,
+                54,
+                244,
+                122,
+                123,
+                223,
+                230,
+                99,
+                17,
+                89,
+                186,
+                171,
+                41,
+                202,
+                229,
+                201,
+                40,
+                48,
+                114,
+                64
               ]
             }
           }
@@ -1710,7 +1785,7 @@ export type Solperp = {
         },
         {
           "name": "ownerProgram",
-          "address": "76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd"
+          "address": "6nF7fT8niGmsKFuKf3jVdf612F4XLQrGponNYi1mNiWb"
         },
         {
           "name": "delegationProgram",
@@ -3469,6 +3544,9 @@ export type Solperp = {
         },
         {
           "name": "priceFeed"
+        },
+        {
+          "name": "lazerFeed"
         }
       ],
       "args": [
@@ -3677,6 +3755,117 @@ export type Solperp = {
         {
           "name": "withCollateral",
           "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "reserveErCapacity",
+      "docs": [
+        "L1, owner only, while the ErLedger is on Solana (before delegating it): moves `long` / `short` of the",
+        "market's OI cap, and pool to back them (the larger of the two), into this wallet's ER session. ER opens",
+        "on this market are bounded by it and ER winners are paid from it; `settle_er_market` returns the rest.",
+        "The total reserved per side is limited by free collateral x max leverage, like an L1 open, and the",
+        "pool left behind must still cover every Solana position (same rule as `open_position`)."
+      ],
+      "discriminator": [
+        37,
+        210,
+        12,
+        1,
+        244,
+        25,
+        204,
+        197
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "trader",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "erLedger",
+          "docs": [
+            "Must be on Solana (owned by this program), i.e. not delegated."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  114,
+                  95,
+                  108,
+                  101,
+                  100,
+                  103,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.index",
+                "account": "market"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "long",
+          "type": "u64"
+        },
+        {
+          "name": "short",
+          "type": "u64"
         }
       ]
     },
@@ -4022,6 +4211,82 @@ export type Solperp = {
       ]
     },
     {
+      "name": "setMaxPriceAge",
+      "docs": [
+        "Admin: this market's Pyth price age limit (MIN_PRICE_AGE..=MAX_PRICE_AGE seconds). Shorter is safer for",
+        "the pool; longer keeps a market tradable when fresh updates are slow to arrive."
+      ],
+      "discriminator": [
+        10,
+        95,
+        102,
+        138,
+        170,
+        177,
+        225,
+        67
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.index",
+                "account": "market"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "maxAge",
+          "type": "u16"
+        }
+      ]
+    },
+    {
       "name": "setOracle",
       "docs": [
         "Sets who may sign prices and how old they may be. Takes effect at once: the admin is trusted here,",
@@ -4098,6 +4363,89 @@ export type Solperp = {
         {
           "name": "maxPriceAge",
           "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "setValidators",
+      "docs": [
+        "Admin: the ER validators accounts may be delegated to (at most MAX_VALIDATORS; replaces the list).",
+        "Without it, whoever holds a stolen key could delegate the Trader and Positions to a validator that never",
+        "runs or gives them back, so neither `rescue_to_backup` (Solana) nor `rescue_in_er` could reach them."
+      ],
+      "discriminator": [
+        159,
+        87,
+        25,
+        94,
+        40,
+        172,
+        118,
+        3
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "validatorAllowlist",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  108,
+                  105,
+                  100,
+                  97,
+                  116,
+                  111,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "validators",
+          "type": {
+            "vec": "pubkey"
+          }
         }
       ]
     },
@@ -4425,6 +4773,19 @@ export type Solperp = {
         5,
         238
       ]
+    },
+    {
+      "name": "validatorAllowlist",
+      "discriminator": [
+        157,
+        167,
+        114,
+        60,
+        118,
+        214,
+        46,
+        193
+      ]
     }
   ],
   "errors": [
@@ -4597,6 +4958,26 @@ export type Solperp = {
       "code": 6033,
       "name": "notLiquidatable",
       "msg": "Not liquidatable with these accounts"
+    },
+    {
+      "code": 6034,
+      "name": "priceWentBack",
+      "msg": "This price is older than one this market already used, fetch a fresh one"
+    },
+    {
+      "code": 6035,
+      "name": "validatorNotAllowed",
+      "msg": "Accounts can only be delegated to an approved ER validator"
+    },
+    {
+      "code": 6036,
+      "name": "erCapacity",
+      "msg": "Over this ER session's reserved capacity for the market: reserve more on Solana first"
+    },
+    {
+      "code": 6037,
+      "name": "erPoolShort",
+      "msg": "This ER session's pool cannot cover the gain: close the position on Solana instead"
     }
   ],
   "types": [
@@ -4715,6 +5096,17 @@ export type Solperp = {
                 "name": "marketParams"
               }
             }
+          },
+          {
+            "name": "erLong",
+            "docs": [
+              "Part of `oi_long` / `oi_short` reserved by ER sessions (`reserve_er_capacity`), backed by their own pools."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "erShort",
+            "type": "u64"
           }
         ]
       }
@@ -4742,6 +5134,24 @@ export type Solperp = {
           {
             "name": "oiShortDelta",
             "type": "i64"
+          },
+          {
+            "name": "reservedLong",
+            "docs": [
+              "Capacity moved out of the shared Market by `reserve_er_capacity`; ER opens stay within it."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "reservedShort",
+            "type": "u64"
+          },
+          {
+            "name": "reservedPool",
+            "docs": [
+              "Pool moved out of the Market with the reservation. ER winners are paid from it plus `pool_delta`."
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -4777,11 +5187,25 @@ export type Solperp = {
             "type": "u8"
           },
           {
+            "name": "maxAge",
+            "docs": [
+              "Oldest Pyth receiver price this market accepts, seconds; 0 = oracle::PYTH_MAX_AGE. Set by `set_max_price_age`."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "lastPublishTime",
+            "docs": [
+              "Publish time of the newest Pyth receiver price this market has used. Older ones are refused."
+            ],
+            "type": "i64"
+          },
+          {
             "name": "reserved",
             "type": {
               "array": [
                 "u8",
-                25
+                15
               ]
             }
           }
@@ -5019,6 +5443,30 @@ export type Solperp = {
           {
             "name": "lastFaucet",
             "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "validatorAllowlist",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "validators",
+            "docs": [
+              "Default key = empty slot."
+            ],
+            "type": {
+              "array": [
+                "pubkey",
+                8
+              ]
+            }
           },
           {
             "name": "bump",

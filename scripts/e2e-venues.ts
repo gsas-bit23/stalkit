@@ -13,7 +13,7 @@ import { erOpenPrivate, privacyInstructions, privateSlots, SLOT_SECRET_MESSAGE, 
 import { connection, deployer, fund, ix, loadKey, program, send } from "./lib";
 import { logger, teeExplorerTx, teeFor, teeSend, waitVisible } from "./private-lib";
 
-const NOTES = "/workspace/solperp-notes";
+const NOTES = process.env.NOTES || "../solperp-notes";
 const log = logger(process.env.OUT || `${NOTES}/v2/e2e-venues-phase0.txt`);
 const path = `${NOTES}/secrets/v2-hermes-trader.json`;
 if (!existsSync(path)) throw new Error("run scripts/e2e-hermes-standard.ts first (creates the test wallet)");

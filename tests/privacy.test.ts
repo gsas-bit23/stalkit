@@ -69,7 +69,7 @@ beforeEach(async () => {
   setPrice(100);
   await send([ix.initProtocol(admin.publicKey, 60, 60), ix.setOracle(admin.publicKey, signer.publicKey, MAX_PRICE_AGE), ix.addMarket(admin.publicKey, SOL)], admin);
   for (const w of [alice, bob]) {
-    await send([ix.initTrader(w.publicKey, w.publicKey), ix.createTokenAccount(w.publicKey), ix.faucet(w.publicKey), ix.deposit(w.publicKey, usd(1000)), ix.initErLedger(w.publicKey)], w);
+    await send([ix.initTrader(w.publicKey, w.publicKey), ix.createTokenAccount(w.publicKey), ix.faucet(w.publicKey), ix.deposit(w.publicKey, usd(1000)), ix.initErLedger(w.publicKey), ix.reserveEr(w.publicKey, SOL.address, usd(2000), usd(2000))], w);
   }
   await send([px.setKeeper(admin.publicKey, keeper.publicKey)], admin);
   slots = privateSlots(alice.publicKey, slotSecretFromSignature(nacl.sign.detached(Buffer.from("test"), alice.secretKey)), 2);
@@ -139,7 +139,7 @@ describe("private mode", () => {
     expect(free(alice)).toBeCloseTo(1000 - 111 + 5.5, 4);
     expect(free(keeper)).toBeCloseTo(4.5, 4);
     expect(d.poolDelta.toNumber()).toBe(101_000_000);
-    await send([ix.settleErMarket(alice.publicKey, SOL.address)], bob);
+    await send([ix.settleErMarket(alice.publicKey, SOL.address), ix.settleErMarket(bob.publicKey, SOL.address)], bob); // both reserved SOL
     const vault = Number(AccountLayout.decode(data(perp.VAULT)).amount);
     const pool = program.coder.accounts.decode("market", data(new PublicKey(SOL.address))).pool.toNumber();
     expect(vault).toBe(traderOf(alice).collateral.toNumber() + traderOf(bob).collateral.toNumber() + traderOf(keeper).collateral.toNumber() + pool);

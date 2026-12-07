@@ -14,7 +14,7 @@ import { TEE_RPC_URL } from "../lib/private-er";
 import { connection, deployer, fund, ix, loadKey, program, send, sendPricedL1 } from "./lib";
 import { explorerL1, logger, readPosition, teeExplorerTx, teeFor, teeSend, trustlessPrice, waitVisible } from "./private-lib";
 
-const NOTES = "/workspace/solperp-notes";
+const NOTES = process.env.NOTES || "../solperp-notes";
 const log = logger(process.env.OUT || `${NOTES}/privacy-full/e2e-rescue-private.log`);
 const key = (n: string) => { const p = `${NOTES}/secrets/${n}.json`; if (!existsSync(p)) throw new Error(`missing ${p}`); return loadKey(p); };
 const victim = key("privacy-e2e-victim"), backup = key("e2e-backup"), agent = key("privacy-e2e-agent"), outsider = key("privacy-e2e-outsider");

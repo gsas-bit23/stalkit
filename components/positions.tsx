@@ -181,14 +181,14 @@ function MarginModal({ p, onClose }: { p: Position; onClose: () => void }) {
   const canAddWithSession = sessionLive && (agentSession!.maxMargin === 0 || n <= agentSession!.maxMargin);
   const add = async () => {
     const ok = canAddWithSession
-      ? await (inEr ? sendErAsAgent : sendAsAgent)("Add margin", [ix.agentAddMargin(agentKey!.publicKey, publicKey!, p, usd(n), inEr ? "er" : "l1")])
-      : await (inEr ? sendEr : send)("Add margin", [ix.addMargin(publicKey!, p, usd(n), inEr ? "er" : "l1")]);
+      ? await (inEr ? sendErAsAgent : sendAsAgent)("Add margin", [ix.agentAddMargin(agentKey!.publicKey, publicKey!, p, usd(n))])
+      : await (inEr ? sendEr : send)("Add margin", [ix.addMargin(publicKey!, p, usd(n))]);
     if (ok) onClose();
   };
   const remove = async () => {
     const ok = sessionLive
-      ? await (inEr ? sendErAsAgent : sendAsAgent)("Remove margin", [ix.agentRemoveMargin(agentKey!.publicKey, publicKey!, p, usd(n), inEr ? "er" : "l1")], [p.market])
-      : await (inEr ? sendEr : send)("Remove margin", [ix.removeMargin(publicKey!, p, usd(n), inEr ? "er" : "l1")], [p.market]);
+      ? await (inEr ? sendErAsAgent : sendAsAgent)("Remove margin", [ix.agentRemoveMargin(agentKey!.publicKey, publicKey!, p, usd(n))], [p.market])
+      : await (inEr ? sendEr : send)("Remove margin", [ix.removeMargin(publicKey!, p, usd(n))], [p.market]);
     if (ok) onClose();
   };
   return (

@@ -13,5 +13,5 @@ export const explorerTx = (sig: string) => `https://explorer.solana.com/tx/${sig
 export const mainnetTx = (sig: string) => `https://explorer.solana.com/tx/${sig}`;
 export const mainnetAddress = (a: string) => `https://explorer.solana.com/address/${a}`;
 /** The Stalkit program on devnet (same value as `address` in lib/idl/solperp.json; tests check they match). */
-export const PROGRAM_ADDRESS = "76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd";
+export const PROGRAM_ADDRESS = "6nF7fT8niGmsKFuKf3jVdf612F4XLQrGponNYi1mNiWb";
 export const explorerAddress = (a: string) => `https://explorer.solana.com/address/${a}?cluster=devnet`;
