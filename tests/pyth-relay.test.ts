@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import bs58 from "bs58";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import fixture from "./fixtures/pyth-push-v1.json";
-import { assembleVaa, decodeUpdates, encodeAccumulator, INIT_ENCODED_VAA, parsePriceMessage, vaaChunks, WORMHOLE_RECEIVER, WRITE_ENCODED_VAA, type JsonTx } from "@/lib/pyth-relay";
+import { assembleVaa, decodeUpdates, encodeAccumulator, INIT_ENCODED_VAA, parsePriceMessage, readUpdateAccount, vaaChunks, WORMHOLE_RECEIVER, WRITE_ENCODED_VAA, type JsonTx } from "@/lib/pyth-relay";
 
 const tx = fixture as unknown as JsonTx;
 const JUP = "0a0408d619e9380abad35060f9192039ed5042fa6f82301d0e48bb52be830996";
@@ -85,5 +85,25 @@ describe("vaaChunks with a reused encoded-VAA account", () => {
   it("assembleVaa rejects gaps and non-Pyth payloads", () => {
     expect(() => assembleVaa([{ index: 0, data: Buffer.alloc(10, 1) }, { index: 20, data: Buffer.alloc(4) }])).toThrow(/gap/);
     expect(() => assembleVaa([{ index: 0, data: Buffer.concat([Buffer.from([1, 0, 0, 0, 0, 0]), Buffer.alloc(100)]) }])).toThrow(/accumulator/);
+  });
+});
+
+describe("readUpdateAccount", () => {
+  // Pyth's sponsored SOL/USD account on mainnet (7UVimf…), read 2026-12-08.
+  const SOL = "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d";
+  const real = Buffer.from("IvEjY51+9M1gMUcENA3t3zcf1CRyFI8kjp0abRpesqw6zYt/1dayQwHvDYtv2izrpB2hXUCV0do5Kg0vjtDGx7wPTPrIwoC1bZJ7q2IBAAAAepsYAAAAAAD4////PR0XawAAAAA8HRdrAAAAACBbmGMBAAAAJxUVAAAAAABn1YgcAAAAAAA=", "base64");
+  it("reads feed, publish time and the slot that wrote a real account", () => {
+    expect(readUpdateAccount(real)).toEqual({ feedId: SOL, publishTime: 1796676925, postedSlot: 478729575 });
+  });
+  it("handles Partial verification (one extra byte before the message)", () => {
+    const partial = Buffer.concat([real.subarray(0, 40), Buffer.from([0, 13]), real.subarray(41, 133)]);
+    expect(readUpdateAccount(partial)).toEqual({ feedId: SOL, publishTime: 1796676925, postedSlot: 478729575 });
+  });
+  it("rejects other accounts and short data", () => {
+    const wrong = Buffer.from(real); wrong[0] ^= 1;
+    expect(readUpdateAccount(wrong)).toBeNull();
+    expect(readUpdateAccount(real.subarray(0, 100))).toBeNull();
+    const badLevel = Buffer.from(real); badLevel[40] = 7;
+    expect(readUpdateAccount(badLevel)).toBeNull();
   });
 });

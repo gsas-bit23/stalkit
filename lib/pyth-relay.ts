@@ -2,7 +2,7 @@
  *  MAINNET Pyth push-oracle transaction, so it can be re-posted on devnet without a Hermes API key.
  *
  *  Why: Hermes needs an API key since 2026-08 and devnet only keeps SOL (sometimes BTC) fresh. Pyth's
- *  mainnet pusher updates every sponsored feed every few seconds; each update tx carries the Merkle price
+ *  mainnet pusher updates each sponsored feed every 10 to 60 seconds (measured 2026-12); each update tx carries the Merkle price
  *  update in `update_price_feed` and references an encoded-VAA account whose bytes were written by Wormhole
  *  `write_encoded_vaa` instructions. Concatenating those gives exactly what Hermes would have returned.
  *  Nothing is trusted from us or the RPC: the devnet Pyth receiver re-verifies every guardian signature
@@ -17,6 +17,8 @@ export const WORMHOLE_RECEIVER = "HDwcJBJXjL9FpJ7UBsYBtaDjsBUhuLCUYoz3zr8SWWaQ";
 
 const disc = (name: string) => Buffer.from(sha256(new TextEncoder().encode(`global:${name}`))).subarray(0, 8);
 export const UPDATE_PRICE_FEED = disc("update_price_feed");
+/** sha256("account:PriceUpdateV2")[..8] */
+export const PRICE_UPDATE_V2 = Buffer.from([34, 241, 35, 99, 157, 126, 244, 205]);
 export const WRITE_ENCODED_VAA = disc("write_encoded_vaa");
 export const INIT_ENCODED_VAA = disc("init_encoded_vaa");
 
@@ -35,6 +37,17 @@ export type MerkleUpdate = { message: Buffer; proof: Buffer[]; feedId: string; p
 export function parsePriceMessage(m: Buffer) {
   if (m.length < 1 + 32 + 8 + 8 + 4 + 8 || m[0] !== 0) throw new Error("Not a Pyth price-feed message");
   return { feedId: m.subarray(1, 33).toString("hex"), price: m.readBigInt64BE(33), conf: m.readBigUInt64BE(41), expo: m.readInt32BE(49), publishTime: Number(m.readBigInt64BE(53)) };
+}
+
+/** A Pyth receiver `PriceUpdateV2` account: which feed, when it was published, and `posted_slot`, the slot of
+ *  the transaction that last wrote it. Layout (borsh, little endian): disc 8 | write_authority 32 |
+ *  verification_level (0 = Partial{u8}, 1 = Full) | feed_id 32 | price i64 | conf u64 | exponent i32 |
+ *  publish_time i64 | prev_publish_time i64 | ema_price i64 | ema_conf u64 | posted_slot u64. */
+export function readUpdateAccount(data: Buffer): { feedId: string; publishTime: number; postedSlot: number } | null {
+  if (data.length < 42 || !data.subarray(0, 8).equals(PRICE_UPDATE_V2)) return null;
+  const o = data[40] === 1 ? 41 : data[40] === 0 ? 42 : -1;
+  if (o < 0 || data.length < o + 84 + 8) return null;
+  return { feedId: data.subarray(o, o + 32).toString("hex"), publishTime: Number(data.readBigInt64LE(o + 52)), postedSlot: Number(data.readBigUInt64LE(o + 84)) };
 }
 
 /** All successful push-oracle `update_price_feed` instructions in a tx. */
