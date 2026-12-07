@@ -9,7 +9,7 @@ import { fetchPositions, fetchPrices, fetchTrader, positionPda, qty, usd, type M
 import { APP_URL, deployer, fund, ix, market, price, program, RPC_NAME, send } from "./lib";
 
 const [owner, thief, backup] = [Keypair.generate(), Keypair.generate(), Keypair.generate()];
-const secretsDir = "/workspace/solperp-notes/secrets";
+const secretsDir = `${process.env.NOTES || "../solperp-notes"}/secrets`;
 for (const [name, key] of [["e2e-owner.json", owner], ["e2e-thief.json", thief], ["e2e-backup.json", backup]] as const) {
   const path = join(secretsDir, name);
   writeFileSync(path, JSON.stringify(Array.from(key.secretKey)), { mode: 0o600 });

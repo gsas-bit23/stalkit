@@ -20,7 +20,7 @@ import { TEE_VALIDATOR } from "../lib/private-er";
 import { connection, deployer, fund, ix, loadKey, program, send, sendPricedL1 } from "./lib";
 import { explorerL1, logger, readPosition, signTestPrice, teeExplorerTx, teeFor, teeSend, testMarketInfo, TEST_FEED, waitVisible } from "./private-lib";
 
-const NOTES = "/workspace/solperp-notes";
+const NOTES = process.env.NOTES || "../solperp-notes";
 const log = logger(process.env.OUT || `${NOTES}/privacy-full/e2e-trustless.log`);
 const erConn = new Connection(ER_RPC_URL, { commitment: "confirmed", wsEndpoint: ER_WS_URL });
 const px = privacyInstructions(program);

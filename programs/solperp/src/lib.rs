@@ -23,9 +23,9 @@ pub mod privacy;
 use oracle::Venue;
 use privacy::*;
 
-// Branch feat/onchain-privacy deploys to its own devnet program so production (6cFXZQ…koZH2) is untouched.
-// To point back at main: restore that id here, in Anchor.toml and in lib/idl/solperp.json ("address").
-declare_id!("76Kd2dtJHXziubHbGpFLExxLirNBDqu9YMSR48HjofKd");
+// Audit release (Dec 2026): a fresh devnet program, because Market and ErLedger changed layout. The previous
+// deployment (76Kd2d…jofKd) keeps its accounts. The id is also in Anchor.toml and lib/config.ts.
+declare_id!("6nF7fT8niGmsKFuKf3jVdf612F4XLQrGponNYi1mNiWb");
 
 pub const BPS: u128 = 10_000;
 /// Prices carry 10 decimals so that sub-cent tokens keep their precision.

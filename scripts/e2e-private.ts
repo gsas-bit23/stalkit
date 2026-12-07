@@ -19,7 +19,7 @@ import { connection, deployer, fund, ix, loadKey, program, reserveEr, send } fro
 import { liquidateUnhealthy, livePrices, type PriceSource } from "./keeper";
 import { explorerL1, logger, readPosition, readTx, rpc, sent, signTestPrice, teeExplorerTx, teeFor, teeSend, testMarketInfo, TEST_FEED, trustlessPrice, waitVisible } from "./private-lib";
 
-const NOTES = "/workspace/solperp-notes";
+const NOTES = process.env.NOTES || "../solperp-notes";
 const log = logger(process.env.OUT || `${NOTES}/privacy-full/e2e-private.log`);
 const S = `${NOTES}/secrets`;
 function key(name: string) {
