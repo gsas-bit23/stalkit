@@ -3,18 +3,21 @@
  *    screenshots shots/regression-private-*-{1440,390}.png, then asserts the trader PDA is owned by the program again.
  *  STEPS=standard: Standard open/close on a market whose devnet Pyth push account is stale (SYMBOL, default JUP),
  *    expecting the client to post a fresh Wormhole-verified Pyth update ("fresh Pyth price posted").
- *  APP_URL=http://localhost:3077 STEPS=private,standard SYMBOL=JUP npx tsx scripts/ui-regression.ts */
+ *  APP_URL=http://localhost:3077 STEPS=private,standard SYMBOL=JUP npx tsx scripts/ui-regression.ts
+ *  Optional: NOTES (default ../solperp-notes), PLAYWRIGHT_FROM (a node_modules dir with playwright, default this
+ *  project's), CHROMIUM (browser executable, when the installed one does not match playwright's revision). */
 import { createRequire } from "node:module";
 import { LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { connection, deployer, fund, loadKey, send } from "./lib";
 import { PROGRAM_ID, traderPda } from "../lib/perp";
 
-const { chromium } = createRequire("/workspace/node_modules/")("playwright");
-const APP = process.env.APP_URL || "http://localhost:3077", DIR = "/workspace/solperp-notes/v2/shots";
+const NOTES = process.env.NOTES || "../solperp-notes";
+const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM || `${process.cwd()}/node_modules/`)("playwright");
+const APP = process.env.APP_URL || "http://localhost:3077", DIR = `${NOTES}/v2/shots`;
 const STEPS = new Set((process.env.STEPS || "private,standard").split(","));
 const SYMBOL = process.env.SYMBOL || "JUP";
-const key = loadKey("/workspace/solperp-notes/secrets/v2-hermes-trader.json");
-const browser = await chromium.launch();
+const key = loadKey(`${NOTES}/secrets/v2-hermes-trader.json`);
+const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 const problems: string[] = [], links: string[] = [];
 type Page = any;
 
@@ -51,7 +54,9 @@ async function toastDone(page: Page, label: string, timeout = 240_000) {
   return t;
 }
 async function ready(page: Page, url: string) {
-  await page.goto(`${APP}${url}`);
+  // Wait for the HTML only: the elements below are the real readiness check, and a slow third-party resource
+  // (chart, price stream) once held the "load" event past 30 s against production.
+  await page.goto(`${APP}${url}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
   await page.locator(`[data-symbol="SOL"]:visible`).first().waitFor({ timeout: 45_000 });
   await page.getByText("Free collateral", { exact: true }).first().waitFor({ timeout: 45_000 });
   await page.waitForTimeout(5000);
