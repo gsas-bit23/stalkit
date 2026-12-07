@@ -6,7 +6,7 @@
  *  pnpm tsx scripts/keeper.ts [--once] */
 import { pathToFileURL } from "node:url";
 import { Keypair, PublicKey, type Connection, type TransactionInstruction } from "@solana/web3.js";
-import { MARKETS, PROGRAM_ID, type Market } from "../lib/perp";
+import { borrowFee, MARKETS, PROGRAM_ID, type Market } from "../lib/perp";
 import { feedStatus } from "../lib/price-feeds";
 import { privacyInstructions } from "../lib/privacy/program";
 import { loadKey, program } from "./lib";
@@ -40,7 +40,8 @@ export async function scan(keeper: Keypair, markets: Market[], prices: PriceSour
     const px = cache.get(m.address) ?? (await prices(m, conn));
     cache.set(m.address, px);
     const pnl = (px.price - p.entry) * p.size * (p.side === "LONG" ? 1 : -1);
-    const equity = p.margin + pnl, maintenance = (px.price * p.size * m.maintenanceBps) / 10_000;
+    // Same rule as the program: the borrow fee owed so far counts against equity.
+    const equity = p.margin + pnl - borrowFee(p), maintenance = (px.price * p.size * m.maintenanceBps) / 10_000;
     out.push({ address: new PublicKey(a.pubkey), owner: new PublicKey(p.owner), market: m, long: p.side === "LONG", size: p.size, entry: p.entry, margin: p.margin, equity, maintenance, ix: px.ix });
   }
   return out;

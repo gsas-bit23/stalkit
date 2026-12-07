@@ -322,7 +322,17 @@ export async function fetchPrices(base = ""): Promise<Prices> {
 }
 
 export const pnl = (p: Position, price: number) => (price - p.entry) * p.size * (p.long ? 1 : -1);
-export function liquidationPrice(p: Pick<Position, "market" | "long" | "entry" | "size" | "margin">) {
-  const perUnit = p.margin / p.size, maintenance = marketOf(p).maintenanceBps / 10_000;
+/** programs/solperp/src/lib.rs BORROW_PER_HOUR / 1e8: share of entry notional an open position pays its pool per hour. */
+export const BORROW_PER_HOUR = 0.000_01;
+/** programs/solperp/src/lib.rs BORROW_START: positions opened earlier pay from here. */
+export const BORROW_START = 1_796_688_000;
+/** Borrow fee owed at `now` (unix seconds). Positions without `openedAt` (not yet opened) owe nothing. */
+export function borrowFee(p: Pick<Position, "entry" | "size"> & { openedAt?: number }, now = Date.now() / 1000) {
+  if (!p.openedAt) return 0;
+  return (p.entry * p.size * BORROW_PER_HOUR * Math.max(0, now - Math.max(p.openedAt, BORROW_START))) / 3600;
+}
+/** The price at which the position can be liquidated now, counting the borrow fee owed so far. */
+export function liquidationPrice(p: Pick<Position, "market" | "long" | "entry" | "size" | "margin"> & { openedAt?: number }, now = Date.now() / 1000) {
+  const perUnit = (p.margin - borrowFee(p, now)) / p.size, maintenance = marketOf(p).maintenanceBps / 10_000;
   return Math.max(0, p.long ? (p.entry - perUnit) / (1 - maintenance) : (p.entry + perUnit) / (1 + maintenance));
 }

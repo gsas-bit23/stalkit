@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { isDelegated } from "@/lib/er";
-import { liquidationPrice, marketOf, pnl, usd, type Position } from "@/lib/perp";
+import { borrowFee, liquidationPrice, marketOf, pnl, usd, type Position } from "@/lib/perp";
 import { useApp, type PendingPosition } from "./app-state";
 import { Button, Card, Countdown, Empty, Field, Modal, money, price$, amount, short, useNow, Wallet } from "./ui";
 
@@ -18,6 +18,7 @@ type DisplayPosition = Position & { status?: PendingPosition["status"]; error?: 
 
 export function PositionTable({ positions, actions }: { positions: DisplayPosition[]; actions?: (p: DisplayPosition) => React.ReactNode }) {
   const { prices } = useApp();
+  const now = useNow();
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm [&_td]:py-3.5 [&_td]:pr-4 [&_th]:pb-2.5 [&_th]:pr-4 [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:uppercase">
@@ -34,7 +35,7 @@ export function PositionTable({ positions, actions }: { positions: DisplayPositi
         </thead>
         <tbody>
           {positions.map((p) => {
-            const price = prices[p.market]?.price;
+            const price = prices[p.market]?.price, borrow = borrowFee(p, now);
             return (
               <tr
                 key={p.address}
@@ -53,9 +54,11 @@ export function PositionTable({ positions, actions }: { positions: DisplayPositi
                   </span>
                 </td>
                 <td className="whitespace-nowrap font-mono text-sm text-ink">{price$(p.entry)}</td>
-                <td className="whitespace-nowrap font-mono text-sm text-ink">{price$(liquidationPrice(p))}</td>
+                <td className="whitespace-nowrap font-mono text-sm text-ink">{price$(liquidationPrice(p, now))}</td>
                 <td className="whitespace-nowrap font-mono text-sm text-ink">{money(p.margin)}</td>
-                <td className="whitespace-nowrap">{price ? <Pnl v={pnl(p, price)} /> : <span className="font-mono text-dim">—</span>}</td>
+                <td className="whitespace-nowrap" title={borrow > 0 ? `After a ${money(borrow)} mUSDC borrow fee so far` : undefined}>
+                  {price ? <Pnl v={pnl(p, price) - borrow} /> : <span className="font-mono text-dim">—</span>}
+                </td>
                 {actions && <td className="!pr-0">{actions(p)}</td>}
               </tr>
             );
