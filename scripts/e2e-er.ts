@@ -132,7 +132,7 @@ async function main() {
   );
   await sendErTx(
     "propose_transfer in ER",
-    [ix.proposeTransfer(owner.publicKey, ethRef, receiver.publicKey)],
+    [ix.proposeTransfer(owner.publicKey, ethRef, receiver.publicKey, "er")],
     [owner],
     ["ETH"],
   );

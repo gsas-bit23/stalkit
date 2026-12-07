@@ -318,7 +318,9 @@ pub mod solperp {
             return Ok(());
         }
         let t = now()?;
-        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), t, Venue::L1)?.price;
+        // Health gate only (no payout is priced). Either source: inside an ER the cloned Pyth account is often
+        // older than its limit, so the client passes the market's Lazer feed there.
+        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), t, Venue::Any)?.price;
         require!(a.position.is_healthy(price, &a.market), PerpError::Unhealthy);
         a.position.pending_owner = new_owner;
         a.position.transfer_ready_at = t + a.protocol.transfer_delay;
@@ -330,7 +332,7 @@ pub mod solperp {
         require!(a.position.size > 0, PerpError::BadAmount);
         let t = now()?;
         require!(t >= a.position.transfer_ready_at, PerpError::Timelocked);
-        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), t, Venue::L1)?.price;
+        let price = oracle::read_price(&a.market, &a.price_feed, (&a.instructions, &a.oracle), t, Venue::Any)?.price;
         require!(a.position.is_healthy(price, &a.market), PerpError::Unhealthy);
         a.position.give_to(a.receiver.key());
         Ok(())

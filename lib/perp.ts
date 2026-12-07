@@ -165,9 +165,11 @@ export function instructions(p: PerpProgram) {
     liquidate: (liquidator: PublicKey, position: PositionRef, owner: PublicKey) =>
       m.liquidate().accountsPartial({ liquidator, liquidatorTrader: traderPda(liquidator), ...trade(owner, position) }).instruction(),
 
-    proposeTransfer: (owner: PublicKey, position: PositionRef, to: PublicKey) => m.proposeTransfer(to).accountsPartial({ ...trade(owner, position), protocol: PROTOCOL }).instruction(),
-    acceptTransfer: (receiver: PublicKey, position: PositionRef) =>
-      m.acceptTransfer().accountsPartial({ receiver, trader: traderPda(receiver), ...priced(position) }).instruction(),
+    /** Pass venue "er" when the position is delegated to an ER: the market's Lazer feed prices the health check there. */
+    proposeTransfer: (owner: PublicKey, position: PositionRef, to: PublicKey, venue: Venue = "l1") =>
+      m.proposeTransfer(to).accountsPartial({ ...trade(owner, position, venue), protocol: PROTOCOL }).instruction(),
+    acceptTransfer: (receiver: PublicKey, position: PositionRef, venue: Venue = "l1") =>
+      m.acceptTransfer().accountsPartial({ receiver, trader: traderPda(receiver), ...priced(position, venue) }).instruction(),
     cancelTransfer: (caller: PublicKey, position: PositionRef, owner: PublicKey) =>
       m.cancelTransfer().accountsPartial({ ...guarded(caller, owner), position: new PublicKey(position.address) }).instruction(),
 
