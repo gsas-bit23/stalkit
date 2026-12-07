@@ -1,6 +1,6 @@
 /** Content Security Policy (audit #5). Session keys and burner wallets sit in localStorage, so injected script
  *  must not run: only scripts carrying this request's nonce (and what they load, via 'strict-dynamic') may.
- *  Sent as Report-Only until CSP_ENFORCE=1, because wallet adapters inject things we cannot test exhaustively. */
+ *  Enforced. CSP_REPORT_ONLY=1 switches back to Report-Only (no code change) if a wallet or flow turns out to break. */
 
 /** Every origin the browser itself calls. Everything else goes through this app's own /api routes. */
 export const CONNECT = [
@@ -9,6 +9,7 @@ export const CONNECT = [
   "https://devnet-as.magicblock.app", "wss://devnet-as.magicblock.app", // Fast mode (public ER)
   "https://devnet-tee.magicblock.app", "wss://devnet-tee.magicblock.app", // Private mode (TEE)
   "https://api.devnet.solana.com", "wss://api.devnet.solana.com", // wallet-adapter websocket
+  "https://pccs.phala.network", // Intel collateral for checking the Private rollup's TDX attestation (@phala/dcap-qvl)
 ];
 /** @solana/wallet-adapter-react-ui's styles.css imports its DM Sans font from Google Fonts. */
 export const FONT_CSS = ["https://fonts.googleapis.com"];

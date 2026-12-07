@@ -110,11 +110,15 @@ describe("Pyth receiver price (Standard, Solana)", () => {
     setPyth({ price: 100, age: -11 });
     await fails(open(alice, true, 1, 10), "StalePrice");
   });
-  it("only the admin sets a market's own age limit, within 5..=60 s", async () => {
-    await fails(send([ix.setMaxPriceAge(alice.publicKey, SOL, 30)], alice), "ConstraintHasOne");
+  it("only the admin sets a market's own age limit, within 5..=60 s; a longer one after the timelock", async () => {
+    await fails(send([ix.setMaxPriceAge(alice.publicKey, SOL, 10)], alice), "ConstraintHasOne");
     await fails(send([ix.setMaxPriceAge(admin.publicKey, SOL, 4)], admin), "BadMarket");
     await fails(send([ix.setMaxPriceAge(admin.publicKey, SOL, 61)], admin), "BadMarket");
-    await send([ix.setMaxPriceAge(admin.publicKey, SOL, 40)], admin);
+    await fails(send([ix.setMaxPriceAge(admin.publicKey, SOL, 40)], admin), "NeedsTimelock");
+    await fails(send([ix.proposeChange(admin.publicKey, perp.adminChange.maxPriceAge(SOL.index, 61))], admin), "BadMarket");
+    await send([ix.proposeChange(admin.publicKey, perp.adminChange.maxPriceAge(SOL.index, 40))], admin);
+    { const c = svm.getClock(); c.unixTimestamp += BigInt(perp.ADMIN_DELAY); svm.setClock(c); }
+    await send([ix.applyChange(admin.publicKey, perp.adminChange.maxPriceAge(SOL.index, 40))], admin);
     expect(marketOf(SOL).oracleCfg.maxAge).toBe(40);
     setPyth({ price: 100, age: 40 });
     await open(alice, true, 1, 10);

@@ -1,6 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PublicKey } from "@solana/web3.js";
+import { useConnection } from "@solana/wallet-adapter-react";
+import { ADMIN_DELAY, describeAdminChange, fetchAdminChanges, getProgram, type AdminChange } from "@/lib/perp";
 import { useApp, type Protected } from "@/components/app-state";
 import { label, parseKey, PositionTable } from "@/components/positions";
 import { DocLink } from "@/components/hint";
@@ -31,7 +33,42 @@ export default function Security() {
         </Gate>
       </div>
       <HowItWorks />
+      <AdminChanges />
     </div>
+  );
+}
+
+/** Admin changes that weaken a protection wait ADMIN_DELAY in a public proposal: everyone sees them here first. */
+function AdminChanges() {
+  const { connection } = useConnection();
+  const program = useMemo(() => getProgram(connection), [connection]);
+  const [list, setList] = useState<{ change: AdminChange; readyAt: number }[] | null>(null);
+  const now = useNow();
+  useEffect(() => {
+    let live = true;
+    const load = () => fetchAdminChanges(program).then((l) => { if (live) setList(l); }, () => {});
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { live = false; clearInterval(t); };
+  }, [program]);
+  return (
+    <Card title="Pending admin changes" aside={<DocLink to="admin">How admin changes work</DocLink>}>
+      <p className="text-sm text-dim">
+        Changes that could weaken a protection wait {ADMIN_DELAY / 3600} hours in public before they apply, so you can leave first.
+      </p>
+      {list === null ? <p className="mt-3 text-sm text-dim">Loading…</p>
+        : list.length === 0 ? <p className="mt-3 text-sm" data-testid="admin-changes-none">None pending.</p>
+        : (
+          <ul className="mt-3 space-y-2 text-sm" data-testid="admin-changes">
+            {list.map((p) => (
+              <li key={p.readyAt + describeAdminChange(p.change)} className="rounded-xl border border-line p-3">
+                <p className="break-all">{describeAdminChange(p.change)}</p>
+                <p className="mt-1 text-xs text-dim">{p.readyAt > now ? <>Can apply in <Countdown until={p.readyAt} /></> : "Can be applied now"}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+    </Card>
   );
 }
 

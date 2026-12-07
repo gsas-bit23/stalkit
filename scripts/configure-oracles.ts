@@ -7,6 +7,8 @@ import { ER_VALIDATOR } from "../lib/er";
 import { TEE_VALIDATOR } from "../lib/privacy/program";
 import { deployer, ix, program, send } from "./lib";
 import { TEST_FEED, testMarketInfo } from "./private-lib";
+import { PYTH_MAX_AGE } from "../lib/price-feeds";
+import { proposeOnce } from "./admin-changes";
 
 async function main() {
   // 1. Set MagicBlock Lazer feeds on real markets (once per market, immutable afterwards).
@@ -34,12 +36,15 @@ async function main() {
     console.log("set_lazer_feed tx:", sig);
   }
 
-  // 1b. Per-market Pyth age limit from lib/markets.json `maxPriceAge` (0 on chain = program default).
+  // 1b. Per-market Pyth age limit from lib/markets.json `maxPriceAge` (0 on chain = program default). Shorter
+  //     applies at once; longer is a timelocked proposal (apply it later with scripts/admin-changes.ts --apply).
   const ages = [];
   for (const m of perp.MARKETS) {
     const want = m.maxPriceAge ?? 0;
     const have = (await program.account.market.fetch(perp.marketPda(m.index))).oracleCfg.maxAge;
-    if (want && want !== have) ages.push(ix.setMaxPriceAge(deployer.publicKey, m, want));
+    if (!want || want === have) continue;
+    if (want <= (have || PYTH_MAX_AGE)) ages.push(ix.setMaxPriceAge(deployer.publicKey, m, want));
+    else console.log(`${m.symbol}: ${await proposeOnce(perp.adminChange.maxPriceAge(m.index, want))}`);
   }
   if (ages.length) console.log("set_max_price_age tx:", await send(`set_max_price_age x${ages.length}`, ages, deployer));
 
@@ -48,8 +53,12 @@ async function main() {
   const approved = [ER_VALIDATOR, TEE_VALIDATOR];
   const list = await program.account.validatorAllowlist.fetchNullable(perp.VALIDATORS);
   const current = (list?.validators ?? []).filter((k: PublicKey) => !k.equals(PublicKey.default));
-  if (current.length !== approved.length || !approved.every((w) => current.some((h: PublicKey) => h.equals(w)))) {
+  const same = current.length === approved.length && approved.every((w) => current.some((h: PublicKey) => h.equals(w)));
+  if (!same && (current.length === 0 || approved.every((w) => current.some((h: PublicKey) => h.equals(w))))) {
+    // First list, or only removals: at once
     console.log("set_validators tx:", await send("set_validators (ER + TEE)", [ix.setValidators(deployer.publicKey, approved)], deployer));
+  } else if (!same) {
+    console.log(`validators: ${await proposeOnce(perp.adminChange.validators(approved))}`);
   } else console.log(`ok   validator allowlist: ${approved.map((w) => w.toBase58().slice(0, 8)).join(", ")}`);
 
   // 2. Ensure a SignedDemo (kind=1) PRIVTEST market exists.

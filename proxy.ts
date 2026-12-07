@@ -5,7 +5,7 @@ import { csp, cspHeaderName, REPORT_PATH } from "@/lib/csp";
  *  scripts, so pages render per request (no static HTML) once this runs. */
 export function proxy(req: NextRequest) {
   const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64");
-  const name = cspHeaderName(process.env.CSP_ENFORCE === "1");
+  const name = cspHeaderName(process.env.CSP_REPORT_ONLY !== "1");
   const policy = csp(nonce, process.env.NODE_ENV === "development");
   const headers = new Headers(req.headers);
   headers.set(name, policy);

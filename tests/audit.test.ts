@@ -353,6 +353,17 @@ describe("audit #3: accounts can only be delegated to an approved ER validator",
     await fails(send([pxi.delegatePrivateSlot(alice.publicKey, seed, rogue)], alice), "ValidatorNotAllowed");
     await passesCheck(send([pxi.delegatePrivateAccount(alice.publicKey, 0, TEE_VALIDATOR)], alice));
   });
+  it("adding a validator waits ADMIN_DELAY in a public proposal", async () => {
+    await send([ix.setValidators(admin.publicKey, [TEE_VALIDATOR])], admin);
+    await fails(send([ix.setValidators(admin.publicKey, [TEE_VALIDATOR, rogue])], admin), "NeedsTimelock");
+    const add = perp.adminChange.validators([TEE_VALIDATOR, ER_VALIDATOR]);
+    await fails(send([ix.proposeChange(admin.publicKey, perp.adminChange.validators([]))], admin), "BadWallet");
+    await send([ix.proposeChange(admin.publicKey, add)], admin);
+    await fails(send([ix.applyChange(admin.publicKey, add)], alice), "Timelocked");
+    { const c = svm.getClock(); c.unixTimestamp += BigInt(perp.ADMIN_DELAY); svm.setClock(c); }
+    await send([ix.applyChange(admin.publicKey, add)], alice);
+    await passesCheck(send([ix.delegateAccount(alice.publicKey, 0, perp.traderPda(alice.publicKey), ER_VALIDATOR)], alice));
+  });
   it("removing a validator from the list stops new delegations to it", async () => {
     await send([ix.setValidators(admin.publicKey, [ER_VALIDATOR, TEE_VALIDATOR])], admin);
     await send([ix.setValidators(admin.publicKey, [TEE_VALIDATOR])], admin);

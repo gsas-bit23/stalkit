@@ -25,7 +25,7 @@ describe("policy", () => {
     expect(connect.every((s: string) => s === "'self'" || /^(https|wss):\/\/[a-z0-9.-]+$/.test(s))).toBe(true); // no wildcards or schemes
     expect(connect.some((s: string) => s.includes("helius"))).toBe(false); // the Helius key stays behind /api/rpc
   });
-  it("is Report-Only unless CSP_ENFORCE=1", () => {
+  it("names the enforcing and the Report-Only header", () => {
     expect(cspHeaderName(false)).toBe("Content-Security-Policy-Report-Only");
     expect(cspHeaderName(true)).toBe("Content-Security-Policy");
   });
@@ -35,16 +35,22 @@ describe("proxy", () => {
   it("puts a fresh nonce on the response and on the request Next renders from", () => {
     const one = proxy(new NextRequest("http://x/trade"));
     const two = proxy(new NextRequest("http://x/trade"));
-    const p1 = one.headers.get("content-security-policy-report-only")!, p2 = two.headers.get("content-security-policy-report-only")!;
+    const p1 = one.headers.get("content-security-policy")!, p2 = two.headers.get("content-security-policy")!;
     expect(p1).toMatch(/'nonce-[A-Za-z0-9+/=]{24}'/);
     expect(p1).not.toBe(p2);
-    expect(one.headers.get("x-middleware-request-content-security-policy-report-only")).toBe(p1); // Next reads the nonce from here
+    expect(one.headers.get("x-middleware-request-content-security-policy")).toBe(p1); // Next reads the nonce from here
     expect(one.headers.get("reporting-endpoints")).toBe('csp="/api/csp-report"');
   });
-  it("enforces when CSP_ENFORCE=1", () => {
-    vi.stubEnv("CSP_ENFORCE", "1");
-    expect(proxy(new NextRequest("http://x/")).headers.get("content-security-policy")).toContain("'strict-dynamic'");
+  it("enforces by default; CSP_REPORT_ONLY=1 only reports", () => {
+    expect(proxy(new NextRequest("http://x/")).headers.get("content-security-policy-report-only")).toBeNull();
+    vi.stubEnv("CSP_REPORT_ONLY", "1");
+    const r = proxy(new NextRequest("http://x/")).headers;
+    expect(r.get("content-security-policy")).toBeNull();
+    expect(r.get("content-security-policy-report-only")).toContain("'strict-dynamic'");
     vi.unstubAllEnvs();
+  });
+  it("allows Phala's PCCS, which the Private rollup's attestation check calls", () => {
+    expect(csp("n")).toContain("https://pccs.phala.network");
   });
 });
 

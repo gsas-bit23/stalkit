@@ -52,6 +52,10 @@ pub const MAX_ER_MARKETS: usize = 8;
 /// Seed of the admin-set list of ER validators accounts may be delegated to.
 pub const VALIDATORS_SEED: &[u8] = b"validators";
 pub const MAX_VALIDATORS: usize = 8;
+/// How long a risky admin change waits in a public proposal before anyone may apply it. Changes that can only
+/// make things safer for users (shorter price age, longer timelocks, fewer validators) take effect at once.
+pub const ADMIN_DELAY: i64 = 86_400;
+pub const PROPOSAL_SEED: &[u8] = b"proposal";
 
 #[ephemeral]
 #[program]
@@ -116,9 +120,11 @@ pub mod solperp {
     }
 
     /// Admin: this market's Pyth price age limit (MIN_PRICE_AGE..=MAX_PRICE_AGE seconds). Shorter is safer for
-    /// the pool; longer keeps a market tradable when fresh updates are slow to arrive.
+    /// the pool, so it applies at once; a longer limit (a wider window to pick prices from) waits ADMIN_DELAY
+    /// as a `propose_change` proposal.
     pub fn set_max_price_age(ctx: Context<SetLazerFeed>, max_age: u16) -> Result<()> {
         require!((oracle::MIN_PRICE_AGE..=oracle::MAX_PRICE_AGE).contains(&max_age), PerpError::BadMarket);
+        require!(max_age as i64 <= oracle::max_age(&ctx.accounts.market), PerpError::NeedsTimelock);
         ctx.accounts.market.oracle_cfg.max_age = max_age;
         Ok(())
     }
@@ -134,9 +140,12 @@ pub mod solperp {
         Ok(())
     }
 
-    /// Admin can tune the timelocks. Transfers already in flight keep the deadline they started with.
+    /// Admin: longer user timelocks apply at once; shorter ones weaken a protection, so they wait ADMIN_DELAY as a
+    /// `propose_change` proposal. Transfers already in flight keep the deadline they started with.
     pub fn set_delays(ctx: Context<SetDelays>, transfer_delay: i64, backup_delay: i64) -> Result<()> {
         check_delays(transfer_delay, backup_delay)?;
+        let p = &ctx.accounts.protocol;
+        require!(transfer_delay >= p.transfer_delay && backup_delay >= p.backup_delay, PerpError::NeedsTimelock);
         ctx.accounts.protocol.transfer_delay = transfer_delay;
         ctx.accounts.protocol.backup_delay = backup_delay;
         Ok(())
@@ -148,6 +157,49 @@ pub mod solperp {
         require!(signer != Pubkey::default(), PerpError::BadWallet);
         require!((5..=120).contains(&max_price_age), PerpError::BadAmount);
         ctx.accounts.oracle.set_inner(Oracle { signer, max_price_age, bump: ctx.bumps.oracle });
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------- Timelocked admin changes
+
+    /// Admin: publishes a change that weakens a protection (or hands over the admin role). Anyone can read the
+    /// proposal on chain; it can be applied ADMIN_DELAY later. One pending proposal per kind (and market).
+    pub fn propose_change(ctx: Context<ProposeChange>, change: AdminChange) -> Result<()> {
+        change.validate()?;
+        let ready_at = now()? + ADMIN_DELAY;
+        msg!("admin change proposed, ready at {}", ready_at);
+        ctx.accounts.proposal.set_inner(Proposal { change, ready_at, bump: ctx.bumps.proposal });
+        Ok(())
+    }
+
+    /// Admin: withdraws a pending proposal.
+    pub fn cancel_change(_ctx: Context<CancelChange>, _key: [u8; 3]) -> Result<()> {
+        Ok(())
+    }
+
+    /// Permissionless once the delay has passed (the admin role also needs the new admin's signature, so the
+    /// role only moves to a key, or multisig, that can sign). Rent goes back to the admin.
+    pub fn apply_change(ctx: Context<ApplyChange>, _key: [u8; 3]) -> Result<()> {
+        let a = ctx.accounts;
+        require!(now()? >= a.proposal.ready_at, PerpError::Timelocked);
+        let change = a.proposal.change;
+        match change {
+            AdminChange::Delays { transfer_delay, backup_delay } => {
+                a.protocol.transfer_delay = transfer_delay;
+                a.protocol.backup_delay = backup_delay;
+            }
+            AdminChange::Validators { validators } => a.validator_allowlist.as_mut().ok_or(error!(PerpError::MissingAccount))?.validators = validators,
+            AdminChange::Keeper { keeper } => a.privacy_config.as_mut().ok_or(error!(PerpError::MissingAccount))?.keeper = keeper,
+            AdminChange::Admin { admin } => {
+                require!(a.new_admin.as_ref().is_some_and(|s| s.key() == admin), PerpError::BadWallet);
+                a.protocol.admin = admin;
+            }
+            AdminChange::MaxPriceAge { market, max_age } => {
+                let m = a.market.as_mut().ok_or(error!(PerpError::MissingAccount))?;
+                require!(m.index == market, PerpError::BadMarket);
+                m.oracle_cfg.max_age = max_age;
+            }
+        }
         Ok(())
     }
 
@@ -683,17 +735,24 @@ pub mod solperp {
     /// Admin: the ER validators accounts may be delegated to (at most MAX_VALIDATORS; replaces the list).
     /// Without it, whoever holds a stolen key could delegate the Trader and Positions to a validator that never
     /// runs or gives them back, so neither `rescue_to_backup` (Solana) nor `rescue_in_er` could reach them.
+    /// The first list applies at once, and so does removing validators; adding one waits ADMIN_DELAY as a
+    /// `propose_change` proposal, so users can leave before a validator they do not trust is approved.
     pub fn set_validators(ctx: Context<SetValidators>, validators: Vec<Pubkey>) -> Result<()> {
         require!(validators.len() <= MAX_VALIDATORS && !validators.contains(&Pubkey::default()), PerpError::BadWallet);
+        let current = &ctx.accounts.validator_allowlist;
+        let first = current.validators.iter().all(|v| *v == Pubkey::default());
+        require!(first || validators.iter().all(|v| current.validators.contains(v)), PerpError::NeedsTimelock);
         let mut list = [Pubkey::default(); MAX_VALIDATORS];
         list[..validators.len()].copy_from_slice(&validators);
         ctx.accounts.validator_allowlist.set_inner(ValidatorAllowlist { validators: list, bump: ctx.bumps.validator_allowlist });
         Ok(())
     }
 
-    /// Admin: the keeper is a member of every private account, so it can see and liquidate positions.
+    /// Admin: the keeper is a member of every private account, so it can see and liquidate positions. Only the
+    /// first keeper is set here; replacing it (a new wallet that sees new private accounts) waits ADMIN_DELAY.
     pub fn set_keeper(ctx: Context<SetKeeper>, keeper: Pubkey) -> Result<()> {
         require!(keeper != Pubkey::default(), PerpError::BadWallet);
+        require!(ctx.accounts.privacy_config.keeper == Pubkey::default(), PerpError::NeedsTimelock);
         ctx.accounts.privacy_config.set_inner(PrivacyConfig { keeper, bump: ctx.bumps.privacy_config });
         Ok(())
     }
@@ -1129,6 +1188,63 @@ pub struct Protocol {
     pub bump: u8,
 }
 
+/// A timelocked admin change (see `propose_change`).
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, InitSpace, Debug)]
+pub enum AdminChange {
+    /// Shorter user timelocks (longer ones apply at once with `set_delays`).
+    Delays { transfer_delay: i64, backup_delay: i64 },
+    /// A new ER validator list that adds a validator (default key = empty slot).
+    Validators { validators: [Pubkey; MAX_VALIDATORS] },
+    /// A replacement privacy keeper.
+    Keeper { keeper: Pubkey },
+    /// Hands the admin role to another key, e.g. a Squads multisig vault. It must sign `apply_change`.
+    Admin { admin: Pubkey },
+    /// A longer Pyth price age limit for one market.
+    MaxPriceAge { market: u16, max_age: u16 },
+}
+
+impl AdminChange {
+    /// PDA key: kind, then the market index (0 for protocol-wide changes).
+    pub fn key(&self) -> [u8; 3] {
+        let (kind, market) = match self {
+            AdminChange::Delays { .. } => (0u8, 0u16),
+            AdminChange::Validators { .. } => (1, 0),
+            AdminChange::Keeper { .. } => (2, 0),
+            AdminChange::Admin { .. } => (3, 0),
+            AdminChange::MaxPriceAge { market, .. } => (4, *market),
+        };
+        let m = market.to_le_bytes();
+        [kind, m[0], m[1]]
+    }
+    fn validate(&self) -> Result<()> {
+        match self {
+            AdminChange::Delays { transfer_delay, backup_delay } => check_delays(*transfer_delay, *backup_delay),
+            AdminChange::Validators { validators } => {
+                let n = validators.iter().take_while(|v| **v != Pubkey::default()).count();
+                require!(n > 0 && validators[n..].iter().all(|v| *v == Pubkey::default()), PerpError::BadWallet);
+                Ok(())
+            }
+            AdminChange::Keeper { keeper: k } | AdminChange::Admin { admin: k } => {
+                require!(*k != Pubkey::default(), PerpError::BadWallet);
+                Ok(())
+            }
+            AdminChange::MaxPriceAge { max_age, .. } => {
+                require!((oracle::MIN_PRICE_AGE..=oracle::MAX_PRICE_AGE).contains(max_age), PerpError::BadMarket);
+                Ok(())
+            }
+        }
+    }
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct Proposal {
+    pub change: AdminChange,
+    /// Unix time from which anyone may apply it.
+    pub ready_at: i64,
+    pub bump: u8,
+}
+
 #[account]
 #[derive(InitSpace)]
 pub struct Oracle {
@@ -1439,6 +1555,49 @@ pub struct SetOracle<'info> {
     #[account(init_if_needed, payer = admin, space = 8 + Oracle::INIT_SPACE, seeds = [b"oracle"], bump)]
     pub oracle: Account<'info, Oracle>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(change: AdminChange)]
+pub struct ProposeChange<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"protocol"], bump = protocol.bump, has_one = admin)]
+    pub protocol: Box<Account<'info, Protocol>>,
+    #[account(init, payer = admin, space = 8 + Proposal::INIT_SPACE, seeds = [PROPOSAL_SEED, &change.key()], bump)]
+    pub proposal: Box<Account<'info, Proposal>>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(key: [u8; 3])]
+pub struct CancelChange<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"protocol"], bump = protocol.bump, has_one = admin)]
+    pub protocol: Box<Account<'info, Protocol>>,
+    #[account(mut, close = admin, seeds = [PROPOSAL_SEED, &key], bump = proposal.bump)]
+    pub proposal: Box<Account<'info, Proposal>>,
+}
+
+#[derive(Accounts)]
+#[instruction(key: [u8; 3])]
+pub struct ApplyChange<'info> {
+    #[account(mut, seeds = [b"protocol"], bump = protocol.bump)]
+    pub protocol: Box<Account<'info, Protocol>>,
+    #[account(mut, close = admin, seeds = [PROPOSAL_SEED, &key], bump = proposal.bump)]
+    pub proposal: Box<Account<'info, Proposal>>,
+    /// CHECK: the current admin, refunded the proposal's rent.
+    #[account(mut, address = protocol.admin)]
+    pub admin: UncheckedAccount<'info>,
+    /// Singletons: only ever created at their PDA, so the account type is enough.
+    #[account(mut)]
+    pub validator_allowlist: Option<Box<Account<'info, ValidatorAllowlist>>>,
+    #[account(mut)]
+    pub privacy_config: Option<Box<Account<'info, PrivacyConfig>>>,
+    #[account(mut)]
+    pub market: Option<Box<Account<'info, Market>>>,
+    pub new_admin: Option<Signer<'info>>,
 }
 
 #[derive(Accounts)]
@@ -2128,4 +2287,8 @@ pub enum PerpError {
     ErCapacity,
     #[msg("This ER session's pool cannot cover the gain: close the position on Solana instead")]
     ErPoolShort,
+    #[msg("This admin change weakens a protection: propose it with propose_change and apply it after the delay")]
+    NeedsTimelock,
+    #[msg("This admin change needs the account it changes")]
+    MissingAccount,
 }

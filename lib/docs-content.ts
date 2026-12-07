@@ -36,6 +36,8 @@ export const DOC_FACTS = {
   /** programs/solperp/src/lib.rs MIN_DELAY / MAX_DELAY */
   timelockMinSec: 30,
   timelockMaxDays: 7,
+  /** programs/solperp/src/lib.rs ADMIN_DELAY (86_400 s) */
+  adminDelayHours: 24,
   /** lib/markets.json feeBps (10 on every market) */
   feePct: 0.1,
   /** lib/markets.json maintenanceBps (500 on every market) */
@@ -328,7 +330,7 @@ export const DOCS: DocSection[] = [
     id: "security",
     title: "Security and trust",
     summary: "Backup rescue, what is private, and who you trust.",
-    keywords: ["security", "trust", "backup", "rescue", "stolen", "timelock", "tee", "upgrade", "authority", "keeper", "private balance", "helius", "public", "wallet"],
+    keywords: ["security", "trust", "backup", "rescue", "stolen", "timelock", "tee", "upgrade", "authority", "keeper", "private balance", "helius", "public", "wallet", "admin", "multisig", "proposal"],
     blocks: [
       { kind: "sub", id: "backup", title: "Backup wallet rescue" },
       { kind: "p", text: "Set a [[backup-wallet|backup wallet]] on [Security](/security), ideally one kept on separate hardware. From then on:" },
@@ -358,9 +360,21 @@ export const DOCS: DocSection[] = [
         "**MagicBlock's TEE:** Private mode relies on MagicBlock's Intel TDX chip and operator. The app checks the chip's attestation and shows \"TDX verified\".",
         "**MagicBlock's oracle:** inside rollups, prices come from MagicBlock's price pusher.",
         "**Liquidations are permissionless:** any wallet can liquidate an unsafe position on Solana or in a rollup. A liquidation keeper is on every private list so hidden positions can still be liquidated.",
-        "**One upgrade key:** the program can be upgraded by a single deployer key (`3n4X…ci7h`, checked on devnet). There is no multisig yet.",
+        "**One upgrade key:** the program can be upgraded by a single deployer key (`3n4X…ci7h`, checked on devnet). There is no multisig yet. The admin role, which is separate, can be handed to a multisig (see below).",
         "**Stalkit's servers** hold profiles, follows and messages, and relay RPC calls. The Helius API key stays on the server.",
       ] },
+      { kind: "sub", id: "admin", title: "What the admin can change, and when" },
+      { kind: "p", text: `The admin key lists markets and tunes a few settings. A change that can only make you safer applies at once. A change that could weaken a protection is first published on chain and waits ${DOC_FACTS.adminDelayHours} hours. You can see pending ones on [Security](/security) and leave before they apply.` },
+      { kind: "table", caption: "Admin changes", head: ["Change", "When it applies"], rows: [
+        ["Shorter Pyth price age limit, longer safety timelocks, fewer rollup validators", "At once"],
+        ["New market (its own pool; others are not affected)", "At once"],
+        ["Longer Pyth price age limit", `After ${DOC_FACTS.adminDelayHours} hours`],
+        ["Shorter safety timelocks", `After ${DOC_FACTS.adminDelayHours} hours`],
+        ["Adding a rollup validator", `After ${DOC_FACTS.adminDelayHours} hours`],
+        ["Replacing the liquidation keeper (it can see new private positions)", `After ${DOC_FACTS.adminDelayHours} hours`],
+        ["Handing the admin role to another key or a multisig", `After ${DOC_FACTS.adminDelayHours} hours, signed by the new admin`],
+      ] },
+      { kind: "p", text: "Once the wait is over, anyone can apply a change. The admin can withdraw it before then. The signer for the PRIVTEST demo market's prices can still be replaced at once, so a leaked key can be swapped out quickly; no real market uses it." },
       { kind: "callout", tone: "warning", title: "Devnet only", text: "Stalkit runs only on Solana devnet with test money. It has not been audited." },
     ],
   },

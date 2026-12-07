@@ -82,6 +82,15 @@ describe("private mode", () => {
     expect(program.coder.accounts.decode("privacyConfig", data(PRIVACY_CONFIG)).keeper.equals(keeper.publicKey)).toBe(true);
     await fails(send([px.setKeeper(bob.publicKey, bob.publicKey)], bob), "ConstraintHasOne");
   });
+  it("replacing the keeper (who sees new private accounts) waits ADMIN_DELAY", async () => {
+    await fails(send([px.setKeeper(admin.publicKey, bob.publicKey)], admin), "NeedsTimelock");
+    const swap = perp.adminChange.keeper(bob.publicKey);
+    await send([ix.proposeChange(admin.publicKey, swap)], admin);
+    await fails(send([ix.applyChange(admin.publicKey, swap)], bob), "Timelocked");
+    { const c = svm.getClock(); c.unixTimestamp += BigInt(perp.ADMIN_DELAY); svm.setClock(c); }
+    await send([ix.applyChange(admin.publicKey, swap)], bob);
+    expect(program.coder.accounts.decode("privacyConfig", data(PRIVACY_CONFIG)).keeper.equals(bob.publicKey)).toBe(true);
+  });
 
   it("a private slot on Solana holds nothing that points to the owner", async () => {
     const a = raw(slots[0].address)!;

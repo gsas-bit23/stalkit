@@ -28,6 +28,37 @@ export const traderPda = (w: PublicKey) => pda("trader", w.toBytes());
 export const agentSessionPda = (w: PublicKey) => pda("agent", w.toBytes());
 export const erLedgerPda = (w: PublicKey) => pda("er_ledger", w.toBytes());
 export const positionPda = (w: PublicKey, id: BN) => pda("position", w.toBytes(), id.toArrayLike(Buffer, "le", 8));
+const PRIVACY_CONFIG_PDA = pda("privacy_config");
+
+// ------------------------------------------------------------------ timelocked admin changes
+
+/** programs/solperp/src/lib.rs ADMIN_DELAY: seconds between propose_change and apply_change. */
+export const ADMIN_DELAY = 86_400;
+/** A change that weakens a protection or moves the admin role; it waits ADMIN_DELAY in a public proposal. */
+export type AdminChange =
+  | { delays: { transferDelay: BN; backupDelay: BN } }
+  | { validators: { validators: PublicKey[] } }
+  | { keeper: { keeper: PublicKey } }
+  | { admin: { admin: PublicKey } }
+  | { maxPriceAge: { market: number; maxAge: number } };
+export const adminChange = {
+  delays: (transferDelay: number, backupDelay: number): AdminChange => ({ delays: { transferDelay: new BN(transferDelay), backupDelay: new BN(backupDelay) } }),
+  /** Padded to 8 with the default key (empty slot), like the on-chain list. */
+  validators: (list: PublicKey[]): AdminChange => ({ validators: { validators: [...list, ...Array(Math.max(0, 8 - list.length)).fill(PublicKey.default)] } }),
+  keeper: (keeper: PublicKey): AdminChange => ({ keeper: { keeper } }),
+  admin: (admin: PublicKey): AdminChange => ({ admin: { admin } }),
+  maxPriceAge: (market: number, maxAge: number): AdminChange => ({ maxPriceAge: { market, maxAge } }),
+};
+const CHANGE_KINDS = ["delays", "validators", "keeper", "admin", "maxPriceAge"] as const;
+export type AdminChangeKind = (typeof CHANGE_KINDS)[number];
+export const changeKind = (c: AdminChange): AdminChangeKind => Object.keys(c)[0] as AdminChangeKind;
+/** The proposal PDA key: kind, then the market index (0 for protocol-wide changes). */
+export const changeKey = (c: AdminChange): number[] => {
+  const kind = CHANGE_KINDS.indexOf(changeKind(c));
+  const market = "maxPriceAge" in c ? c.maxPriceAge.market : 0;
+  return [kind, market & 0xff, market >> 8];
+};
+export const proposalPda = (c: AdminChange) => pda("proposal", Uint8Array.from(changeKey(c)));
 export const tokenAccount = (w: PublicKey) => getAssociatedTokenAddressSync(MINT, w, true);
 
 const scaled = (n: number, by: number) => new BN(BigInt(Math.round(n * by)).toString());
@@ -139,6 +170,23 @@ export function instructions(p: PerpProgram) {
       m.quotePrice(venue === "l1" ? 0 : venue === "er" ? 1 : 2).accountsPartial({ market: new PublicKey(market), oracle: ORACLE, instructions: SYSVAR_INSTRUCTIONS_PUBKEY, priceFeed: priceFeedOf(market, venue) }).instruction(),
     setDelays: (admin: PublicKey, transferDelay: number, backupDelay: number) =>
       m.setDelays(new BN(transferDelay), new BN(backupDelay)).accountsPartial({ admin, protocol: PROTOCOL }).instruction(),
+    /** Admin: publishes a timelocked change. Anyone may apply it ADMIN_DELAY later. */
+    proposeChange: (admin: PublicKey, change: AdminChange) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Anchor's generated enum type is a union of optional keys
+      m.proposeChange(change as any).accountsPartial({ admin, protocol: PROTOCOL, proposal: proposalPda(change) }).instruction(),
+    cancelChange: (admin: PublicKey, change: AdminChange) =>
+      m.cancelChange(changeKey(change)).accountsPartial({ admin, protocol: PROTOCOL, proposal: proposalPda(change) }).instruction(),
+    /** Anyone, after the delay. `admin` is the current admin (refunded the rent); an admin handover is signed by the new admin. */
+    applyChange: (admin: PublicKey, change: AdminChange) => {
+      const k = changeKind(change);
+      return m.applyChange(changeKey(change)).accountsPartial({
+        protocol: PROTOCOL, proposal: proposalPda(change), admin,
+        validatorAllowlist: k === "validators" ? VALIDATORS : null,
+        privacyConfig: k === "keeper" ? PRIVACY_CONFIG_PDA : null,
+        market: "maxPriceAge" in change ? marketPda(change.maxPriceAge.market) : null,
+        newAdmin: "admin" in change ? change.admin.admin : null,
+      }).instruction();
+    },
     setOracle: (admin: PublicKey, signer: PublicKey, maxPriceAge: number) =>
       m.setOracle(signer, new BN(maxPriceAge)).accountsPartial({ admin, protocol: PROTOCOL, oracle: ORACLE }).instruction(),
     initTrader: (payer: PublicKey, wallet: PublicKey) => m.initTrader().accounts({ payer, wallet }).instruction(),
@@ -316,6 +364,19 @@ export async function erReservable(p: PerpProgram, market: string, collateral: B
   const solanaOi = BN.max(BN.max(m.oiLong.sub(m.erLong), new BN(0)), BN.max(m.oiShort.sub(m.erShort), new BN(0)));
   const limits = [cap.sub(m.oiLong), cap.sub(m.oiShort), m.pool.sub(solanaOi), collateral.muln(m.params.maxLeverage)];
   return BN.max(limits.reduce((a, b) => BN.min(a, b)), new BN(0));
+}
+/** Pending timelocked admin changes, soonest first. */
+export async function fetchAdminChanges(p: PerpProgram): Promise<{ change: AdminChange; readyAt: number }[]> {
+  const all = await p.account.proposal.all();
+  return all.map((a) => ({ change: a.account.change as AdminChange, readyAt: a.account.readyAt.toNumber() })).sort((a, b) => a.readyAt - b.readyAt);
+}
+/** One line, in plain words. */
+export function describeAdminChange(c: AdminChange): string {
+  if ("delays" in c) return `Shorter safety timelocks: transfers ${c.delays.transferDelay} s, backup changes ${c.delays.backupDelay} s`;
+  if ("validators" in c) return `New rollup validator list: ${c.validators.validators.filter((v) => !v.equals(PublicKey.default)).map((v) => v.toBase58()).join(", ")}`;
+  if ("keeper" in c) return `New privacy keeper (can see new private positions): ${c.keeper.keeper.toBase58()}`;
+  if ("admin" in c) return `New admin: ${c.admin.admin.toBase58()}`;
+  return `${MARKETS.find((m) => m.index === c.maxPriceAge.market)?.symbol ?? `Market ${c.maxPriceAge.market}`} accepts Pyth prices up to ${c.maxPriceAge.maxAge} s old`;
 }
 export async function fetchErLedger(p: PerpProgram, wallet: PublicKey): Promise<ErLedger | null> {
   const l = await p.account.erLedger.fetchNullable(erLedgerPda(wallet));
