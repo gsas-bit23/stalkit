@@ -13,6 +13,7 @@ import { DocLink, Hint } from "@/components/hint";
 import { EXECUTION_LABEL } from "@/lib/private-er";
 import { PRIVATE_SLOT_COUNT } from "@/lib/privacy/program";
 import { ER_SLOT_IDS } from "@/lib/er";
+import { marketOf, rollupOnlyOpen } from "@/lib/perp";
 import { MODE_HELPER, MODE_VISIBILITY, MODES, modeGate, syncTradeUrl, type ExecutionMode } from "@/lib/trade-modes";
 
 type Choice = ExecutionMode;
@@ -24,8 +25,10 @@ export function useExecutionChoice() {
   const active: Choice | null = erDelegated ? (erVenue === "private" ? "private" : "fast") : null;
   const choice: Choice = active && fastMode ? active : !fastMode ? "standard" : priv.fastVenue === "private" ? "private" : "fast";
   const gates = Object.fromEntries(MODES.map((c) => [c, modeGate(c, market, erOk)])) as Record<Choice, ReturnType<typeof modeGate>>;
-  /** Without a live session, a market the rollups cannot price simply trades in Standard. */
-  const effective: Choice = !active && !gates[choice].ok ? "standard" : choice;
+  /** Without a live session, a market the rollups cannot price simply trades in Standard, and a rollup-only
+   *  market (no Solana price) shows the rollup mode it will trade in once a session starts. */
+  const rollupPick: Choice = priv.fastVenue === "private" ? "private" : "fast";
+  const effective: Choice = active || gates[choice].ok ? choice : gates.standard.ok ? "standard" : gates[rollupPick].ok ? rollupPick : choice;
   const canPick = (c: Choice) => {
     if (active && c !== active && c !== "standard") return { ok: false as const, reason: `Exit your ${EXECUTION_LABEL[active]} session first` };
     return gates[c];
@@ -44,7 +47,8 @@ export function useExecutionChoice() {
 export function ModeSelector() {
   const { lastLatencyMs } = useApp();
   const { active, effective, gates, canPick, pick } = useExecutionChoice();
-  const gated = !gates.fast.ok ? gates.fast.reason : null;
+  const gated = !gates.fast.ok ? gates.fast.reason : !gates.standard.ok ? gates.standard.reason : null;
+  const exitHint = active && !gates.fast.ok && gates.standard.ok;
   const vis = MODE_VISIBILITY[effective];
   return (
     <div className="mb-4" data-testid="mode-selector">
@@ -87,7 +91,7 @@ export function ModeSelector() {
           );
         })}
       </div>
-      {gated && <p className="mt-2 text-xs text-dim" data-testid="mode-gate-reason">{gated}{active ? " Exit your session to trade it." : ""}</p>}
+      {gated && <p className="mt-2 text-xs text-dim" data-testid="mode-gate-reason">{gated}{exitHint ? " Exit your session to trade it." : ""}</p>}
       <details className="mt-2 text-xs">
         <summary className="flex min-h-[44px] cursor-pointer items-center font-medium text-dim hover:text-ink lg:min-h-[32px]">What&apos;s visible in this mode</summary>
         <div className="mt-1 space-y-1.5 rounded-xl border border-line/70 bg-bg/70 p-2.5 text-dim">
@@ -107,6 +111,7 @@ export function ExecutionCard() {
   const members = 2 + (trader?.backup ? 1 : 0) + (agentSession ? 1 : 0) + viewers.length; // you + keeper + backup + session key + viewers
   const total = active === "private" ? PRIVATE_SLOT_COUNT : ER_SLOT_IDS.length;
   const openPrivate = positions.filter((p) => erSlotAddresses.includes(p.address)).length;
+  const stuck = [...new Set(rollupOnlyOpen(positions, erSlotAddresses).map((p) => marketOf(p).symbol))];
   const shown = active ?? effective;
   const badge = active ? EXECUTION_LABEL[active] : "No session";
   return (
@@ -134,10 +139,13 @@ export function ExecutionCard() {
                 <p className="text-xs text-dim">Exiting makes your net balance public.</p>
               </>
             ) : (
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <Button tone="ghost" onClick={() => commitErSession(false)}>Commit to Solana</Button>
-                <Button tone="plain" onClick={() => commitErSession(true)}>Exit &amp; settle</Button>
-              </div>
+              <>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <Button tone="ghost" onClick={() => commitErSession(false)}>Commit to Solana</Button>
+                  <Button tone="plain" disabled={stuck.length > 0} onClick={() => commitErSession(true)}>Exit &amp; settle</Button>
+                </div>
+                {stuck.length > 0 && <p className="text-xs text-dim" data-testid="exit-blocked">Close your {stuck.join(" and ")} position{stuck.length > 1 ? "s" : ""} to exit: {stuck.join(" and ")} trades in Fast and Private only. <DocLink to="rollup-only" /></p>}
+              </>
             )}
           </>
         ) : (

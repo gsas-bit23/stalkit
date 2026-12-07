@@ -136,6 +136,13 @@ function StatusChip({ status, note }: { status?: MarketRow["status"]; note?: str
       </span>
     );
   }
+  if (status === "rollup-only") {
+    return (
+      <span className={`${styles.statusChip} ${styles.statusStandard}`} title={note ?? "MagicBlock Fast and Private only"}>
+        Fast / Private only
+      </span>
+    );
+  }
   return (
     <span
       className={`${styles.statusChip} ${styles.statusStandard}`}

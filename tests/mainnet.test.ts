@@ -79,7 +79,11 @@ describe("market icons", () => {
   it("every live market has an icon, BTC and ETH included, even when Helius is down", async () => {
     vi.stubGlobal("fetch", async () => new Response("nope", { status: 500 }));
     const t = (await marketTokens()) as Record<string, { name: string; logo: string | null }>;
-    for (const m of LIVE_MARKETS) expect(t[m.symbol]?.logo, m.symbol).toMatch(/^\/tokens\/[a-z]+\.webp$/);
+    // HYPE has no Solana token and no bundled logo: the table shows its letters instead.
+    for (const m of LIVE_MARKETS) {
+      if (m.symbol === "HYPE") expect(t.HYPE?.logo).toBeNull();
+      else expect(t[m.symbol]?.logo, m.symbol).toMatch(/^\/tokens\/[a-z]+\.webp$/);
+    }
     expect(t.BTC.name).toBe("Bitcoin");
   });
   it("BTC and ETH take their logo from logoMint, keeping their own name", async () => {

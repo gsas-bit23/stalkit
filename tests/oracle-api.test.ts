@@ -4,7 +4,7 @@ import { Keypair } from "@solana/web3.js";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
 import { encodePrice, isFreshEnough, pickFreshCached, type SignedPrice } from "../lib/oracle";
-import { LIVE_MARKETS, marketPriceFeeds, MARKETS, type Market } from "../lib/perp";
+import { marketPriceFeeds, MARKETS, ROLLUP_ONLY_MARKETS, STANDARD_MARKETS, type Market } from "../lib/perp";
 
 vi.mock("server-only", () => ({}));
 vi.mock("../lib/server/db", () => ({ db: async () => 0 }));
@@ -23,7 +23,7 @@ function account(m: Market, o: { owner?: string; verified?: number; feed?: strin
 }
 
 /** Flat list of (market, shardIndex, key) matching signedPrices() order. */
-const slots = LIVE_MARKETS.flatMap((m) => marketPriceFeeds(m).map((k, shard) => ({ m, shard, k })));
+const slots = STANDARD_MARKETS.flatMap((m) => marketPriceFeeds(m).map((k, shard) => ({ m, shard, k })));
 const slotRange = (m: Market) => {
   const start = slots.findIndex((s) => s.m.symbol === m.symbol);
   const count = marketPriceFeeds(m).length;
@@ -58,7 +58,7 @@ describe("signed price route", () => {
   });
 
   it("picks and signs the freshest valid shard among all tracked accounts for a market", async () => {
-    const btc = LIVE_MARKETS.find((m) => m.symbol === "BTC")!;
+    const btc = STANDARD_MARKETS.find((m) => m.symbol === "BTC")!;
     const { start, count } = slotRange(btc);
     expect(count).toBeGreaterThanOrEqual(2);
     // Make shard 1 fresher than shard 0
@@ -72,7 +72,7 @@ describe("signed price route", () => {
   });
 
   it("skips invalid freshest shard and falls back to the next freshest valid shard", async () => {
-    const eth = LIVE_MARKETS.find((m) => m.symbol === "ETH")!;
+    const eth = STANDARD_MARKETS.find((m) => m.symbol === "ETH")!;
     const { start } = slotRange(eth);
     // Shard 0 is newer but only partially verified (d[40] = 0); shard 1 is valid
     accounts[start] = account(eth, { publishTime: NOW, verified: 0, price: 399900000000n });
@@ -85,12 +85,15 @@ describe("signed price route", () => {
 
   it("returns every live market from a single cached upstream call", async () => {
     const [a] = await Promise.all([get(), get(), get("?symbol=JUP")]);
-    expect(JSON.parse(a.text).map((p: SignedPrice) => p.symbol)).toEqual(LIVE_MARKETS.map((m) => m.symbol));
+    expect(JSON.parse(a.text).map((p: SignedPrice) => p.symbol)).toEqual(STANDARD_MARKETS.map((m) => m.symbol));
+    // HYPE and RAY have stale mainnet Pyth accounts: never signed, they trade on MagicBlock's Lazer feed only.
+    expect(ROLLUP_ONLY_MARKETS.map((m) => m.symbol).sort()).toEqual(["HYPE", "RAY"]);
+    for (const m of ROLLUP_ONLY_MARKETS) expect(JSON.parse(a.text).some((p: SignedPrice) => p.symbol === m.symbol)).toBe(false);
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 
   it("does not sign fake, partly verified, wrong-feed or missing accounts, or paused markets", async () => {
-    const [a, b, c, d] = LIVE_MARKETS;
+    const [a, b, c, d] = STANDARD_MARKETS;
     const setAll = (m: Market, val: object | null) => {
       const { start, count } = slotRange(m);
       for (let i = 0; i < count; i++) accounts[start + i] = val;

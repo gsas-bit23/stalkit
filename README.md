@@ -91,7 +91,7 @@ Every real market reads Pyth directly on chain. No Stalkit server can set or cha
 | Where the trade runs | Price source | Accepted when |
 |---|---|---|
 | **Standard** (Solana) | The market's Pyth receiver `PriceUpdateV2` account: Pyth's account for the feed, or a newer update anyone posts | Fully Wormhole-verified, the market's feed id, no older than the market's age limit (devnet: **35 seconds** for BTC and ETH, **60** for the rest), not older than the last price this market used, confidence at most 1% |
-| **Fast / Private** (MagicBlock ER) | MagicBlock's real-time oracle (Pyth Lazer) for markets with a Lazer feed (SOL, BTC, ETH, JUP, PYTH, JTO); otherwise the ER's copy of the Solana account | Lazer: at most 10 seconds old, confidence at most 1% |
+| **Fast / Private** (MagicBlock ER) | MagicBlock's real-time oracle (Pyth Lazer) for markets with a Lazer feed (SOL, BTC, ETH, HYPE, JUP, PYTH, RAY, JTO); otherwise the ER's copy of the Solana account | Lazer: at most 10 seconds old, confidence at most 1% |
 
 Entry and exit prices include the confidence interval, against the trader. A price may be up to 10 seconds ahead of the validator's clock, because ER and Solana clocks differ slightly.
 
@@ -103,7 +103,7 @@ What to know:
 - **A long window lets a trader pick among recent prices.** Any verified update for the feed is valid, so within the window a trader can choose a price up to a minute old, though a market's price never moves back in time. That is acceptable on devnet only. **Mainnet will use Pyth Pro (Lazer)**, whose signed prices are milliseconds old, with a window of a few seconds. The admin can set a market's limit between 5 and 60 seconds with `set_max_price_age`, at once and without a timelock.
 - **Fast mode trusts MagicBlock's pusher.** MagicBlock's oracle does not check Pyth Lazer's signatures on chain; the program checks the account's address, owner and age.
 - **BTC and ETH use community-maintained Pyth price accounts** (push oracle shard 7), because Pyth [stopped updating its own](https://dev-forum.pyth.network/t/deprecation-notice-push-feeds-solana-november-15th-2026/863) in November 2026. They hold genuine Pyth prices and pass the same checks as the others. If whoever updates them stops, Standard positions on those markets cannot be closed until it resumes or someone posts an update.
-- **HYPE and RAY are paused.** They are on chain, but nobody keeps a price account for them fresh. `scripts/scan-feeds.ts` finds and checks such accounts.
+- **HYPE and RAY trade in Fast and Private only** (`rollupOnly` in `lib/markets.json`). Nobody keeps their Solana Pyth account fresh (`scripts/scan-feeds.ts` checks), but MagicBlock's Lazer feed inside the rollups is live. The server does not sign them, the app shows the rollup price, and Standard trades are not offered. A Fast session cannot **Exit & settle** while a HYPE or RAY position is open, because on Solana it could be neither closed nor liquidated. The app enforces this; the program does not, so a client that undelegates such a position leaves it on Solana with no fresh price to close it at.
 - **Liquidators** pass the market's Pyth account (posting a newer update first if needed) with `liquidate`. Use one market per transaction, because feeds refresh at different moments.
 - **One exception: the PRIVTEST demo market** (devnet liquidation demo only) uses prices signed by this app's server (`/api/oracle/price`), carried as an Ed25519 instruction. There you trust the signer. No real market reads them.
 

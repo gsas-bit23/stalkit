@@ -6,6 +6,7 @@ import { MODE_VISIBILITY, modeGate, parseMarketParam, parseModeParam, rowStatusF
 
 const SOL = { symbol: "SOL" };
 const PAUSED = { symbol: "HYPE", paused: true };
+const ROLLUP = { symbol: "HYPE", rollupOnly: true };
 
 describe("?mode= parsing", () => {
   it("accepts the three modes, case-insensitive and trimmed", () => {
@@ -25,12 +26,37 @@ describe("?market= parsing", () => {
     expect(parseMarketParam("eth-perp", MARKETS)?.symbol).toBe("ETH");
   });
   it("never selects paused or unknown markets", () => {
-    const paused = MARKETS.filter((m) => m.paused);
-    expect(paused.length).toBeGreaterThan(0);
-    for (const m of paused) expect(parseMarketParam(m.symbol, MARKETS)).toBeNull();
+    for (const m of MARKETS.filter((x) => x.paused)) expect(parseMarketParam(m.symbol, MARKETS)).toBeNull();
+    expect(parseMarketParam("HYPE", [{ symbol: "HYPE", paused: true }])).toBeNull();
     expect(parseMarketParam("DOGE", MARKETS)).toBeNull();
     expect(parseMarketParam("", MARKETS)).toBeNull();
     expect(parseMarketParam(null, MARKETS)).toBeNull();
+  });
+});
+
+describe("rollup-only markets (HYPE, RAY)", () => {
+  it("are listed as rollup-only, not paused, and selectable by URL", () => {
+    const rollup = MARKETS.filter((m) => m.rollupOnly).map((m) => m.symbol).sort();
+    expect(rollup).toEqual(["HYPE", "RAY"]);
+    for (const s of rollup) {
+      expect(MARKETS.find((m) => m.symbol === s)!.paused).toBeFalsy();
+      expect(parseMarketParam(s, MARKETS)?.symbol).toBe(s);
+    }
+  });
+  it("trade in Fast and Private, never in Standard", () => {
+    const g = modeGate("standard", ROLLUP, true);
+    expect(g.ok).toBe(false);
+    if (!g.ok) expect(g.reason).toContain("only");
+    expect(modeGate("fast", ROLLUP, true).ok).toBe(true);
+    expect(modeGate("private", ROLLUP, null).ok).toBe(true);
+    const noPrice = modeGate("fast", ROLLUP, false);
+    expect(noPrice.ok).toBe(false);
+    if (!noPrice.ok) expect(noPrice.reason).not.toContain(EXECUTION_LABEL.standard);
+  });
+  it("show as rollup-only in Standard, live in a rollup mode, paused when the rollup has no price", () => {
+    expect(rowStatusForMode({ status: "rollup-only" }, "standard", ROLLUP, true).status).toBe("rollup-only");
+    expect(rowStatusForMode({ status: "rollup-only" }, "fast", ROLLUP, true)).toEqual({ status: "live" });
+    expect(rowStatusForMode({ status: "rollup-only" }, "private", ROLLUP, false).status).toBe("paused");
   });
 });
 

@@ -99,12 +99,20 @@ function useAppState() {
         map[s.market] = { price: Number(s.price) * 10 ** s.expo, conf: Number(s.conf) * 10 ** s.expo, publishedAt: localTime(s) };
       }
       signedPricesRef.current = signed;
-      setPrices(map);
+      // Keep the rollup-only prices the other poll wrote; the server signs Standard markets only.
+      setPrices((prev) => {
+        for (const m of perp.ROLLUP_ONLY_MARKETS) if (prev[m.address]) map[m.address] = prev[m.address];
+        return map;
+      });
     }).catch(() => {});
+    // Fast/Private-only markets (no fresh Solana Pyth account): their price is MagicBlock's Lazer feed in the rollup.
+    const rollupTick = () => document.hidden || perp.ROLLUP_ONLY_MARKETS.length === 0 ? undefined : perp.fetchRollupPrices(asiaConn)
+      .then((rollup) => setPrices((prev) => ({ ...prev, ...rollup }))).catch(() => {});
     tick();
-    const t = setInterval(tick, 2000);
-    return () => clearInterval(t);
-  }, []);
+    rollupTick();
+    const t = setInterval(tick, 2000), r = setInterval(rollupTick, 3000);
+    return () => { clearInterval(t); clearInterval(r); };
+  }, [asiaConn]);
 
   // ---- prefetch priority fee (20s) and recent blockhash (15s) in the background
   useEffect(() => {
@@ -554,6 +562,12 @@ function useAppState() {
       setToast({ text: "Private sessions never snapshot to Solana. Close your positions, then Exit & settle.", kind: "error" });
       return false;
     }
+    const stuck = undelegate ? perp.rollupOnlyOpen(chain.positions, chain.erSlotAddresses) : [];
+    if (stuck.length > 0) {
+      const names = [...new Set(stuck.map((p) => perp.marketOf(p).symbol))].join(" and ");
+      setToast({ text: `Close your ${names} position${stuck.length === 1 ? "" : "s"} first: ${names} trades in Fast and Private only.`, kind: "error" });
+      return false;
+    }
     // Do NOT collapse this into a single 8-PDA commit_er (trader + er_ledger + 6 slots):
     // MagicBlock's ScheduleCommit finalize stage exceeds the 64 account-lock limit
     // (custom program error 0xa0000002 / 2684354562, 71-72 locks) above ~4 PDAs per commit.
@@ -591,7 +605,7 @@ function useAppState() {
       }
     }
     return true;
-  }, [publicKey, chain.erSlotAddresses, chain.erVenue, sendEr, ix, connection, program, send, refresh]);
+  }, [publicKey, chain.positions, chain.erSlotAddresses, chain.erVenue, sendEr, ix, connection, program, send, refresh]);
 
   /** Mid-session backup rescue in ER: reassigns positions & locks collateral in ER, undelegates, then claims on L1. */
   const rescueInErFlow = useCallback(async (wallet: PublicKey, backup: PublicKey, slotAddresses: string[], venue: Venue | null = null) => {
