@@ -8,7 +8,7 @@
  *  APP_URL=http://localhost:3077 pnpm tsx scripts/e2e-private.ts
  *  Log: ../solperp-notes/privacy-full/e2e-private.log (tokens redacted). */
 import { existsSync } from "node:fs";
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { Keypair, LAMPORTS_PER_SOL, PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import nacl from "tweetnacl";
 import { DELEGATION_PROGRAM_ID, ER_RPC_URL, waitForOwner } from "../lib/er";

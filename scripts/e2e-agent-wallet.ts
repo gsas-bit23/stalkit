@@ -7,7 +7,7 @@
  *
  * Run: pnpm tsx scripts/e2e-agent-wallet.ts
  */
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { Keypair, LAMPORTS_PER_SOL, PublicKey, SYSVAR_INSTRUCTIONS_PUBKEY, SystemProgram, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import { priorityFee } from "../lib/fees";
 import { fetchAgentSession, fetchTrader, positionPda, PROTOCOL, AUTHORITY, VAULT, ORACLE, traderPda, tokenAccount, qty, usd } from "../lib/perp";

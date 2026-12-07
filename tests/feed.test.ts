@@ -1,6 +1,7 @@
 /** Profile "Stalkit trades" feed: this program's own history decoded with the IDL (lib/server/portfolio.ts). */
 import { describe, expect, it, vi } from "vitest";
-import { BN, BorshInstructionCoder } from "@coral-xyz/anchor";
+import { BorshInstructionCoder } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { Connection, Keypair } from "@solana/web3.js";
 import bs58 from "bs58";
 import { getProgram, MARKETS, PROGRAM_ID, traderPda } from "../lib/perp";

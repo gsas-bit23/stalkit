@@ -1,6 +1,6 @@
 /** Full rescue story with three fresh wallets: the owner, the thief (who holds the owner's key), the backup.
  *  The owner has positions on two markets (default SOL and JUP; pass two other symbols to change them). */
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { Keypair } from "@solana/web3.js";
 import assert from "node:assert/strict";
 import { chmodSync, writeFileSync } from "node:fs";

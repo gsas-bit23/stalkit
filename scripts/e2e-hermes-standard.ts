@@ -4,7 +4,7 @@
  *  pnpm tsx scripts/e2e-hermes-standard.ts [SYMBOL ...]   (default ETH JUP)
  *  Log: /workspace/solperp-notes/v2/e2e-hermes-standard.txt */
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 import { Keypair, LAMPORTS_PER_SOL, type TransactionInstruction } from "@solana/web3.js";
 import { DELEGATION_PROGRAM_ID } from "../lib/er";
 import * as perp from "../lib/perp";

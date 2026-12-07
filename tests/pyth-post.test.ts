@@ -7,7 +7,7 @@ import { MARKETS, PROGRAM_ID, getProgram, instructions, positionPda, qty, usd, p
 import { pythFeedAccount } from "@/lib/price-feeds";
 import { buildPostedPriceTxs, consumerTxIndex, feedReplacements, fetchPythUpdates, hermesLatestUrl, parseHermesLatest, swapFeedAccounts } from "@/lib/pyth-post";
 import { assembleVaa, decodeUpdates, encodeAccumulator, vaaChunks, type JsonTx } from "@/lib/pyth-relay";
-import { BN } from "@coral-xyz/anchor";
+import BN from "bn.js";
 
 const JUP = MARKETS.find((m) => m.symbol === "JUP")!;
 const update = (() => {
