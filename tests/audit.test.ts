@@ -11,6 +11,8 @@ import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } f
 import * as perp from "../lib/perp";
 import { lazerFeedAccount, MAGICBLOCK_ORACLE, PRICE_UPDATE_V2, PRICE_UPDATE_V3, PYTH_RECEIVER, pythFeedAccount } from "../lib/price-feeds";
 import { MARKETS, qty, usd, type Market, type PositionRef } from "../lib/perp";
+import { ER_VALIDATOR } from "../lib/er";
+import { privacyInstructions, TEE_VALIDATOR } from "../lib/privacy/program";
 
 const SO = "target/deploy/solperp.so";
 if (!existsSync(SO)) throw new Error("run `anchor build` first");
@@ -186,5 +188,51 @@ describe("audit #4: remove_margin must not let the trader pick the price source"
     await send([ix.removeMargin(alice.publicKey, { address: perp.positionPda(alice.publicKey, id).toBase58(), market: SMALL.address }, usd(50))], alice);
     const { vault, sum } = invariant([alice, bob], [SOL, MARKETS[1], SMALL]);
     expect(vault).toBe(sum);
+  });
+});
+
+describe("audit #3: accounts can only be delegated to an approved ER validator", () => {
+  const pxi = privacyInstructions(program);
+  const rogue = Keypair.generate().publicKey;
+  /** The check runs before the CPI into MagicBlock's delegation program (not loaded here), so an approved
+   *  validator gets past it and then fails on the missing program: anything but ValidatorNotAllowed. */
+  const passesCheck = async (p: Promise<unknown>) => {
+    const err = await p.then(() => null, (e: Error) => e.message);
+    expect(err ?? "").not.toContain("ValidatorNotAllowed");
+    expect(err ?? "").not.toContain("AccountNotInitialized");
+  };
+  it("only the admin sets the list: at most 8, no empty keys", async () => {
+    await fails(send([ix.setValidators(alice.publicKey, [ER_VALIDATOR])], alice), "ConstraintHasOne");
+    await fails(send([ix.setValidators(admin.publicKey, Array.from({ length: 9 }, () => Keypair.generate().publicKey))], admin), "BadWallet");
+    await fails(send([ix.setValidators(admin.publicKey, [PublicKey.default])], admin), "BadWallet");
+    await send([ix.setValidators(admin.publicKey, [ER_VALIDATOR, TEE_VALIDATOR])], admin);
+    const list = decode("validatorAllowlist", perp.VALIDATORS).validators as PublicKey[];
+    expect(list.filter((k) => !k.equals(PublicKey.default)).map((k) => k.toBase58())).toEqual([ER_VALIDATOR.toBase58(), TEE_VALIDATOR.toBase58()]);
+  });
+  it("no account can be delegated before the list exists", async () => {
+    await fails(send([ix.delegateAccount(alice.publicKey, 0, perp.traderPda(alice.publicKey), ER_VALIDATOR)], alice), "AccountNotInitialized");
+  });
+  it("delegate_account refuses an unlisted validator and none at all, for Trader, ErLedger and Position", async () => {
+    await send([ix.setValidators(admin.publicKey, [ER_VALIDATOR, TEE_VALIDATOR])], admin);
+    const w = alice.publicKey, id = new BN(nextId++);
+    await send([ix.initPositionSlot(w, id)], alice);
+    for (const [kind, pda] of [[0, perp.traderPda(w)], [1, perp.erLedgerPda(w)], [2, perp.positionPda(w, id)]] as const) {
+      await fails(send([ix.delegateAccount(w, kind, pda, rogue, id)], alice), "ValidatorNotAllowed");
+      await fails(send([ix.delegateAccount(w, kind, pda, null, id)], alice), "ValidatorNotAllowed");
+    }
+    await passesCheck(send([ix.delegateAccount(w, 0, perp.traderPda(w), ER_VALIDATOR)], alice));
+  });
+  it("the private-mode delegations are held to the same list", async () => {
+    await send([ix.setValidators(admin.publicKey, [ER_VALIDATOR, TEE_VALIDATOR])], admin);
+    await fails(send([pxi.delegatePrivateAccount(alice.publicKey, 0, rogue)], alice), "ValidatorNotAllowed");
+    const seed = new Uint8Array(32).fill(7);
+    await send([pxi.initPrivateSlot(alice.publicKey, seed)], alice);
+    await fails(send([pxi.delegatePrivateSlot(alice.publicKey, seed, rogue)], alice), "ValidatorNotAllowed");
+    await passesCheck(send([pxi.delegatePrivateAccount(alice.publicKey, 0, TEE_VALIDATOR)], alice));
+  });
+  it("removing a validator from the list stops new delegations to it", async () => {
+    await send([ix.setValidators(admin.publicKey, [ER_VALIDATOR, TEE_VALIDATOR])], admin);
+    await send([ix.setValidators(admin.publicKey, [TEE_VALIDATOR])], admin);
+    await fails(send([ix.delegateAccount(alice.publicKey, 0, perp.traderPda(alice.publicKey), ER_VALIDATOR)], alice), "ValidatorNotAllowed");
   });
 });

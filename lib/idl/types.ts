@@ -1215,6 +1215,28 @@ export type Solperp = {
           "signer": true
         },
         {
+          "name": "validatorAllowlist",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  108,
+                  105,
+                  100,
+                  97,
+                  116,
+                  111,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "bufferPda",
           "writable": true,
           "pda": {
@@ -1401,6 +1423,28 @@ export type Solperp = {
           "signer": true
         },
         {
+          "name": "validatorAllowlist",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  108,
+                  105,
+                  100,
+                  97,
+                  116,
+                  111,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "bufferPda",
           "writable": true,
           "pda": {
@@ -1581,6 +1625,28 @@ export type Solperp = {
           "name": "payer",
           "writable": true,
           "signer": true
+        },
+        {
+          "name": "validatorAllowlist",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  108,
+                  105,
+                  100,
+                  97,
+                  116,
+                  111,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
         },
         {
           "name": "bufferPda",
@@ -4190,6 +4256,89 @@ export type Solperp = {
       ]
     },
     {
+      "name": "setValidators",
+      "docs": [
+        "Admin: the ER validators accounts may be delegated to (at most MAX_VALIDATORS; replaces the list).",
+        "Without it, whoever holds a stolen key could delegate the Trader and Positions to a validator that never",
+        "runs or gives them back, so neither `rescue_to_backup` (Solana) nor `rescue_in_er` could reach them."
+      ],
+      "discriminator": [
+        159,
+        87,
+        25,
+        94,
+        40,
+        172,
+        118,
+        3
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "validatorAllowlist",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  108,
+                  105,
+                  100,
+                  97,
+                  116,
+                  111,
+                  114,
+                  115
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "validators",
+          "type": {
+            "vec": "pubkey"
+          }
+        }
+      ]
+    },
+    {
       "name": "settleErMarket",
       "docs": [
         "Permissionless on L1 once `er_ledger` is undelegated: settles per-user ER pool/OI deltas into the shared `Market`."
@@ -4513,6 +4662,19 @@ export type Solperp = {
         5,
         238
       ]
+    },
+    {
+      "name": "validatorAllowlist",
+      "discriminator": [
+        157,
+        167,
+        114,
+        60,
+        118,
+        214,
+        46,
+        193
+      ]
     }
   ],
   "errors": [
@@ -4690,6 +4852,11 @@ export type Solperp = {
       "code": 6034,
       "name": "priceWentBack",
       "msg": "This price is older than one this market already used, fetch a fresh one"
+    },
+    {
+      "code": 6035,
+      "name": "validatorNotAllowed",
+      "msg": "Accounts can only be delegated to an approved ER validator"
     }
   ],
   "types": [
@@ -5126,6 +5293,30 @@ export type Solperp = {
           {
             "name": "lastFaucet",
             "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "validatorAllowlist",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "validators",
+            "docs": [
+              "Default key = empty slot."
+            ],
+            "type": {
+              "array": [
+                "pubkey",
+                8
+              ]
+            }
           },
           {
             "name": "bump",

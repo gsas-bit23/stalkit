@@ -36,6 +36,9 @@ pub const AUTHORITY: &[u8] = b"market";
 pub const MIN_DELAY: i64 = 30;
 pub const MAX_DELAY: i64 = 7 * 86_400;
 pub const MAX_ER_MARKETS: usize = 8;
+/// Seed of the admin-set list of ER validators accounts may be delegated to.
+pub const VALIDATORS_SEED: &[u8] = b"validators";
+pub const MAX_VALIDATORS: usize = 8;
 
 #[ephemeral]
 #[program]
@@ -422,6 +425,7 @@ pub mod solperp {
     /// Delegates a per-user PDA to a MagicBlock ER validator:
     /// kind 0 = Trader, kind 1 = ErLedger, kind 2 = Position(id).
     pub fn delegate_account(ctx: Context<DelegateAccount>, kind: u8, id: u64, validator: Option<Pubkey>) -> Result<()> {
+        ctx.accounts.validator_allowlist.check(validator)?;
         let owner = ctx.accounts.owner.key();
         let cfg = DelegateConfig { validator, ..Default::default() };
         match kind {
@@ -612,6 +616,17 @@ pub mod solperp {
 
     // ---------------------------------------------------------------- Private mode (MagicBlock TEE)
 
+    /// Admin: the ER validators accounts may be delegated to (at most MAX_VALIDATORS; replaces the list).
+    /// Without it, whoever holds a stolen key could delegate the Trader and Positions to a validator that never
+    /// runs or gives them back, so neither `rescue_to_backup` (Solana) nor `rescue_in_er` could reach them.
+    pub fn set_validators(ctx: Context<SetValidators>, validators: Vec<Pubkey>) -> Result<()> {
+        require!(validators.len() <= MAX_VALIDATORS && !validators.contains(&Pubkey::default()), PerpError::BadWallet);
+        let mut list = [Pubkey::default(); MAX_VALIDATORS];
+        list[..validators.len()].copy_from_slice(&validators);
+        ctx.accounts.validator_allowlist.set_inner(ValidatorAllowlist { validators: list, bump: ctx.bumps.validator_allowlist });
+        Ok(())
+    }
+
     /// Admin: the keeper is a member of every private account, so it can see and liquidate positions.
     pub fn set_keeper(ctx: Context<SetKeeper>, keeper: Pubkey) -> Result<()> {
         require!(keeper != Pubkey::default(), PerpError::BadWallet);
@@ -627,6 +642,7 @@ pub mod solperp {
 
     /// L1: tops the Trader (kind 0) or ErLedger (kind 1) up with the permission rent, then delegates it.
     pub fn delegate_private_account(ctx: Context<DelegateAccount>, kind: u8, validator: Option<Pubkey>) -> Result<()> {
+        ctx.accounts.validator_allowlist.check(validator)?;
         let owner = ctx.accounts.owner.key();
         top_up(&ctx.accounts.owner, &ctx.accounts.pda, &ctx.accounts.system_program)?;
         let cfg = DelegateConfig { validator, ..Default::default() };
@@ -640,6 +656,7 @@ pub mod solperp {
 
     /// L1: tops a private slot up with the permission rent, then delegates it. Any wallet may pay.
     pub fn delegate_private_slot(ctx: Context<DelegatePrivateSlot>, seed: [u8; 32], validator: Option<Pubkey>) -> Result<()> {
+        ctx.accounts.validator_allowlist.check(validator)?;
         top_up(&ctx.accounts.payer, &ctx.accounts.pda, &ctx.accounts.system_program)?;
         let cfg = DelegateConfig { validator, ..Default::default() };
         ctx.accounts.delegate_pda(&ctx.accounts.payer, &[PRIVATE_SLOT_SEED, &seed], cfg)?;
@@ -1601,6 +1618,8 @@ pub struct InitPositionSlot<'info> {
 pub struct DelegateAccount<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
+    #[account(seeds = [VALIDATORS_SEED], bump = validator_allowlist.bump)]
+    pub validator_allowlist: Box<Account<'info, ValidatorAllowlist>>,
     /// CHECK: PDA seeds verified via invoke_signed in `delegate_account`
     #[account(mut, del)]
     pub pda: AccountInfo<'info>,
@@ -1726,6 +1745,34 @@ pub struct PrivacyConfig {
     pub bump: u8,
 }
 
+#[account]
+#[derive(InitSpace)]
+pub struct ValidatorAllowlist {
+    /// Default key = empty slot.
+    pub validators: [Pubkey; MAX_VALIDATORS],
+    pub bump: u8,
+}
+
+impl ValidatorAllowlist {
+    /// A delegation must name a validator, and it must be on the list.
+    fn check(&self, validator: Option<Pubkey>) -> Result<()> {
+        let v = validator.ok_or(error!(PerpError::ValidatorNotAllowed))?;
+        require!(v != Pubkey::default() && self.validators.contains(&v), PerpError::ValidatorNotAllowed);
+        Ok(())
+    }
+}
+
+#[derive(Accounts)]
+pub struct SetValidators<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"protocol"], bump = protocol.bump, has_one = admin)]
+    pub protocol: Account<'info, Protocol>,
+    #[account(init_if_needed, payer = admin, space = 8 + ValidatorAllowlist::INIT_SPACE, seeds = [VALIDATORS_SEED], bump)]
+    pub validator_allowlist: Account<'info, ValidatorAllowlist>,
+    pub system_program: Program<'info, System>,
+}
+
 #[derive(Accounts)]
 pub struct SetKeeper<'info> {
     #[account(mut)]
@@ -1752,6 +1799,8 @@ pub struct InitPrivateSlot<'info> {
 pub struct DelegatePrivateSlot<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
+    #[account(seeds = [VALIDATORS_SEED], bump = validator_allowlist.bump)]
+    pub validator_allowlist: Box<Account<'info, ValidatorAllowlist>>,
     /// CHECK: PDA seeds verified via invoke_signed in `delegate_private_slot`
     #[account(mut, del)]
     pub pda: AccountInfo<'info>,
@@ -1921,4 +1970,6 @@ pub enum PerpError {
     NotLiquidatable,
     #[msg("This price is older than one this market already used, fetch a fresh one")]
     PriceWentBack,
+    #[msg("Accounts can only be delegated to an approved ER validator")]
+    ValidatorNotAllowed,
 }

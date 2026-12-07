@@ -1,6 +1,10 @@
 /** One-time idempotent devnet setup: calls `set_lazer_feed` on every market in lib/markets.json that has a
- *  verified MagicBlock Lazer feed on devnet-as + devnet-tee, and ensures a SignedDemo PRIVTEST market exists. */
+ *  verified MagicBlock Lazer feed on devnet-as + devnet-tee, sets per-market price age limits and the ER validator
+ *  allowlist, and ensures a SignedDemo PRIVTEST market exists. */
+import { PublicKey } from "@solana/web3.js";
 import * as perp from "../lib/perp";
+import { ER_VALIDATOR } from "../lib/er";
+import { TEE_VALIDATOR } from "../lib/privacy/program";
 import { deployer, ix, program, send } from "./lib";
 import { TEST_FEED, testMarketInfo } from "./private-lib";
 
@@ -38,6 +42,15 @@ async function main() {
     if (want && want !== have) ages.push(ix.setMaxPriceAge(deployer.publicKey, m, want));
   }
   if (ages.length) console.log("set_max_price_age tx:", await send(`set_max_price_age x${ages.length}`, ages, deployer));
+
+  // 1c. ER validators accounts may be delegated to (delegate_account, delegate_private_*). Without the list no
+  //     account can be delegated at all, so this must run right after the program is deployed.
+  const approved = [ER_VALIDATOR, TEE_VALIDATOR];
+  const list = await program.account.validatorAllowlist.fetchNullable(perp.VALIDATORS);
+  const current = (list?.validators ?? []).filter((k: PublicKey) => !k.equals(PublicKey.default));
+  if (current.length !== approved.length || !approved.every((w) => current.some((h: PublicKey) => h.equals(w)))) {
+    console.log("set_validators tx:", await send("set_validators (ER + TEE)", [ix.setValidators(deployer.publicKey, approved)], deployer));
+  } else console.log(`ok   validator allowlist: ${approved.map((w) => w.toBase58().slice(0, 8)).join(", ")}`);
 
   // 2. Ensure a SignedDemo (kind=1) PRIVTEST market exists.
   //    (Pre-upgrade index 13 was created before oracle_cfg existed, so its kind is 0 and cannot use SignedDemo.)

@@ -20,6 +20,8 @@ export const ORACLE = pda("oracle");
 export const AUTHORITY = pda("market");
 export const marketPda = (index: number) => pda("market", u16(index));
 export const MINT = pda("mint");
+/** Admin-set list of ER validators accounts may be delegated to (set_validators). */
+export const VALIDATORS = pda("validators");
 export const VAULT = pda("vault");
 export const traderPda = (w: PublicKey) => pda("trader", w.toBytes());
 export const agentSessionPda = (w: PublicKey) => pda("agent", w.toBytes());
@@ -185,7 +187,10 @@ export function instructions(p: PerpProgram) {
       m.initPositionSlot(id).accountsPartial({ owner, position: positionPda(owner, id) }).instruction(),
     /** kind: 0 = Trader, 1 = ErLedger, 2 = Position(id) */
     delegateAccount: (owner: PublicKey, kind: 0 | 1 | 2, pdaKey: PublicKey, validator: PublicKey | null, id: BN = new BN(0)) =>
-      m.delegateAccount(kind, id, validator).accountsPartial({ owner, pda: pdaKey }).instruction(),
+      m.delegateAccount(kind, id, validator).accountsPartial({ owner, validatorAllowlist: VALIDATORS, pda: pdaKey }).instruction(),
+    /** Admin: replaces the list of ER validators accounts may be delegated to (at most 8). */
+    setValidators: (admin: PublicKey, validators: PublicKey[]) =>
+      m.setValidators(validators).accountsPartial({ admin, protocol: PROTOCOL, validatorAllowlist: VALIDATORS }).instruction(),
     erOpen: (signer: PublicKey, owner: PublicKey, market: Market, a: { id: BN; long: boolean; size: BN; margin: BN; limit?: BN }, useAgent = false) =>
       m.erOpenPosition(a.id, a.long, a.size, a.margin, a.limit ?? new BN(0)).accountsPartial({
         signer, agentSession: useAgent ? agentSessionPda(owner) : null,
