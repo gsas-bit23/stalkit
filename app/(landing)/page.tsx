@@ -88,7 +88,7 @@ export default function LandingPage() {
               ))}
             </div>
           </div>
-          <div className="studio-card relative flex aspect-[16/10] items-center justify-center overflow-hidden bg-[#F5F2FF] p-6">
+          <div className="studio-card relative flex aspect-[16/10] items-center justify-center overflow-hidden bg-bg p-6">
             <Peek pose="shh" label="Peek, Stalkit's mascot, holding a finger to its lips" className="h-[78%] w-auto" />
             <span className="absolute left-5 top-5 rounded-full border border-line bg-panel px-3 py-1 font-mono text-xs text-dim">Size ••••</span>
             <span className="absolute bottom-5 right-5 rounded-full border border-line bg-panel px-3 py-1 text-xs font-semibold text-accent-deep">Only you can see it</span>
@@ -163,7 +163,7 @@ export default function LandingPage() {
         </section>
 
         <section id="privacy-decrypt" className="mx-auto max-w-7xl px-4 sm:px-5">
-          <div className="studio-card flex flex-col gap-6 bg-gradient-to-br from-panel via-[#FAF8FF] to-raised/90 p-6 sm:p-8 md:flex-row md:items-center md:justify-between">
+          <div className="studio-card flex flex-col gap-6 bg-gradient-to-br from-panel via-tint to-raised/90 p-6 sm:p-8 md:flex-row md:items-center md:justify-between">
             <div className="min-w-0">
               <h2 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
                 <DecryptText text="Your position. Your call who sees it." className={honesty.decryptLight} />

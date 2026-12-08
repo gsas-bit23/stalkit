@@ -102,12 +102,12 @@ function Guarded({ t, mine }: { t: Protected; mine?: boolean }) {
     ix.claimErRescue(wallet, backup),
   ]);
   return (
-    <section className={`studio-card p-5 sm:p-6 ${threat && !mine ? "!border-warn !bg-[#FFFBF2]" : ""}`}>
+    <section className={`studio-card p-5 sm:p-6 ${threat && !mine ? "!border-warn !bg-warn-soft" : ""}`}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="flex flex-wrap items-center gap-2 text-lg font-bold text-ink">
             {mine ? "This wallet" : <>{short(t.wallet)}{threat ? ": funds are leaving" : " is safe"}</>}
-            {t.erDelegated && <span className="rounded-full border border-up/25 bg-[#EBFBF4] px-2.5 py-0.5 text-xs font-semibold text-up">{t.erVenue === "private" ? "MagicBlock · Private" : "MagicBlock · Fast"}</span>}
+            {t.erDelegated && <span className="rounded-full border border-up/25 bg-up-bg px-2.5 py-0.5 text-xs font-semibold text-up">{t.erVenue === "private" ? "MagicBlock · Private" : "MagicBlock · Fast"}</span>}
           </h2>
           <p className="mt-1 text-sm text-dim">
             {mine ? <>Protected by <span className="font-mono text-ink">{short(t.backup!)}</span></> : "You are the backup for this wallet"}.{" "}

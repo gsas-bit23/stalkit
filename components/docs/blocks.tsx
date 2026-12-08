@@ -61,8 +61,8 @@ export function AnchorHeading({ id, level, children }: { id: string; level: 2 | 
 export function Callout({ tone, title, text }: { tone: "note" | "warning"; title?: string; text: string }) {
   const warn = tone === "warning";
   return (
-    <div role="note" className={`my-4 flex gap-3 rounded-2xl border p-4 text-sm leading-relaxed ${warn ? "border-warn/35 bg-[#FFFBF2]" : "border-accent/25 bg-raised/50"}`}>
-      <span aria-hidden="true" className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${warn ? "bg-warn/15 text-[#8F5A0E]" : "bg-accent/15 text-accent-deep"}`}>{warn ? "!" : "i"}</span>
+    <div role="note" className={`my-4 flex gap-3 rounded-2xl border p-4 text-sm leading-relaxed ${warn ? "border-warn/35 bg-warn-soft" : "border-accent/25 bg-raised/50"}`}>
+      <span aria-hidden="true" className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${warn ? "bg-warn/15 text-warn-ink" : "bg-accent/15 text-accent-deep"}`}>{warn ? "!" : "i"}</span>
       <div className="min-w-0 text-dim">
         <span className="sr-only">{warn ? "Warning: " : "Note: "}</span>
         {title && <p className="font-semibold text-ink">{title}</p>}
@@ -163,7 +163,7 @@ function ModeBadges() {
   return (
     <ul className="my-4 grid gap-2 sm:grid-cols-3">
       {MODES.map((m) => (
-        <li key={m} className={`rounded-2xl border p-3 text-sm ${m === "private" ? "border-accent/35 bg-raised/50" : m === "fast" ? "border-up/30 bg-[#EBFBF4]/60" : "border-line bg-bg/70"}`}>
+        <li key={m} className={`rounded-2xl border p-3 text-sm ${m === "private" ? "border-accent/35 bg-raised/50" : m === "fast" ? "border-up/30 bg-up-bg/60" : "border-line bg-bg/70"}`}>
           <a href={`#mode-${m}`} className="flex min-h-[44px] flex-col justify-center">
             <span className="font-semibold text-ink">{EXECUTION_LABEL[m]}</span>
             <span className="text-xs text-dim">{MODE_HELPER[m]}</span>

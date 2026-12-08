@@ -18,6 +18,10 @@
   color: transparent;
 }
 
+html[data-theme="dark"] .landing-accent {
+  background-image: linear-gradient(100deg, #B3A0FF 0%, #8B6DFF 55%, #3DD6A3 120%);
+}
+
 .landing-pulse {
   animation: landingPulse 1.8s ease-in-out infinite;
 }

@@ -1,6 +1,9 @@
 @import "tailwindcss";
 
-@theme {
+/* Dark mode: <html data-theme="dark">, set by the server from the stalkit-theme cookie (components/theme.tsx). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme static {
   --color-bg: #F5F2FF;
   --color-panel: #FFFFFF;
   --color-raised: #EFEAFF;
@@ -14,6 +17,15 @@
   --color-down: #C42B4F;
   --color-down-bg: #FFF0F3;
   --color-warn: #B7791F;
+  --color-warn-bg: #FFF4E2;
+  --color-warn-ink: #8F5A0E;
+  --color-warn-soft: #FFFBF2;
+  --color-accent-ink: #5234D6;
+  --color-tint: #FAF8FF;
+  --color-hover: #F7F4FF;
+  --color-raised-2: #E4DCFF;
+  --color-overlay: #19143A;
+  --color-highlight: #FFFFFF;
 
   --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
   --font-display: var(--font-jakarta), system-ui, -apple-system, sans-serif;
@@ -39,6 +51,44 @@
   --z-toast: 50;
   --flash-up: rgba(10, 117, 87, 0.18);
   --flash-down: rgba(196, 43, 79, 0.18);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #0E0B1C;
+  --color-panel: #17132B;
+  --color-raised: #231C3F;
+  --color-line: #2E2752;
+  --color-ink: #EDEAFF;
+  --color-dim: #A7A2C8;
+  --color-accent: #8B6DFF;
+  --color-accent-deep: #A893FF;
+  --color-up: #3DD6A3;
+  --color-up-bg: #0F2D25;
+  --color-down: #FF7593;
+  --color-down-bg: #34151F;
+  --color-warn: #F0B04A;
+  --color-warn-bg: #33260F;
+  --color-warn-ink: #F5C46A;
+  --color-warn-soft: #251C0E;
+  --color-accent-ink: #C4B6FF;
+  --color-tint: #1C1733;
+  --color-hover: #1F1937;
+  --color-raised-2: #2C2450;
+  --color-overlay: #000000;
+  --color-highlight: rgba(255, 255, 255, 0.05);
+  --flash-up: rgba(61, 214, 163, 0.2);
+  --flash-down: rgba(255, 117, 147, 0.2);
+  --shadow-studio: 0 18px 40px -18px rgba(0, 0, 0, 0.7), 0 5px 14px -6px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-studio-hover: 0 24px 48px -18px rgba(0, 0, 0, 0.75), 0 8px 18px -8px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-clay-btn: 0 10px 22px -8px rgba(124, 92, 255, 0.5), inset 0 1.5px 0 rgba(255, 255, 255, 0.22), inset 0 -2.5px 0 rgba(30, 12, 110, 0.35);
+}
+
+html[data-theme="dark"] .studio-app {
+  background:
+    radial-gradient(900px 520px at 8% -8%, rgba(124, 92, 255, 0.16), transparent 62%),
+    radial-gradient(760px 460px at 94% 4%, rgba(20, 201, 139, 0.07), transparent 60%),
+    var(--color-bg);
 }
 
 html {
@@ -132,7 +182,7 @@ button:not(:disabled), select, summary {
   background: var(--color-panel);
   color: var(--color-ink);
   border: 1px solid var(--color-line);
-  box-shadow: 0 4px 12px -6px rgba(45, 31, 112, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 12px -6px rgba(45, 31, 112, 0.14), inset 0 1px 0 var(--color-highlight);
 }
 
 .studio-btn-plain:not(:disabled):hover {
@@ -143,7 +193,7 @@ button:not(:disabled), select, summary {
 .studio-pill-active {
   background: var(--color-panel);
   color: var(--color-ink);
-  box-shadow: 0 6px 14px -6px rgba(45, 31, 112, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  box-shadow: 0 6px 14px -6px rgba(45, 31, 112, 0.16), inset 0 1px 0 var(--color-highlight);
 }
 
 /* Range input styling */
@@ -163,7 +213,7 @@ input[type="range"].studio-range::-webkit-slider-thumb {
   height: 22px;
   border-radius: 999px;
   background: linear-gradient(180deg, #7C5CFF 0%, #6240EB 100%);
-  border: 2.5px solid #FFFFFF;
+  border: 2.5px solid var(--color-panel);
   box-shadow: 0 4px 10px -2px rgba(98, 64, 235, 0.5);
   cursor: pointer;
   transition: transform 0.2s var(--ease-spring);
@@ -178,7 +228,7 @@ input[type="range"].studio-range::-moz-range-thumb {
   height: 22px;
   border-radius: 999px;
   background: linear-gradient(180deg, #7C5CFF 0%, #6240EB 100%);
-  border: 2.5px solid #FFFFFF;
+  border: 2.5px solid var(--color-panel);
   box-shadow: 0 4px 10px -2px rgba(98, 64, 235, 0.5);
   cursor: pointer;
 }
@@ -262,7 +312,7 @@ input[type="range"].studio-range::-moz-range-thumb {
 }
 
 .wallet-adapter-modal-overlay {
-  background: rgba(25, 20, 58, 0.38) !important;
+  background: color-mix(in srgb, var(--color-overlay) 45%, transparent) !important;
   backdrop-filter: blur(6px);
 }
 
@@ -271,7 +321,7 @@ input[type="range"].studio-range::-moz-range-thumb {
   color: var(--color-ink) !important;
   border: 1px solid var(--color-line) !important;
   border-radius: 28px !important;
-  box-shadow: 0 28px 64px -18px rgba(25, 20, 58, 0.28) !important;
+  box-shadow: var(--shadow-studio) !important;
 }
 
 .wallet-adapter-modal-title {

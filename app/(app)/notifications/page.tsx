@@ -36,7 +36,7 @@ const CHAIN: Record<string, (position: string) => string> = {
 const TONE_BADGE: Record<AlertTone, string> = {
   up: "border-up/25 bg-up-bg text-up",
   down: "border-down/25 bg-down-bg text-down",
-  warn: "border-warn/35 bg-[#FFF4E2] text-[#8F5A0E]",
+  warn: "border-warn/35 bg-warn-bg text-warn-ink",
   neutral: "border-line bg-bg text-dim",
 };
 

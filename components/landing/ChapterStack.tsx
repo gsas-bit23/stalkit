@@ -126,7 +126,7 @@ export function ChapterStack() {
               </Link>
             </div>
           </div>
-          <figure className={`rounded-3xl border border-line/80 bg-gradient-to-br from-bg via-[#FAF8FF] to-raised/80 p-4 sm:p-6 ${i % 2 ? "lg:order-1" : ""}`}>
+          <figure className={`rounded-3xl border border-line/80 bg-gradient-to-br from-bg via-tint to-raised/80 p-4 sm:p-6 ${i % 2 ? "lg:order-1" : ""}`}>
             {c.visual}
             <figcaption className="mt-3 text-center text-xs text-dim">{c.caption}</figcaption>
           </figure>

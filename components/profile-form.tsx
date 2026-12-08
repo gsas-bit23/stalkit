@@ -31,7 +31,7 @@ export function ProfileForm({ initial }: { initial: Profile }) {
                   key={k}
                   className={`studio-btn flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition-all ${
                     checked
-                      ? "border-accent bg-raised shadow-[0_6px_14px_-6px_rgba(124,92,255,0.22)]"
+                      ? "border-accent bg-raised shadow-[0_6px_14px_-6px_color-mix(in_srgb,var(--color-accent)_22%,transparent)]"
                       : "border-line bg-bg/60 hover:border-accent/40 hover:bg-raised/40"
                   }`}
                 >

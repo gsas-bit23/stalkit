@@ -3,9 +3,9 @@ import { monogram } from "./helpers";
 
 const TONES = [
   "bg-raised text-accent-deep ring-line",
-  "bg-[#EBFBF4] text-up ring-up/20",
-  "bg-[#FFF4E2] text-[#8F5A0E] ring-warn/25",
-  "bg-[#F3EDFF] text-[#5234D6] ring-accent/25",
+  "bg-up-bg text-up ring-up/20",
+  "bg-warn-bg text-warn-ink ring-warn/25",
+  "bg-raised text-accent-ink ring-accent/25",
 ];
 
 function toneIndex(seed: string): number {

@@ -48,7 +48,7 @@ export function PositionTable({ positions, actions }: { positions: DisplayPositi
                 <td className="whitespace-nowrap">
                   <span
                     className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-sm font-medium ${
-                      p.long ? "bg-[#EBFBF4] text-up" : "bg-[#FEF0F3] text-down"
+                      p.long ? "bg-up-bg text-up" : "bg-down-bg text-down"
                     }`}
                   >
                     {label(p)}
@@ -124,8 +124,8 @@ export function Positions() {
           positions={shown}
           actions={(p) => (
             p.status === "pending" ? <div className="flex justify-end"><span className="rounded-full bg-raised px-2.5 py-1 text-xs font-semibold text-accent-deep">Pending…</span></div>
-              : p.status === "confirmed" ? <div className="flex justify-end"><span className="rounded-full bg-[#EBFBF4] px-2.5 py-1 text-xs font-semibold text-up">Confirmed</span></div>
-              : p.status === "failed" ? <div className="flex justify-end"><span title={p.error} className="rounded-full bg-[#FEF0F3] px-2.5 py-1 text-xs font-semibold text-down">Failed</span></div>
+              : p.status === "confirmed" ? <div className="flex justify-end"><span className="rounded-full bg-up-bg px-2.5 py-1 text-xs font-semibold text-up">Confirmed</span></div>
+              : p.status === "failed" ? <div className="flex justify-end"><span title={p.error} className="rounded-full bg-down-bg px-2.5 py-1 text-xs font-semibold text-down">Failed</span></div>
               : closingIds.has(p.address) ? <div className="flex justify-end"><span className="rounded-full bg-raised px-2.5 py-1 text-xs font-medium text-dim">Closing…</span></div>
               : (
                 <div className="flex items-center justify-end gap-2">

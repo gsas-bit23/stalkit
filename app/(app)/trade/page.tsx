@@ -99,7 +99,7 @@ function Trade() {
               {change !== null && (
                 <span
                   className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-sm font-semibold ${
-                    change >= 0 ? "bg-[#EBFBF4] text-up" : "bg-[#FEF0F3] text-down"
+                    change >= 0 ? "bg-up-bg text-up" : "bg-down-bg text-down"
                   }`}
                 >
                   {change >= 0 ? "+" : "−"}{Math.abs(change).toFixed(2)}% today

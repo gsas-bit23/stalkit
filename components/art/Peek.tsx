@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 export type PeekPose = "shh" | "shield" | "lock" | "cover" | "card";
 
-const P = "#7C5CFF", PD = "#6240EB", PL = "#B8A6FF", INK = "#19143A", LINE = "#E1DAF5";
+const P = "#7C5CFF", PD = "#6240EB", PL = "#B8A6FF", INK = "#19143A", LINE = "var(--color-line)";
 
 function Body({ mouth = "o" }: { mouth?: "o" | "smile" | "none" }) {
   return (
@@ -90,9 +90,9 @@ const POSES: Record<PeekPose, ReactNode> = {
   card: (
     <>
       <g className="peek-rise" transform="translate(0 6)"><Body /></g>
-      <rect x="18" y="118" width="164" height="78" rx="16" fill="#fff" stroke={LINE} strokeWidth="3" />
+      <rect x="18" y="118" width="164" height="78" rx="16" fill="var(--color-panel)" stroke={LINE} strokeWidth="3" />
       <rect x="36" y="138" width="70" height="10" rx="5" fill={LINE} />
-      <rect x="36" y="160" width="110" height="10" rx="5" fill="#EFEBFB" />
+      <rect x="36" y="160" width="110" height="10" rx="5" fill="var(--color-raised)" />
       <circle cx="62" cy="120" r="11" fill={PD} />
       <circle cx="138" cy="120" r="11" fill={PD} />
     </>
