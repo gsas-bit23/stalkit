@@ -237,9 +237,17 @@ async function closeAll(page: Page, sym: string) {
   return 4;
 }
 async function openStandard(page: Page, sym: string) {
-  await page.getByLabel("Margin", { exact: false }).first().fill("20");
-  await openLong(page);
-  await toastDone(page, "Open long");
+  // Devnet Pyth sometimes has no fresh update for a few seconds; a user would try again, so the test does too.
+  for (let i = 1; ; i++) {
+    await page.getByLabel("Margin", { exact: false }).first().fill("20");
+    await openLong(page);
+    try { await toastDone(page, "Open long"); break; } catch (e) {
+      if (i >= 3 || !/No fresh Pyth price/.test(String(e))) throw e;
+      console.log(`  (no fresh Pyth price, retry ${i})`);
+      await page.getByRole("button", { name: "Dismiss" }).click({ timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(10_000);
+    }
+  }
   await page.waitForTimeout(5000);
   return page.locator("tr", { hasText: new RegExp(`Long .* ${sym}`) }).first();
 }
