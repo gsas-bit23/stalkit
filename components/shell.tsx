@@ -115,15 +115,15 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
       <header ref={headerRef} data-app-nav className="sticky top-0 z-30 border-b border-line/80 bg-panel/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:gap-y-2.5 sm:px-5 sm:py-3 lg:gap-x-3">
-          <Link ref={brandRef} href="/" aria-label={`${APP_NAME} home`} className="group flex min-h-[44px] items-center gap-2.5 pr-1">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center xl:flex-nowrap gap-x-4 gap-y-2 px-4 py-2 sm:gap-y-2.5 sm:px-5 sm:py-3 lg:gap-x-3 xl:gap-x-2">
+          <Link ref={brandRef} href="/" aria-label={`${APP_NAME} home`} className="group flex min-h-[44px] shrink-0 items-center gap-2.5 pr-1">
             <LogoMark className="size-8 transition-transform duration-200 group-hover:scale-105" />
             <span className="font-[family-name:var(--font-display)] text-lg font-bold tracking-tight text-ink">
               {APP_NAME}
             </span>
           </Link>
 
-          <span data-app-badges className="order-first flex w-full flex-wrap items-center gap-1.5 pt-0.5 lg:order-none lg:w-auto lg:pt-0">
+          <span data-app-badges className="order-first flex w-full flex-wrap items-center gap-1.5 pt-0.5 lg:order-none lg:w-auto lg:pt-0 xl:shrink-0">
             <Net on="devnet" />
             <Net on="mainnet" />
             {erDelegated && fastMode ? (
@@ -138,23 +138,26 @@ export function Shell({ children }: { children: ReactNode }) {
             )}
           </span>
 
-          <div className="order-1 ml-auto flex items-center gap-2 lg:order-last">
-            <ThemeToggle />
+          <div className="order-1 ml-auto flex shrink-0 items-center gap-2 lg:order-last">
+            <ThemeToggle className="lg:size-9" />
             {wallet?.adapter.name.startsWith("Devnet burner") && (
               <span className="hidden rounded-full bg-warn-bg px-2.5 py-1 text-xs font-medium text-warn-ink sm:inline-block">
                 {wallet.adapter.name}
               </span>
             )}
             {me ? (
-              <Button title="Disconnect" onClick={disconnect} className="font-mono text-xs sm:text-sm">
+              <Button title="Disconnect wallet" aria-label={`Disconnect wallet ${short(me)}`} onClick={disconnect} className="gap-1.5 font-mono text-xs sm:text-sm">
                 {short(me)}
+                <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4 shrink-0 text-dim" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" />
+                </svg>
               </Button>
             ) : (
-              <ConnectButton />
+              <ConnectButton>Connect<span className="lg:hidden"> wallet</span></ConnectButton>
             )}
           </div>
 
-          <div className="relative order-2 w-full rounded-full border border-line/80 bg-bg/90 lg:order-none lg:w-auto">
+          <div className="relative order-2 w-full rounded-full border border-line/80 bg-bg/90 lg:order-none lg:w-auto xl:min-w-0">
             <nav
               ref={strip.ref}
               onScroll={strip.onScroll}
@@ -162,7 +165,7 @@ export function Shell({ children }: { children: ReactNode }) {
               data-fade-left={strip.edges.left || undefined}
               data-fade-right={strip.edges.right || undefined}
               aria-label="Primary"
-              className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto lg:gap-0.5 overscroll-x-contain scroll-px-4 rounded-full p-1 lg:w-auto"
+              className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto lg:gap-0.5 overscroll-x-contain scroll-px-4 rounded-full p-1 lg:w-auto xl:w-full"
             >
               {nav.map(([href, label, n]) => {
                 const active = path.startsWith(href);
@@ -179,7 +182,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   >
                     {label}
                     {!!n && (
-                      <span className="ml-1.5 inline-flex min-w-[20px] items-center justify-center rounded-full bg-accent-deep px-1.5 py-0.5 text-[11px] font-bold text-white">
+                      <span className="ml-1.5 inline-flex min-w-[20px] items-center justify-center rounded-full bg-accent-deep px-1.5 py-0.5 text-[11px] font-bold text-white dark:text-bg">
                         {n}
                       </span>
                     )}
