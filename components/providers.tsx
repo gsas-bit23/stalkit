@@ -9,6 +9,7 @@ import "@solana/wallet-adapter-react-ui/styles.css";
 import { browserRpcUrl, PUBLIC_WS } from "@/lib/config";
 import { activeBurner, BurnerAdapter } from "@/lib/burner";
 import { AppState, WALLET_ERROR_EVENT } from "./app-state";
+import { ThemeSync } from "@/components/theme";
 
 const CONNECT_ERRORS = new Set(["WalletConnectionError", "WalletWindowClosedError", "WalletWindowBlockedError", "WalletTimeoutError", "WalletLoadError"]);
 
@@ -31,7 +32,7 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <ConnectionProvider endpoint={browserRpcUrl()} config={{ commitment: "confirmed", wsEndpoint: PUBLIC_WS }}>
       <WalletProvider wallets={wallets} autoConnect onError={onError} key={wallets.length}>
-        <WalletModalProvider><AppState>{children}</AppState></WalletModalProvider>
+        <WalletModalProvider><ThemeSync /><AppState>{children}</AppState></WalletModalProvider>
       </WalletProvider>
     </ConnectionProvider>
   );
