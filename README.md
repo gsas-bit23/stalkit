@@ -4,10 +4,13 @@
 
 [![Stalkit home page in light and dark mode](docs/home-light-dark.png)](https://stalkit.vercel.app)
 
-Crypto perpetuals on Solana **devnet** (SOL, JUP, JTO, PYTH and more), with two things other perp exchanges don't have:
+**Watch the 48-second film:** https://youtu.be/n5A3otqwJ2I
 
-1. **You can send an open position to another wallet** without closing it.
-2. **A backup wallet can rescue your account** if your key is stolen.
+Crypto perpetuals on Solana **devnet** (13 markets: SOL, BTC, ETH, JUP, JTO, PYTH and more), with three things other perp exchanges don't have:
+
+1. **You choose who sees your positions.** In Private mode they run inside MagicBlock's private rollup (Intel TDX), hidden from everyone except you and the wallets you pick.
+2. **You can send an open position to another wallet** without closing it.
+3. **A backup wallet can rescue your account** if your key is stolen.
 
 Around that sits a small professional network: you choose who can see your profile, and you are told who looked.
 
