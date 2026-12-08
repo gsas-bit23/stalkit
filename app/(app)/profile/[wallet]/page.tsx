@@ -16,6 +16,7 @@ import { erExplorerTx } from "@/lib/er";
 import type { Position } from "@/lib/perp";
 import type { Activity } from "@/lib/server/events";
 import type { Mainnet } from "@/lib/server/mainnet";
+import { Peek } from "@/components/art/Peek";
 
 type View = {
   allowed: boolean;
@@ -51,12 +52,7 @@ export default function ProfilePage() {
     return (
       <Card className="animate-fade-up mx-auto mt-8 max-w-md text-center">
         <div className="mx-auto mb-4 flex size-24 items-center justify-center rounded-3xl bg-raised/80 p-3">
-          <img
-            src="/art/studio-asset-480.webp"
-            alt=""
-            decoding="async"
-            className="h-full w-auto object-contain drop-shadow-[0_10px_14px_rgba(45,31,112,0.16)]"
-          />
+          <Peek pose="card" className="h-full w-auto" />
         </div>
         <span className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-3 py-1 text-xs font-semibold text-accent-deep">
           <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
@@ -115,12 +111,7 @@ export default function ProfilePage() {
       {!v.allowed ? (
         <Card className="py-10 text-center">
           <div className="mx-auto mb-4 flex size-24 items-center justify-center rounded-3xl bg-raised/80 p-3">
-            <img
-              src="/art/studio-asset-480.webp"
-              alt=""
-              decoding="async"
-              className="h-full w-auto object-contain"
-            />
+            <Peek pose="cover" className="h-full w-auto" />
           </div>
           <p className="mb-5 text-sm text-dim">{REASON[v.visibility]}</p>
           <Button onClick={view}>View again</Button>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { useApp } from "./app-state";
+import { Peek } from "@/components/art/Peek";
 
 export const money = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 /** Prices and sizes span BTC to sub-cent tokens, so decimals follow the magnitude. */
@@ -118,12 +119,7 @@ export const Logo = ({ src, fallback, className = "size-6 rounded-full" }: { src
 
 export const Empty = ({ children, hint }: { children: ReactNode; hint?: string }) => (
   <div className="animate-fade-up flex flex-col items-center justify-center rounded-2xl border border-line/70 bg-bg/70 px-6 py-8 text-center">
-    <img
-      src="/art/studio-asset-480.webp"
-      alt=""
-      decoding="async"
-      className="mb-3 h-24 w-auto object-contain drop-shadow-[0_12px_18px_rgba(45,31,112,0.14)]"
-    />
+    <Peek pose="card" className="mb-3 h-24 w-auto" />
     <p className="max-w-sm text-sm font-medium text-ink">{children}</p>
     {hint && <p className="mt-1 max-w-sm text-xs text-dim">{hint}</p>}
   </div>
@@ -180,7 +176,7 @@ export function Gate({ why, social, children }: { why: string; social?: boolean;
   return (
     <Card className="animate-fade-up mt-6 text-center sm:py-10">
       <div className="mx-auto mb-4 flex size-24 items-center justify-center rounded-3xl bg-raised/80 p-3">
-        <img src="/art/studio-asset-480.webp" alt="" decoding="async" className="h-full w-auto object-contain drop-shadow-[0_10px_14px_rgba(45,31,112,0.16)]" />
+        <Peek pose="lock" className="h-full w-auto" />
       </div>
       <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-3 py-1 text-xs font-semibold text-accent-deep">
         <span className="size-1.5 rounded-full bg-accent" />
