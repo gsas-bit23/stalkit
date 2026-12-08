@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LIVE_MARKET_COUNT } from "@/lib/market-list";
 import { RollingNumber } from "./RollingNumber";
 
 interface StatItem {
@@ -14,7 +15,7 @@ interface StatItem {
 const BASE_STATS: StatItem[] = [
   {
     id: "markets",
-    value: "11",
+    value: String(LIVE_MARKET_COUNT),
     label: "Live markets",
     note: "Each with its own pool",
     accent: true,
@@ -22,8 +23,8 @@ const BASE_STATS: StatItem[] = [
   {
     id: "latency",
     value: "~200ms",
-    label: "Fast trade · Private ~130ms",
-    note: "~10 ms block · ~1.3s on Solana",
+    label: "Fast trade",
+    note: "Private ~130ms · ~10 ms block · ~1.3s on Solana",
   },
   {
     id: "leverage",

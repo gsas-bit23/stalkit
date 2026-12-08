@@ -39,6 +39,9 @@ export type Notification = { id: number; kind: string; actor: string; payload: {
 export type Thread = { peer: string; body: string; sender: string; created_at: string };
 export type Profile = { wallet: string; display_name: string | null; bio: string | null; visibility: string };
 type Inbox = { notifications: Notification[]; threads: Thread[]; me: Profile | null };
+/** Fired by Providers when a wallet fails to connect; shown as an error toast. */
+export const WALLET_ERROR_EVENT = "stalkit:wallet-error";
+
 type Toast = { text: string; kind: "ok" | "error" | "busy"; sig?: string; er?: boolean };
 
 const empty: Chain = {
@@ -68,6 +71,11 @@ function useAppState() {
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [session, setSession] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
+  useEffect(() => {
+    const show = (e: Event) => setToast({ text: (e as CustomEvent<string>).detail, kind: "error" });
+    window.addEventListener(WALLET_ERROR_EVENT, show);
+    return () => window.removeEventListener(WALLET_ERROR_EVENT, show);
+  }, []);
   const current = useRef(me);
   current.current = me;
   const signedPricesRef = useRef<Map<string, SignedPrice>>(new Map());
