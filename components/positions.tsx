@@ -17,56 +17,77 @@ export const label = (p: Position) => `${p.long ? "Long" : "Short"} ${amount(p.s
 
 type DisplayPosition = Position & { status?: PendingPosition["status"]; error?: string };
 
+const SidePill = ({ p }: { p: Position }) => (
+  <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-sm font-medium whitespace-nowrap ${p.long ? "bg-up-bg text-up" : "bg-down-bg text-down"}`}>
+    {label(p)}
+  </span>
+);
+const dimmed = (p: DisplayPosition) => (p.status === "pending" ? "opacity-75" : p.status === "failed" ? "opacity-60" : "");
+
+/** Positions as a table; on phones (below `sm`) as cards, so every field and the Close button fit without sideways scrolling. */
 export function PositionTable({ positions, actions }: { positions: DisplayPosition[]; actions?: (p: DisplayPosition) => React.ReactNode }) {
   const { prices } = useApp();
   const now = useNow();
+  const rows = positions.map((p) => {
+    const price = prices[p.market]?.price, borrow = borrowFee(p, now);
+    return {
+      p,
+      pair: `${marketOf(p).symbol}-PERP`,
+      entry: price$(p.entry),
+      liq: price$(liquidationPrice(p, now)),
+      margin: money(p.margin),
+      profit: price ? <Pnl v={pnl(p, price) - borrow} /> : <span className="font-mono text-dim">—</span>,
+      profitTitle: borrow > 0 ? `After a ${money(borrow)} mUSDC borrow fee so far` : undefined,
+    };
+  });
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm [&_td]:py-3.5 [&_td]:pr-4 [&_th]:pb-2.5 [&_th]:pr-4 [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:uppercase">
-        <thead className="text-dim">
-          <tr>
-            <th>Pair</th>
-            <th>Position</th>
-            <th>Entry</th>
-            <th>Liquidation</th>
-            <th>Margin</th>
-            <th>Profit</th>
-            {actions && <th />}
-          </tr>
-        </thead>
-        <tbody>
-          {positions.map((p) => {
-            const price = prices[p.market]?.price, borrow = borrowFee(p, now);
-            return (
-              <tr
-                key={p.address}
-                className={`animate-fade-up border-t border-line/80 transition-colors hover:bg-bg/50 ${
-                  p.status === "pending" ? "opacity-75" : p.status === "failed" ? "opacity-60" : ""
-                }`}
-              >
-                <td className="whitespace-nowrap font-semibold text-ink">{marketOf(p).symbol}-PERP</td>
-                <td className="whitespace-nowrap">
-                  <span
-                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-sm font-medium ${
-                      p.long ? "bg-up-bg text-up" : "bg-down-bg text-down"
-                    }`}
-                  >
-                    {label(p)}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap font-mono text-sm text-ink">{price$(p.entry)}</td>
-                <td className="whitespace-nowrap font-mono text-sm text-ink">{price$(liquidationPrice(p, now))}</td>
-                <td className="whitespace-nowrap font-mono text-sm text-ink">{money(p.margin)}</td>
-                <td className="whitespace-nowrap" title={borrow > 0 ? `After a ${money(borrow)} mUSDC borrow fee so far` : undefined}>
-                  {price ? <Pnl v={pnl(p, price) - borrow} /> : <span className="font-mono text-dim">—</span>}
-                </td>
-                {actions && <td className="!pr-0">{actions(p)}</td>}
+    <>
+      <ul data-testid="position-cards" className="space-y-3 sm:hidden">
+        {rows.map((r) => (
+          <li key={r.p.address} className={`animate-fade-up rounded-2xl border border-line/80 bg-bg/40 p-4 ${dimmed(r.p)}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-ink">{r.pair}</span>
+              <SidePill p={r.p} />
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
+              {([["Entry", r.entry], ["Liquidation", r.liq], ["Margin", r.margin]] as const).map(([k, v]) => (
+                <div key={k}><dt className="text-xs text-dim">{k}</dt><dd className="font-mono text-ink">{v}</dd></div>
+              ))}
+              <div title={r.profitTitle}><dt className="text-xs text-dim">Profit</dt><dd>{r.profit}</dd></div>
+            </dl>
+            {actions && <div className="mt-3.5 border-t border-line/70 pt-3.5">{actions(r.p)}</div>}
+          </li>
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto sm:block">
+        <table className="w-full text-left text-sm [&_td]:py-3.5 [&_td]:pr-4 [&_th]:pb-2.5 [&_th]:pr-4 [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:uppercase">
+          <thead className="text-dim">
+            <tr>
+              <th>Pair</th>
+              <th>Position</th>
+              <th>Entry</th>
+              <th>Liquidation</th>
+              <th>Margin</th>
+              <th>Profit</th>
+              {actions && <th />}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.p.address} className={`animate-fade-up border-t border-line/80 transition-colors hover:bg-bg/50 ${dimmed(r.p)}`}>
+                <td className="whitespace-nowrap font-semibold text-ink">{r.pair}</td>
+                <td className="whitespace-nowrap"><SidePill p={r.p} /></td>
+                <td className="whitespace-nowrap font-mono text-sm text-ink">{r.entry}</td>
+                <td className="whitespace-nowrap font-mono text-sm text-ink">{r.liq}</td>
+                <td className="whitespace-nowrap font-mono text-sm text-ink">{r.margin}</td>
+                <td className="whitespace-nowrap" title={r.profitTitle}>{r.profit}</td>
+                {actions && <td className="!pr-0">{actions(r.p)}</td>}
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -128,7 +149,7 @@ export function Positions() {
               : p.status === "failed" ? <div className="flex justify-end"><span title={p.error} className="rounded-full bg-down-bg px-2.5 py-1 text-xs font-semibold text-down">Failed</span></div>
               : closingIds.has(p.address) ? <div className="flex justify-end"><span className="rounded-full bg-raised px-2.5 py-1 text-xs font-medium text-dim">Closing…</span></div>
               : (
-                <div className="flex items-center justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
                   {p.pendingOwner
                     ? <><span className="text-xs text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => cancelXfer(p)}>Cancel</Button></>
                     : erVenue === "private" && erSlotAddresses.includes(p.address)
