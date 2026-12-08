@@ -124,6 +124,26 @@ if ((await connection.getBalance(key.publicKey)) < 0.04 * LAMPORTS_PER_SOL) {
   await send("fund v2 burner 0.05 SOL", [fund(key.publicKey, 0.05)], deployer);
 }
 
+/** A fresh wallet that is not on the trader's list signs in to the private rollup and opens the trader's profile:
+ *  the rollup must return nothing, so the page shows "hidden" and no position row. Signing needs no SOL. */
+async function outsiderSeesNothing() {
+  const { ctx, page } = await context(Keypair.generate(), "outsider");
+  await page.goto(`${APP}/profile/${key.publicKey.toBase58()}?burner=outsider`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await page.getByRole("button", { name: "Sign to view" }).click({ timeout: 60_000 });
+  const shown = await Promise.race([
+    page.getByText("Private positions", { exact: true }).waitFor({ timeout: 60_000 }).then(() => "card"),
+    page.getByRole("button", { name: "View again" }).waitFor({ timeout: 60_000 }).then(() => "profile not public"),
+  ]);
+  if (shown !== "card") { problems.push(`outsider check skipped: ${shown}`); await ctx.close(); return; }
+  await page.getByRole("button", { name: "Sign in to the private rollup" }).click({ timeout: 30_000 });
+  await page.getByTestId("private-hidden").waitFor({ timeout: 90_000 });
+  const rows = await page.locator("tr", { hasText: new RegExp(`(Long|Short) .* ${PRIVATE_SYMBOL}`) }).count();
+  if (rows) problems.push(`outsider sees ${rows} private position row(s)`);
+  else console.log("✓ outsider signed in to the private rollup and sees only \"Private position — hidden on-chain\"");
+  await page.screenshot({ path: `${DIR}/regression-private-outsider-1440.png` });
+  await ctx.close();
+}
+
 if (STEPS.has("private")) {
   const { ctx, page } = await context();
   await ready(page, `/trade?burner=v2&market=${PRIVATE_SYMBOL}&mode=standard`);
@@ -134,9 +154,14 @@ if (STEPS.has("private")) {
   // A setup that stopped halfway shows "Finish private setup" on the ticket: finish it, then exit as below.
   if (await finishSetup(page, 15_000)) await shots(page, "0-finished");
   // If a previous interrupted run left the burner in a private session, exit cleanly first
+  // (with positions still open the button reads "Close positions to exit": close them first)
   const exitFirst = page.getByRole("button", { name: "Exit & settle to Solana" });
-  if (await exitFirst.isVisible().catch(() => false)) {
-    await exitFirst.click({ timeout: 30_000 });
+  const leftOpen = page.getByRole("button", { name: "Close positions to exit" });
+  await exitFirst.or(leftOpen).first().waitFor({ timeout: 10_000 }).catch(() => {});
+  if (await exitFirst.or(leftOpen).first().isVisible().catch(() => false)) {
+    const left = await closeAll(page, PRIVATE_SYMBOL);
+    if (left) console.log(`✓ closed ${left} position(s) left open by an earlier run`);
+    await exitFirst.click({ timeout: 60_000 });
     await page.getByRole("button", { name: "Start private session" }).waitFor({ timeout: 240_000 });
     await page.waitForTimeout(2000);
   }
@@ -155,6 +180,7 @@ if (STEPS.has("private")) {
   await toastDone(page, "Open long");
   await page.waitForTimeout(5000);
   await shots(page, "3-open");
+  await outsiderSeesNothing();
   const row = page.locator("tr", { hasText: new RegExp(`Long .* ${PRIVATE_SYMBOL}`) }).first();
   await row.getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
   await page.getByRole("dialog").getByRole("button", { name: "Close position" }).click({ timeout: 15_000 }); // Close opens a 25/50/75/100% dialog
