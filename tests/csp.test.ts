@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { csp, cspHeaderName } from "../lib/csp";
 import { parseReports } from "../lib/csp-report";
-import config, { SECURITY_HEADERS } from "../next.config";
+import config, { SECURITY_HEADERS, THEME_HINT_HEADERS } from "../next.config";
 import { proxy } from "../proxy";
 
 vi.mock("server-only", () => ({}));
@@ -57,7 +57,7 @@ describe("proxy", () => {
 describe("headers on every response", () => {
   it("nosniff, referrer, permissions and no framing", async () => {
     const all = await config.headers!();
-    expect(all).toEqual([{ source: "/:path*", headers: SECURITY_HEADERS }]);
+    expect(all).toEqual([{ source: "/:path*", headers: [...SECURITY_HEADERS, ...THEME_HINT_HEADERS] }]);
     const h = Object.fromEntries(SECURITY_HEADERS.map((x) => [x.key, x.value]));
     expect(h["X-Content-Type-Options"]).toBe("nosniff");
     expect(h["X-Frame-Options"]).toBe("DENY");

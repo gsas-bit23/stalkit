@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseTheme } from "@/lib/theme";
+import { parseTheme, resolveTheme } from "@/lib/theme";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const read = (rel: string) => readFileSync(resolve(ROOT, rel), "utf8");
@@ -40,6 +40,19 @@ describe("dark mode", () => {
     expect(parseTheme("light")).toBe("light");
     expect(parseTheme(undefined)).toBe("light");
     expect(parseTheme("<script>")).toBe("light");
+  });
+
+  it("follows the device unless the user picked: pick, then client hint, then last-seen, then light", () => {
+    expect(resolveTheme(undefined, '"dark"', undefined)).toBe("dark");
+    expect(resolveTheme("light", '"dark"', "dark")).toBe("light");
+    expect(resolveTheme("dark", '"light"', "light")).toBe("dark");
+    expect(resolveTheme(undefined, null, "dark")).toBe("dark");
+    expect(resolveTheme(undefined, '"light"', "dark")).toBe("light");
+    expect(resolveTheme(undefined, null, undefined)).toBe("light");
+    expect(resolveTheme("bogus", "bogus", "bogus")).toBe("light");
+    const cfg = read("next.config.ts");
+    for (const h of ["Accept-CH", "Critical-CH", "Vary"]) expect(cfg).toMatch(new RegExp(`key: "${h}", value: "Sec-CH-Prefers-Color-Scheme"`));
+    expect(read("components/providers.tsx")).toContain("<ThemeSync />");
   });
 
   it("server sets data-theme from the cookie; both headers have the switch", () => {

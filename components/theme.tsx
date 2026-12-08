@@ -1,8 +1,8 @@
 "use client";
-import { useSyncExternalStore } from "react";
-import { THEME_COOKIE, type Theme } from "@/lib/theme";
+import { useEffect, useSyncExternalStore } from "react";
+import { SYSTEM_COOKIE, THEME_COOKIE, type Theme } from "@/lib/theme";
 
-/** The theme lives on <html data-theme>, which the server sets from the cookie, so the first paint is already right. */
+/** The theme lives on <html data-theme>, which the server sets (lib/theme.ts resolveTheme), so the first paint is already right. */
 const read = (): Theme => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 const subscribe = (cb: () => void) => {
   const o = new MutationObserver(cb);
@@ -14,9 +14,33 @@ export function useTheme(): Theme {
   return useSyncExternalStore(subscribe, read, () => "light");
 }
 
+const DARK = "(prefers-color-scheme: dark)";
+const device = (): Theme => (matchMedia(DARK).matches ? "dark" : "light");
+const setCookie = (name: string, v: string | null) =>
+  (document.cookie = v ? `${name}=${v}; path=/; max-age=31536000; samesite=lax` : `${name}=; path=/; max-age=0; samesite=lax`);
+const hasPick = () => document.cookie.split("; ").some((c) => c.startsWith(`${THEME_COOKIE}=`));
+
+/** The switch. Picking what the device already uses drops the pick, so the site follows the device again. */
 export function setTheme(t: Theme) {
   document.documentElement.dataset.theme = t;
-  document.cookie = `${THEME_COOKIE}=${t}; path=/; max-age=31536000; samesite=lax`;
+  setCookie(THEME_COOKIE, t === device() ? null : t);
+}
+
+/** Without a pick, follows the device, also when it changes while the page is open. Remembers what it saw for
+ *  browsers that don't send the Sec-CH-Prefers-Color-Scheme hint (Safari, Firefox). */
+export function ThemeSync() {
+  useEffect(() => {
+    const mq = matchMedia(DARK);
+    const sync = () => {
+      const d = device();
+      setCookie(SYSTEM_COOKIE, d);
+      if (!hasPick()) document.documentElement.dataset.theme = d;
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  return null;
 }
 
 /** Sun/moon switch. The icons and labels swap through CSS, so server and client HTML match. */
