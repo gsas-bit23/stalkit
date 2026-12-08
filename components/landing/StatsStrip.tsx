@@ -10,7 +10,7 @@ interface StatItem {
 
 const STATS: StatItem[] = [
   { id: "markets", value: String(LIVE_MARKET_COUNT), label: "Live markets", note: "Each with its own pool", accent: true },
-  { id: "latency", value: "~200ms", label: "Fast trade", note: "Private ~130ms · ~10 ms block · ~1.3s on Solana" },
+  { id: "latency", value: "~200ms", label: "Fast trade", note: "Private ~130–250 ms · ~10 ms block · ~1.3s on Solana" },
   { id: "leverage", value: "10x", label: "Max leverage", note: "SOL, BTC, ETH · others 3x–5x" },
   { id: "fee", value: "0.1%", label: "Open / close fee", note: "On open and close" },
   { id: "guard", value: "60s", label: "Max price age", note: "Checked on-chain" },

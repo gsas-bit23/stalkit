@@ -194,7 +194,7 @@ try {
   }
   await page.waitForTimeout(4000);
   rec = true;
-  await cap("Private session on. Trades confirm in about 130 ms.");
+  await cap("Private session on. Trades confirm in about 130–250 ms.");
   await hold(2);
   await openLong("50");
   await waitDone("Open long");

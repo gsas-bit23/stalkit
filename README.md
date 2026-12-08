@@ -108,7 +108,7 @@ Every real market reads Pyth directly on chain. No Stalkit server can set or cha
 | Where the trade runs | Price source | Accepted when |
 |---|---|---|
 | **Standard** (Solana) | The market's Pyth receiver `PriceUpdateV2` account: Pyth's account for the feed, or a newer update anyone posts | Fully Wormhole-verified, the market's feed id, no older than the market's age limit (devnet: **35 seconds** for BTC and ETH, **60** for the rest), not older than the last price this market used, confidence at most 1% |
-| **Fast / Private** (MagicBlock ER) | MagicBlock's real-time oracle (Pyth Lazer) for markets with a Lazer feed (SOL, BTC, ETH, HYPE, JUP, PYTH, RAY, JTO); otherwise the ER's copy of the Solana account | Lazer: at most 10 seconds old, confidence at most 1% |
+| **Fast / Private** (MagicBlock ER) | MagicBlock's real-time oracle (Pyth Lazer) for markets with a Lazer feed (SOL, BTC, ETH, HYPE, JUP, PYTH, RAY, JTO). The other five (JITOSOL, MSOL, INF, JLP, ORE) would read the ER's copy of the Solana account, which devnet does not keep fresh, so the app offers them in Standard only | Lazer: at most 10 seconds old, confidence at most 1% |
 
 Entry and exit prices include the confidence interval, against the trader. A price may be up to 10 seconds ahead of the validator's clock, because ER and Solana clocks differ slightly.
 

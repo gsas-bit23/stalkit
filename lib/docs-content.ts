@@ -169,7 +169,7 @@ export const DOCS: DocSection[] = [
       { kind: "p", text: "Your account moves into a private [[ephemeral-rollup|ephemeral rollup]] that runs inside a [[tee|TEE]] (Intel TDX). While your session runs, size, side, entry, margin, liquidation price and PnL are hidden from everyone except you and the wallets on your list." },
       { kind: "list", items: [
         `**Use it when:** you do not want others to see or copy your positions.`,
-        `**Speed:** about 130 ms per trade, end to end (measured on the live site): one network round trip to the rollup.`,
+        `**Speed:** about 130 to 250 ms per trade, end to end (measured on the live site): one network round trip to the rollup.`,
         `**Trade-off:** you trust MagicBlock's chip and operator. Before you can leave, you must close every position. When you leave, your net result becomes public.`,
         `**Slots:** up to ${DOC_FACTS.privateSlots} open positions per session.`,
       ] },
@@ -188,7 +188,7 @@ export const DOCS: DocSection[] = [
       ] },
       { kind: "table", caption: "The three modes side by side", head: ["", "MagicBlock · Private", "MagicBlock · Fast", "Solana · Standard"], rows: [
         ["Where it runs", "Private rollup in a TEE", "Public rollup", "Solana devnet"],
-        ["Speed", "~130 ms", "~200 ms", "~1.3 s"],
+        ["Speed", "~130–250 ms", "~200 ms", "~1.3 s"],
         ["Who sees positions", `You, your backup, the liquidation keeper, your session key, up to ${DOC_FACTS.maxViewers} viewers`, "Everyone", "Everyone"],
         ["Your wallet address", "Public", "Public", "Public"],
         ["Price source", "MagicBlock real-time oracle", "MagicBlock real-time oracle", "Pyth on Solana"],
@@ -229,7 +229,7 @@ export const DOCS: DocSection[] = [
     blocks: [
       { kind: "p", text: "Prices come from [[oracle|Pyth]], a price network. Stalkit uses the live mainnet price of each market, so your test trades follow the real market." },
       { kind: "sub", id: "freshness", title: "The freshness rule" },
-      { kind: "p", text: `On Solana, the program reads a Pyth price account owned by the **Pyth Solana Receiver**. Before any trade it checks that the price is for the right market, is fully verified, is at most **${DOC_FACTS.pythMaxAge} seconds old** (a market may be given its own limit between 5 and 60 seconds), is not older than the last price that market used, and is not too uncertain (confidence at most ${DOC_FACTS.maxConfPct}%). If any check fails, the trade fails. No Stalkit server is trusted for this.` },
+      { kind: "p", text: `On Solana, the program reads a Pyth price account owned by the **Pyth Solana Receiver**. Before any trade it checks that the price is for the right market, is fully verified, is at most **${DOC_FACTS.pythMaxAge} seconds old** by default (a market may be given its own limit between 5 and 60 seconds; on devnet it is 60 seconds, or 35 for BTC and ETH, because free Pyth updates arrive slowly), is not older than the last price that market used, and is not too uncertain (confidence at most ${DOC_FACTS.maxConfPct}%). If any check fails, the trade fails. No Stalkit server is trusted for this.` },
       { kind: "p", text: `Inside MagicBlock rollups the program uses MagicBlock's real-time oracle instead. Those prices must be at most ${DOC_FACTS.lazerMaxAge} seconds old.` },
       { kind: "sub", id: "price-update", title: "How a fresh price gets posted with your trade" },
       { kind: "steps", items: [
@@ -423,7 +423,7 @@ export const DOCS: DocSection[] = [
         ["\"This wallet needs devnet SOL for fees\"", "Get free devnet SOL at [faucet.solana.com](https://faucet.solana.com)."],
         ["\"Not enough collateral\"", "Lower the margin, or press **Get 1,000 test mUSDC** in the Account card."],
         ["\"More test money in …\"", `You can claim once every ${DOC_FACTS.faucetCooldownMin} minutes. Wait for the countdown.`],
-        ["\"The price got too old before the transaction landed\"", "Prices must be under 60 seconds old. Press the button again."],
+        ["\"The price got too old before the transaction landed\"", "Prices must be under 60 seconds old (35 for BTC and ETH). Press the button again."],
         ["\"No fresh Pyth price for this market right now\" or \"Waiting for a Pyth price\"", "Pyth has not sent a new price yet. Wait a moment and try again."],
         ["\"Price moved past your limit\"", "The price moved more than 1% while your trade was on its way. Try again."],
         ["\"Pyth price is too uncertain right now\"", "Pyth's confidence range is over 1%. Wait for calmer prices."],
