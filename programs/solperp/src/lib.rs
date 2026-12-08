@@ -392,6 +392,9 @@ pub mod solperp {
     /// To the registered backup: instant. To anyone else: timelock, then the receiver must accept.
     pub fn propose_transfer(ctx: Context<ProposeTransfer>, new_owner: Pubkey) -> Result<()> {
         let a = ctx.accounts;
+        // A private slot never changes hands: the receiver is not a member of its permission and could not see
+        // or accept it, and the slot only leaves the TEE once it is empty. Close it, or exit and send on Solana.
+        require!(!is_private_slot(&a.position.to_account_info()), PerpError::PrivateNoTransfer);
         require!(a.position.size > 0, PerpError::BadAmount);
         require!(new_owner != a.owner.key() && new_owner != Pubkey::default(), PerpError::BadWallet);
         if new_owner == a.trader.backup {
@@ -588,9 +591,14 @@ pub mod solperp {
             require!(undelegate, PerpError::PrivateSession);
             require!(ctx.accounts.er_ledger.deltas.iter().all(|d| d.oi_long_delta == 0 && d.oi_short_delta == 0), PerpError::PrivatePositionOpen);
         }
+        let wallet = ctx.accounts.trader.wallet;
         for ai in ctx.remaining_accounts {
+            // Only this trader's own positions ride along: anything else (another wallet's position, trader or
+            // ledger) would be committed or pulled out of the rollup by someone who does not own it.
+            let p: Account<Position> = Account::try_from(ai)?;
+            require_keys_eq!(p.owner, wallet, PerpError::Unauthorized);
             if is_private_slot(ai) {
-                let mut p: Account<Position> = Account::try_from(ai)?;
+                let mut p = p;
                 require!(p.size == 0, PerpError::PrivatePositionOpen);
                 require!(undelegate, PerpError::PrivateSession);
                 // Forget the owner before the slot goes back to Solana, so it does not link to the wallet.
@@ -2291,4 +2299,6 @@ pub enum PerpError {
     NeedsTimelock,
     #[msg("This admin change needs the account it changes")]
     MissingAccount,
+    #[msg("A private position cannot be sent: close it, or exit the private session first")]
+    PrivateNoTransfer,
 }
