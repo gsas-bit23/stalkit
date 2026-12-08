@@ -11,6 +11,17 @@ import { feedStatus, lazerFeedAccount, priceFeedFor, type OracleKind, type Venue
 
 export const PROGRAM_ID = new PublicKey(idl.address);
 
+const INIT_TRADER = Buffer.from(idl.instructions.find((i) => i.name === "init_trader")!.discriminator);
+/** Drops init_trader instructions whose trader account already exists. The app adds one when it has not loaded the
+ *  account yet; sent anyway, it fails the whole transaction ("account already in use"). */
+export async function dropExistingInits(connection: Pick<Connection, "getMultipleAccountsInfo">, ixs: TransactionInstruction[]) {
+  const inits = ixs.filter((x) => x.programId.equals(PROGRAM_ID) && Buffer.from(x.data).subarray(0, 8).equals(INIT_TRADER));
+  if (!inits.length) return ixs;
+  const infos = await connection.getMultipleAccountsInfo(inits.map((x) => x.keys[2].pubkey), "confirmed");
+  const skip = new Set(inits.filter((_, i) => infos[i]));
+  return skip.size ? ixs.filter((x) => !skip.has(x)) : ixs;
+}
+
 const pda = (...seeds: (string | Uint8Array)[]) =>
   PublicKey.findProgramAddressSync(seeds.map((s) => (typeof s === "string" ? new TextEncoder().encode(s) : s)), PROGRAM_ID)[0];
 const u16 = (n: number) => new BN(n).toArrayLike(Buffer, "le", 2);

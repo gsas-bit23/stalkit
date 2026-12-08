@@ -342,7 +342,8 @@ function useAppState() {
     if (opt) setPendingPositions((prev) => [{ ...opt, status: "pending" }, ...prev.filter((p) => p.address !== opt.address)]);
     if (opts?.closing) setClosingIds((prev) => new Set(prev).add(opts.closing!));
     try {
-      const [all, fee] = await Promise.all([Promise.all(ixs), getCachedPriorityFee() ?? priorityFee()]);
+      const [built, fee] = await Promise.all([Promise.all(ixs), getCachedPriorityFee() ?? priorityFee()]);
+      const all = await perp.dropExistingInits(connection, built);
       // Trustless prices: the instructions carry Pyth's sponsored push account. On devnet only a few of those stay
       // fresh, so when one is stale we post a fresh Wormhole-verified update first and point the instruction at it.
       const markets = priced.map((a) => perp.marketOf({ market: a }));
