@@ -6,7 +6,7 @@ import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, type 
 import bs58 from "bs58";
 import { clearAgentKey, createAgentKey, loadAgentKey } from "@/lib/agent";
 import { buildMessage, type Action } from "@/lib/auth-message";
-import { batchErCommitSlots, confirmErFast, DELEGATION_PROGRAM_ID, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS, ER_VALIDATOR, erRetryReason, getErConnection, keepErSocketWarm, waitForOwner } from "@/lib/er";
+import { batchErCommitSlots, confirmErFast, DELEGATION_PROGRAM_ID, dropClosedSlots, hideRecentlyClosed, isAlreadyClosed, rememberSig, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS, ER_VALIDATOR, erRetryReason, getErConnection, keepErSocketWarm, waitForOwner } from "@/lib/er";
 import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
 import { abortProbes, probeSignal } from "@/lib/probe-abort";
@@ -72,6 +72,11 @@ function useAppState() {
   // Rollup blockhashes, one per connection (Fast ER, the TEE, the agent's TEE token), kept warm so a trade never waits for one.
   const erBlockhashes = useRef(new WeakMap<Connection, { blockhash: string; lastValidBlockHeight: number; at: number }>());
   const warmErConns = useRef(new Set<Connection>());
+  // Signatures already sent to a rollup. Closing the same slot twice inside one blockhash builds a byte-identical
+  // transaction (same signature): the rollup drops it and the old confirmation would be read as this one.
+  const sentErSigs = useRef(new Set<string>());
+  // Positions closed in this tab, by address and open time, hidden for a minute even if a read still returns them.
+  const recentlyClosed = useRef(new Map<string, { openedAt: number; until: number }>());
   // ---- private mode (MagicBlock TEE): the ER connection follows where the session is delegated
   const priv = usePrivate(publicKey, signMessage, agentKey);
   const agentReady = !!(chain.agentSession && agentKey && chain.agentSession.delegate === agentKey.publicKey.toBase58());
@@ -211,6 +216,10 @@ function useAppState() {
       const posMap = new Map<string, Position>();
       for (const p of l1Positions) posMap.set(p.address, p);
       for (const p of erPositions) posMap.set(p.address, p);
+      // The rollup's position list can lag a moment behind a close, while the slot read after it is current: a
+      // position whose slot is already empty is gone. Showing it would offer a Close that fails (ConstraintHasOne).
+      const ghosts = [...dropClosedSlots(posMap, erFreeAddresses), ...hideRecentlyClosed(posMap, recentlyClosed.current)];
+      if (ghosts.length) console.debug(`er-ghost ${JSON.stringify(ghosts)}`);
       const positions = [...posMap.values()].sort((a, b) => b.openedAt - a.openedAt);
 
       const incMap = new Map<string, Position>();
@@ -397,6 +406,14 @@ function useAppState() {
     return sendWith(label, agentKey.publicKey, async (tx) => { tx.sign(agentKey); return tx; }, ixs, priced, opts, async (txs) => { txs.forEach((t) => t.sign([agentKey])); return txs; });
   }, [agentKey, sendWith]);
 
+  const chainRef = useRef(chain);
+  chainRef.current = chain;
+  /** Takes a closed position off the screen now, and keeps it off while reads may still return it. */
+  const forgetPosition = useCallback((address: string) => {
+    const p = chainRef.current.positions.find((x) => x.address === address);
+    if (p) recentlyClosed.current.set(address, { openedAt: p.openedAt, until: Date.now() + 60_000 });
+    setChain((prev) => ({ ...prev, positions: prev.positions.filter((x) => x.address !== address) }));
+  }, []);
   /** Shared ER fast-send pipeline: sends directly to MagicBlock Asia ER (0 base fee, ~10ms blocks), confirms via ER WS, and notifies server. */
   const sendErWith = useCallback(async (
     label: string,
@@ -423,9 +440,16 @@ function useAppState() {
       let latest = first, retried = false, tReady = performance.now(), tSigned = tReady, tSent = tReady, sig = "";
       for (;;) {
         try {
-          const signed = await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...all));
+          let signed = await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...all));
+          for (let n = 0; sentErSigs.current.has(bs58.encode(signed.signature!)); n++) {
+            if (n >= 3) throw new Error("Could not get a new rollup blockhash. Please try again.");
+            if (n) await new Promise((r) => setTimeout(r, 100));
+            latest = await fetchErBlockhash(conn, true);
+            signed = await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...all));
+          }
           tSigned = performance.now();
           sig = bs58.encode(signed.signature!);
+          rememberSig(sentErSigs.current, sig);
           // Listen before sending: the rollup confirms in ~10 ms, so the answer can arrive with the send reply.
           const confirmed = confirmErFast(conn, sig);
           confirmed.catch(() => {});
@@ -445,6 +469,9 @@ function useAppState() {
       const ms = Math.round(performance.now() - t0);
       recordErTiming({ label, venue: isPrivate ? "private" : "fast", total: ms, ready: Math.round(tReady - t0), sign: Math.round(tSigned - tReady), send: Math.round(tSent - tSigned), confirm: Math.round(performance.now() - tSent), ...(retried && { retried }) });
       setLastLatencyMs(ms);
+      // A new blockhash for the next trade, fetched now so that trade does not wait for it.
+      void fetchErBlockhash(conn, true).catch(() => {});
+      if (opts?.closing) forgetPosition(opts.closing);
       if (opt) setPendingPositions((prev) => prev.map((p) => (p.address === opt.address ? { ...p, status: "confirmed" } : p)));
       setToast({ text: `${label}: done (${ms} ms ${isPrivate ? "private" : "ER"})`, kind: "ok", sig, er: !isPrivate });
       // Fire-and-forget server-side ER notification ingestion (no secrets in browser). Never for private trades.
@@ -455,8 +482,11 @@ function useAppState() {
       });
       return true;
     } catch (e) {
-      const msg = explain(e);
-      setToast({ text: msg, kind: "error" });
+      // A Close on a position the rollup already closed (an empty slot no longer names the market) is not an error.
+      const gone = !!opts?.closing && isAlreadyClosed(e);
+      const msg = gone ? "This position was already closed." : explain(e);
+      setToast({ text: msg, kind: gone ? "ok" : "error" });
+      if (gone) { forgetPosition(opts!.closing!); void refresh(); }
       if (opt) {
         if (msg === "Cancelled in wallet") {
           setPendingPositions((prev) => prev.filter((p) => p.address !== opt.address));
@@ -468,7 +498,7 @@ function useAppState() {
       if (opts?.closing) setClosingIds((prev) => { const next = new Set(prev); next.delete(opts.closing!); return next; });
       return false;
     }
-  }, [erConn, refresh, chain.erVenue, priv, fetchErBlockhash]);
+  }, [erConn, refresh, chain.erVenue, priv, fetchErBlockhash, forgetPosition]);
 
   const sendEr = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = [], opts?: SendOpts) => {
     if (!publicKey || !signTransaction) return false;

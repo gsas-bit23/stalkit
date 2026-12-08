@@ -35,6 +35,7 @@ async function context() {
   page.on("console", (m: { text(): string }) => {
     const t = m.text();
     if (t.startsWith("CSP violation") && !problems.includes(t)) problems.push(t);
+    if (t.startsWith("er-ghost ")) console.log(`ghost row dropped (stale rollup list): ${t.slice(9)}`);
     if (t.startsWith("er-timing ")) { const x = JSON.parse(t.slice(10)); console.log(`timing ${x.venue} ${x.label}: total ${x.total} ms = ready ${x.ready} + sign ${x.sign} + send ${x.send} + confirm ${x.confirm}${x.retried ? " (retried)" : ""}`); }
   });
   return { ctx, page };
@@ -55,7 +56,7 @@ async function shots(page: Page, n: string) {
 async function toastDone(page: Page, label: string, timeout = 240_000) {
   const toast = page.getByRole("status");
   const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  await toast.filter({ hasText: new RegExp(`${esc}: done|Error|failed|expired|rejected|No fresh`, "i") }).waitFor({ timeout });
+  await toast.filter({ hasText: new RegExp(`${esc}: done|Error|failed|expired|rejected|No fresh|already closed`, "i") }).waitFor({ timeout });
   const t: string = await toast.innerText();
   if (!new RegExp(`${esc}: done`).test(t)) throw new Error(`${label}: ${t}`);
   const href = await toast.getByRole("link", { name: "View" }).getAttribute("href").catch(() => null);
