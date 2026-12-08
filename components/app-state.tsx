@@ -69,7 +69,10 @@ function useAppState() {
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
   const [agentKey, setAgentKey] = useState<Keypair | null>(null);
   const [inbox, setInbox] = useState<Inbox | null>(null);
-  const [session, setSession] = useState<string | null>(null);
+  // The sign-in token belongs to one wallet. Keyed by it, so after a disconnect or wallet switch the old token is
+  // never used, not even for the one render before the effect below runs (that let the old inbox come back).
+  const [auth, setAuth] = useState<{ me: string; token: string } | null>(null);
+  const session = auth && auth.me === me ? auth.token : null;
   const [toast, setToast] = useState<Toast | null>(null);
   useEffect(() => {
     const show = (e: Event) => setToast({ text: (e as CustomEvent<string>).detail, kind: "error" });
@@ -756,14 +759,18 @@ function useAppState() {
   const get = useCallback(async <T,>(path: string, init?: RequestInit): Promise<T | null> => {
     if (!session) return null;
     const r = await fetch(path, { ...init, headers: { authorization: `Bearer ${session}` } }).catch(() => null);
-    if (r?.status === 401) { sessionStorage.removeItem(`session:${me}`); setSession(null); }
+    if (r?.status === 401) { sessionStorage.removeItem(`session:${me}`); setAuth(null); }
     return r?.ok ? r.json() : null;
   }, [session, me]);
 
-  useEffect(() => { setInbox(null); setSession(me && sessionStorage.getItem(`session:${me}`)); }, [me]);
+  useEffect(() => {
+    setInbox(null);
+    const token = me && sessionStorage.getItem(`session:${me}`);
+    setAuth(me && token ? { me, token } : null);
+  }, [me]);
   const signIn = useCallback(async () => {
     const r = await act<{ session: string }>("sign_in");
-    if (r && me) { sessionStorage.setItem(`session:${me}`, r.session); setSession(r.session); }
+    if (r && me) { sessionStorage.setItem(`session:${me}`, r.session); setAuth({ me, token: r.session }); }
   }, [act, me]);
 
   const refreshInbox = useCallback(async () => {
