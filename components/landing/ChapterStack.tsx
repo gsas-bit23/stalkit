@@ -84,7 +84,7 @@ const CHAPTERS: Chapter[] = [
     theme: "slate",
     eyebrow: "03 / Fast & Rescue",
     title: "FAST EXECUTION. BACKUP RESCUE.",
-    body: "~600 ms trades, send positions, and a backup wallet that rescues you.",
+    body: "~250 ms trades, send positions, and a backup wallet that rescues you.",
     badges: ["Solana · Standard", "MagicBlock · Fast"],
     ctaLabel: "Launch terminal",
     ctaHref: "/trade",

@@ -106,3 +106,39 @@ export async function confirmErFast(erConn: Connection, sig: string, timeoutMs =
     void poll();
   });
 }
+
+/** Program errors that mean "the price was too old when the trade ran" (StalePrice 6001). */
+const STALE_PRICE_CODES = new Set([6001]);
+
+/** Whether a failed rollup send is worth one more try, and why: "price" (the program saw a stale price; wait
+ *  for a fresh one), "blockhash" (the cached blockhash expired; fetch a new one), or null (anything else,
+ *  including a confirmation timeout, where the first transaction may still land). */
+export function erRetryReason(e: unknown, priced: boolean): "price" | "blockhash" | null {
+  const text = e instanceof Error ? e.message : String(e);
+  if (/timed out/i.test(text)) return null;
+  if (/blockhash not found|BlockhashNotFound|block height exceeded/i.test(text)) return "blockhash";
+  if (!priced) return null;
+  const custom = /"Custom":(\d+)/.exec(text);
+  if ((custom && STALE_PRICE_CODES.has(Number(custom[1]))) || /StalePrice/.test(text)) return "price";
+  return null;
+}
+
+const warmSockets = new Map<Connection, { users: number; stop: () => void }>();
+/** Holds one quiet subscription (the System Program account never changes) so the connection's websocket stays
+ *  open between trades. web3.js closes an idle socket after 500 ms, and reopening it costs several round trips. */
+export function keepErSocketWarm(conn: Connection): () => void {
+  let w = warmSockets.get(conn);
+  if (!w) {
+    let id: number | null = null;
+    try { id = conn.onAccountChange(new PublicKey("11111111111111111111111111111111"), () => {}, { commitment: "confirmed" }); } catch { /* no websocket: polling still confirms */ }
+    w = { users: 0, stop: () => { if (id !== null) conn.removeAccountChangeListener(id).catch(() => {}); } };
+    warmSockets.set(conn, w);
+  }
+  w.users++;
+  const entry = w;
+  return () => {
+    if (--entry.users > 0) return;
+    entry.stop();
+    warmSockets.delete(conn);
+  };
+}

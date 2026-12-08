@@ -21,7 +21,7 @@ const BASE_STATS: StatItem[] = [
   },
   {
     id: "latency",
-    value: "~600ms",
+    value: "~250ms",
     label: "Fast / Private trade",
     note: "~10 ms block · ~1.3s on Solana",
   },

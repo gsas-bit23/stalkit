@@ -119,7 +119,7 @@ export function ExecutionCard() {
       <div className="space-y-3 text-sm">
         <p className="text-xs text-dim">
           {shown === "private" && "Positions hidden from everyone but your list. Your wallet stays public."}
-          {shown === "fast" && "Public rollup. ~600 ms end-to-end (~10 ms rollup block)."}{" "}
+          {shown === "fast" && "Public rollup. ~250 ms end-to-end (~10 ms rollup block)."}{" "}
           <DocLink to={shown === "private" ? "mode-private" : "mode-fast"} />
         </p>
         {active === "private" && (

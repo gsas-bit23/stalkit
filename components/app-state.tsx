@@ -6,7 +6,7 @@ import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, type 
 import bs58 from "bs58";
 import { clearAgentKey, createAgentKey, loadAgentKey } from "@/lib/agent";
 import { buildMessage, type Action } from "@/lib/auth-message";
-import { batchErCommitSlots, confirmErFast, DELEGATION_PROGRAM_ID, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS, ER_VALIDATOR, getErConnection, waitForOwner } from "@/lib/er";
+import { batchErCommitSlots, confirmErFast, DELEGATION_PROGRAM_ID, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS, ER_VALIDATOR, erRetryReason, getErConnection, keepErSocketWarm, waitForOwner } from "@/lib/er";
 import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
 import { abortProbes, probeSignal } from "@/lib/probe-abort";
@@ -69,7 +69,9 @@ function useAppState() {
   current.current = me;
   const signedPricesRef = useRef<Map<string, SignedPrice>>(new Map());
   const blockhashRef = useRef<{ blockhash: string; lastValidBlockHeight: number; at: number } | null>(null);
-  const erBlockhashRef = useRef<{ blockhash: string; lastValidBlockHeight: number; at: number } | null>(null);
+  // Rollup blockhashes, one per connection (Fast ER, the TEE, the agent's TEE token), kept warm so a trade never waits for one.
+  const erBlockhashes = useRef(new WeakMap<Connection, { blockhash: string; lastValidBlockHeight: number; at: number }>());
+  const warmErConns = useRef(new Set<Connection>());
   // ---- private mode (MagicBlock TEE): the ER connection follows where the session is delegated
   const priv = usePrivate(publicKey, signMessage, agentKey);
   const agentReady = !!(chain.agentSession && agentKey && chain.agentSession.delegate === agentKey.publicKey.toBase58());
@@ -80,7 +82,6 @@ function useAppState() {
   // refresh() must not depend on erConn: it decides the venue, and erConn follows the venue (that would loop).
   const asiaConn = useMemo(() => getErConnection(), []);
   const asiaProgram = useMemo(() => perp.getProgram(asiaConn), [asiaConn]);
-  useEffect(() => { erBlockhashRef.current = null; }, [erConn]);
 
   // ---- prefetch signed prices every 2s so pressing Trade needs no extra price round trip
   // ---- background probes stop with the page: abort in-flight polling on pagehide. Not on unmount: the provider
@@ -128,23 +129,32 @@ function useAppState() {
     return blockhashRef.current;
   }, [connection]);
 
-  const fetchErBlockhash = useCallback(async (force = false) => {
-    if (!force && erBlockhashRef.current && Date.now() - erBlockhashRef.current.at < 15_000) return erBlockhashRef.current;
-    const latest = await erConn.getLatestBlockhash("confirmed");
-    erBlockhashRef.current = { ...latest, at: Date.now() };
-    return erBlockhashRef.current;
-  }, [erConn]);
+  const fetchErBlockhash = useCallback(async (conn: Connection, force = false) => {
+    const warm = warmErConns.current;
+    warm.delete(conn);
+    warm.add(conn);
+    if (warm.size > 3) warm.delete(warm.values().next().value!);
+    const hit = erBlockhashes.current.get(conn);
+    if (!force && hit && Date.now() - hit.at < 15_000) return hit;
+    const latest = { ...(await conn.getLatestBlockhash("confirmed")), at: Date.now() };
+    erBlockhashes.current.set(conn, latest);
+    return latest;
+  }, []);
 
   useEffect(() => {
     fetchBlockhash(true).catch(() => {});
-    fetchErBlockhash(true).catch(() => {});
+    fetchErBlockhash(erConn, true).catch(() => {});
     const t = setInterval(() => {
       if (document.hidden) return;
       fetchBlockhash(true).catch(() => {});
-      fetchErBlockhash(true).catch(() => {});
-    }, 15_000);
+      // A copy: fetchErBlockhash re-adds each connection to the set, which would keep a live iteration going forever.
+      for (const c of [...warmErConns.current]) fetchErBlockhash(c, true).catch(() => {});
+    }, 12_000);
     return () => clearInterval(t);
-  }, [fetchBlockhash, fetchErBlockhash]);
+  }, [fetchBlockhash, fetchErBlockhash, erConn]);
+
+  // Keep the rollup websockets open, so the confirmation subscription made before each send is ready at once.
+  useEffect(() => keepErSocketWarm(erConn), [erConn]);
 
   const refresh = useCallback(async () => {
     try {
@@ -405,17 +415,35 @@ function useAppState() {
     if (opt) setPendingPositions((prev) => [{ ...opt, status: "pending" }, ...prev.filter((p) => p.address !== opt.address)]);
     if (opts?.closing) setClosingIds((prev) => new Set(prev).add(opts.closing!));
     try {
-      const all = await Promise.all(ixs);
       // ER prices: the MagicBlock Lazer feed (or the cloned Pyth account) is read by the program inside the ER.
+      // The feed updates every few hundred ms, so the trade is sent at once; the program refuses a stale price
+      // (StalePrice), and only then do we wait for a fresh one and send again. That saves a round trip per trade.
       const onWait = () => setToast({ text: `${label}: waiting for a fresh price in the ER…`, kind: "busy" });
-      const [, latest] = await Promise.all([
-        Promise.all(priced.map((a) => waitFreshFeed(conn, perp.marketOf({ market: a }), "er", { onWait, headroom: 5 }))),
-        conn === erConn ? fetchErBlockhash() : conn.getLatestBlockhash("confirmed"),
-      ]);
-      const raw = (await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...all))).serialize();
-      const sig = await conn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 2 });
-      await confirmErFast(conn, sig);
+      const [all, first] = await Promise.all([Promise.all(ixs), fetchErBlockhash(conn)]);
+      let latest = first, retried = false, tReady = performance.now(), tSigned = tReady, tSent = tReady, sig = "";
+      for (;;) {
+        try {
+          const signed = await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...all));
+          tSigned = performance.now();
+          sig = bs58.encode(signed.signature!);
+          // Listen before sending: the rollup confirms in ~10 ms, so the answer can arrive with the send reply.
+          const confirmed = confirmErFast(conn, sig);
+          confirmed.catch(() => {});
+          await conn.sendRawTransaction(signed.serialize(), { skipPreflight: true, maxRetries: 2 });
+          tSent = performance.now();
+          await confirmed;
+          break;
+        } catch (e) {
+          const why = erRetryReason(e, priced.length > 0);
+          if (retried || !why) throw e;
+          retried = true;
+          if (why === "price") await Promise.all(priced.map((a) => waitFreshFeed(conn, perp.marketOf({ market: a }), "er", { onWait, headroom: 5 })));
+          latest = await fetchErBlockhash(conn, true);
+          tReady = performance.now();
+        }
+      }
       const ms = Math.round(performance.now() - t0);
+      recordErTiming({ label, venue: isPrivate ? "private" : "fast", total: ms, ready: Math.round(tReady - t0), sign: Math.round(tSigned - tReady), send: Math.round(tSent - tSigned), confirm: Math.round(performance.now() - tSent), ...(retried && { retried }) });
       setLastLatencyMs(ms);
       if (opt) setPendingPositions((prev) => prev.map((p) => (p.address === opt.address ? { ...p, status: "confirmed" } : p)));
       setToast({ text: `${label}: done (${ms} ms ${isPrivate ? "private" : "ER"})`, kind: "ok", sig, er: !isPrivate });
@@ -440,7 +468,7 @@ function useAppState() {
       if (opts?.closing) setClosingIds((prev) => { const next = new Set(prev); next.delete(opts.closing!); return next; });
       return false;
     }
-  }, [erConn, refresh, chain.maxPriceAge, chain.erVenue, priv, fetchErBlockhash]);
+  }, [erConn, refresh, chain.erVenue, priv, fetchErBlockhash]);
 
   const sendEr = useCallback(async (label: string, ixs: (Promise<TransactionInstruction> | TransactionInstruction)[], priced: string[] = [], opts?: SendOpts) => {
     if (!publicKey || !signTransaction) return false;
@@ -766,6 +794,16 @@ function useAppState() {
 async function privateSlotsOf(p: perp.PerpProgram, owner: PublicKey) {
   const all = await p.account.position.all([{ dataSize: 8 + 145 + 33 }, { memcmp: { offset: 8, bytes: owner.toBase58() } }]).catch(() => []);
   return all.map((a) => ({ address: a.publicKey.toBase58(), free: a.account.size.isZero() }));
+}
+
+export type ErTiming = { label: string; venue: "fast" | "private"; total: number; ready: number; sign: number; send: number; confirm: number; retried?: boolean };
+/** Phase timings of the last rollup sends (ms): ready = price check + blockhash, sign, send (RPC returns), confirm.
+ *  Kept on window.__erTimings (last 50) for profiling; scripts/ui-regression.ts prints them. */
+function recordErTiming(t: ErTiming) {
+  if (typeof window === "undefined") return;
+  const w = window as unknown as { __erTimings?: ErTiming[] };
+  w.__erTimings = [...(w.__erTimings ?? []), t].slice(-50);
+  console.debug(`er-timing ${JSON.stringify(t)}`);
 }
 
 function explain(e: unknown): string {

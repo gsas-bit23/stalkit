@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchErCommitSlots, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS } from "@/lib/er";
+import { batchErCommitSlots, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS, erRetryReason } from "@/lib/er";
 
 describe("ER commit batching", () => {
   it("caps remaining accounts at 2 so each commit_er stays at <= 4 PDAs", () => {
@@ -28,5 +28,20 @@ describe("ER commit batching", () => {
     expect(batchErCommitSlots(["a", "b"])).toEqual([["a", "b"]]);
     expect(batchErCommitSlots(["a", "b", "c"])).toEqual([["a", "b"], ["c"]]);
     expect(batchErCommitSlots(["a", "b", "c", "d", "e"])).toEqual([["a", "b"], ["c", "d"], ["e"]]);
+  });
+});
+
+describe("ER send retry", () => {
+  const failed = (code: number) => new Error(`ER transaction failed: {"InstructionError":[0,{"Custom":${code}}]}`);
+  it("waits for a fresh price and resends only when the program saw a stale price on a priced trade", () => {
+    expect(erRetryReason(failed(6001), true)).toBe("price");
+    expect(erRetryReason(failed(6001), false)).toBeNull();
+    expect(erRetryReason(failed(2001), true)).toBeNull();
+    expect(erRetryReason(failed(6000), true)).toBeNull();
+  });
+  it("refreshes an expired blockhash, and never resends after a timeout (the first one may still land)", () => {
+    expect(erRetryReason(new Error("Transaction simulation failed: Blockhash not found"), false)).toBe("blockhash");
+    expect(erRetryReason(new Error("ER confirmation timed out"), true)).toBeNull();
+    expect(erRetryReason("Cancelled in wallet", true)).toBeNull();
   });
 });

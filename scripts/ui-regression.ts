@@ -18,6 +18,8 @@ const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM || `${process.cwd
 const APP = process.env.APP_URL || "http://localhost:3077", DIR = `${NOTES}/v2/shots`;
 const STEPS = new Set((process.env.STEPS || "private,standard").split(","));
 const SYMBOL = process.env.SYMBOL || "JUP";
+/** Market for the Private step (HYPE works without the server's signed prices, e.g. on a local build without RPC keys). */
+const PRIVATE_SYMBOL = process.env.PRIVATE_SYMBOL || "SOL";
 const key = loadKey(`${NOTES}/secrets/v2-hermes-trader.json`);
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 const problems: string[] = [], links: string[] = [];
@@ -30,7 +32,11 @@ async function context() {
   await ctx.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) => console.log(`CSP violation: ${e.effectiveDirective} ${e.blockedURI} (${e.disposition})`)));
   const page: Page = await ctx.newPage();
   page.on("pageerror", (e: Error) => problems.push(e.message));
-  page.on("console", (m: { text(): string }) => { const t = m.text(); if (t.startsWith("CSP violation") && !problems.includes(t)) problems.push(t); });
+  page.on("console", (m: { text(): string }) => {
+    const t = m.text();
+    if (t.startsWith("CSP violation") && !problems.includes(t)) problems.push(t);
+    if (t.startsWith("er-timing ")) { const x = JSON.parse(t.slice(10)); console.log(`timing ${x.venue} ${x.label}: total ${x.total} ms = ready ${x.ready} + sign ${x.sign} + send ${x.send} + confirm ${x.confirm}${x.retried ? " (retried)" : ""}`); }
+  });
   return { ctx, page };
 }
 const mode = (page: Page, m: string) => page.locator(`[data-testid=mode-selector] [data-mode=${m}]`);
@@ -57,6 +63,17 @@ async function toastDone(page: Page, label: string, timeout = 240_000) {
   console.log(`✓ ${t.split("\n")[0]}${href ? ` ${href}` : ""}`);
   await page.getByRole("button", { name: "Dismiss" }).click({ timeout: 3000 }).catch(() => {});
   return t;
+}
+/** Clicks the ticket's submit button once it reads "Open long"; otherwise fails with what it says instead. */
+async function openLong(page: Page) {
+  const b = page.locator("#ticket button.w-full.py-3, button:has-text('Open long')").first();
+  const end = Date.now() + 120_000;
+  while (Date.now() < end) {
+    const t = (await b.innerText().catch(() => "")).trim();
+    if (/^Open long/.test(t) && (await b.isEnabled().catch(() => false))) return b.click();
+    await page.waitForTimeout(500);
+  }
+  throw new Error(`ticket never offered "Open long": "${(await b.innerText().catch(() => "?")).trim()}"`);
 }
 async function ready(page: Page, url: string) {
   // Wait for the HTML only: the elements below are the real readiness check, and a slow third-party resource
@@ -88,7 +105,7 @@ if ((await connection.getBalance(key.publicKey)) < 0.04 * LAMPORTS_PER_SOL) {
 
 if (STEPS.has("private")) {
   const { ctx, page } = await context();
-  await ready(page, "/trade?burner=v2&market=SOL&mode=standard");
+  await ready(page, `/trade?burner=v2&market=${PRIVATE_SYMBOL}&mode=standard`);
   await page.locator("[data-testid=mode-selector] summary").click().catch(() => {});
   await mode(page, "private").click();
   await page.waitForTimeout(800);
@@ -107,13 +124,13 @@ if (STEPS.has("private")) {
   console.log("✓ private session started");
   await page.waitForTimeout(4000);
   await shots(page, "2-session");
-  await page.locator(`[data-symbol="SOL"]:visible`).first().click();
+  await page.locator(`[data-symbol="${PRIVATE_SYMBOL}"]:visible`).first().click();
   await page.getByLabel("Margin", { exact: false }).first().fill("20");
-  await page.getByRole("button", { name: /^Open long/ }).first().click({ timeout: 120_000 });
+  await openLong(page);
   await toastDone(page, "Open long");
   await page.waitForTimeout(5000);
   await shots(page, "3-open");
-  const row = page.locator("tr", { hasText: /Long .* SOL/ }).first();
+  const row = page.locator("tr", { hasText: new RegExp(`Long .* ${PRIVATE_SYMBOL}`) }).first();
   await row.getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
   await page.getByRole("dialog").getByRole("button", { name: "Close position" }).click({ timeout: 15_000 }); // Close opens a 25/50/75/100% dialog
   await toastDone(page, "Close position");
@@ -151,8 +168,19 @@ if (STEPS.has("rollup")) {
   await page.getByText(/Free slots/).waitFor({ timeout: 240_000 });
   console.log("✓ Fast session started");
   await page.waitForTimeout(4000);
+  // REPEAT=n extra open/close rounds first, for latency samples (timings are printed at the end of the step)
+  for (let i = 0; i < Number(process.env.REPEAT || 0); i++) {
+    await page.getByLabel("Margin", { exact: false }).first().fill("20");
+    await openLong(page);
+    await toastDone(page, "Open long");
+    await page.waitForTimeout(6000); // the row must be the refreshed one, not the optimistic placeholder
+    await page.locator("tr", { hasText: new RegExp(`Long .* ${sym}`) }).first().getByRole("button", { name: "Close" }).click({ timeout: 60_000 });
+    await page.getByRole("dialog").getByRole("button", { name: "Close position" }).click({ timeout: 15_000 });
+    await toastDone(page, "Close position");
+    await page.waitForTimeout(3000);
+  }
   await page.getByLabel("Margin", { exact: false }).first().fill("20");
-  await page.getByRole("button", { name: /^Open long/ }).first().click({ timeout: 120_000 });
+  await openLong(page);
   await toastDone(page, "Open long");
   await page.waitForTimeout(5000);
   const exit = page.getByRole("button", { name: "Exit & settle" });
@@ -177,7 +205,7 @@ if (STEPS.has("standard")) {
   await page.getByRole("heading", { level: 1 }).first().waitFor({ timeout: 10_000 });
   if ((await mode(page, "standard").getAttribute("aria-checked")) !== "true") problems.push("Standard not selected");
   await page.getByLabel("Margin", { exact: false }).first().fill("20");
-  await page.getByRole("button", { name: /^Open long/ }).first().click({ timeout: 120_000 });
+  await openLong(page);
   const t = await toastDone(page, "Open long");
   if (!/fresh Pyth price posted/.test(t)) problems.push(`${SYMBOL} open did not post a Pyth update: ${t}`);
   await page.waitForTimeout(4000);

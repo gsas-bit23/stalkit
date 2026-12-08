@@ -12,7 +12,7 @@ export const MODE_SHORT: Record<ExecutionMode, string> = { private: "Private", f
 /** One-line helper under each segment. Private hides positions, not wallets. */
 export const MODE_HELPER: Record<ExecutionMode, string> = {
   private: "Positions hidden in a TEE rollup",
-  fast: "~600 ms end-to-end (~10 ms rollup block)",
+  fast: "~250 ms end-to-end (~10 ms rollup block)",
   standard: "Plain Solana, everything public",
 };
 
