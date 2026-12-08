@@ -26,8 +26,11 @@ type Page = any;
 async function context() {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   await ctx.addInitScript(([k]: [string]) => localStorage.setItem("burner:v2", k), [JSON.stringify([...key.secretKey])]);
+  // CSP violations (report-only or enforced) count as problems, so a regression run also checks the policy.
+  await ctx.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) => console.log(`CSP violation: ${e.effectiveDirective} ${e.blockedURI} (${e.disposition})`)));
   const page: Page = await ctx.newPage();
   page.on("pageerror", (e: Error) => problems.push(e.message));
+  page.on("console", (m: { text(): string }) => { const t = m.text(); if (t.startsWith("CSP violation") && !problems.includes(t)) problems.push(t); });
   return { ctx, page };
 }
 const mode = (page: Page, m: string) => page.locator(`[data-testid=mode-selector] [data-mode=${m}]`);

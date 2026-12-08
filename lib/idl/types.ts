@@ -851,6 +851,109 @@ export type Solperp = {
       ]
     },
     {
+      "name": "applyChange",
+      "docs": [
+        "Permissionless once the delay has passed (the admin role also needs the new admin's signature, so the",
+        "role only moves to a key, or multisig, that can sign). Rent goes back to the admin."
+      ],
+      "discriminator": [
+        248,
+        177,
+        9,
+        41,
+        50,
+        98,
+        255,
+        50
+      ],
+      "accounts": [
+        {
+          "name": "protocol",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "proposal",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  112,
+                  111,
+                  115,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "key"
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true
+        },
+        {
+          "name": "validatorAllowlist",
+          "docs": [
+            "Singletons: only ever created at their PDA, so the account type is enough."
+          ],
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "privacyConfig",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "newAdmin",
+          "signer": true,
+          "optional": true
+        }
+      ],
+      "args": [
+        {
+          "name": "key",
+          "type": {
+            "array": [
+              "u8",
+              3
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "approveAgent",
       "docs": [
         "Owner approves a delegate key that may ONLY open, close, and adjust margin until `expires_at`.",
@@ -937,6 +1040,88 @@ export type Solperp = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "cancelChange",
+      "docs": [
+        "Admin: withdraws a pending proposal."
+      ],
+      "discriminator": [
+        100,
+        30,
+        4,
+        148,
+        3,
+        244,
+        243,
+        168
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "proposal",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  112,
+                  111,
+                  115,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "key"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "key",
+          "type": {
+            "array": [
+              "u8",
+              3
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "cancelTransfer",
@@ -3557,6 +3742,92 @@ export type Solperp = {
       ]
     },
     {
+      "name": "proposeChange",
+      "docs": [
+        "Admin: publishes a change that weakens a protection (or hands over the admin role). Anyone can read the",
+        "proposal on chain; it can be applied ADMIN_DELAY later. One pending proposal per kind (and market)."
+      ],
+      "discriminator": [
+        167,
+        211,
+        18,
+        222,
+        93,
+        215,
+        74,
+        159
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "protocol"
+          ]
+        },
+        {
+          "name": "protocol",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "proposal",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  112,
+                  111,
+                  115,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "change"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "change",
+          "type": {
+            "defined": {
+              "name": "adminChange"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "proposeTransfer",
       "docs": [
         "To the registered backup: instant. To anyone else: timelock, then the receiver must accept."
@@ -4284,7 +4555,8 @@ export type Solperp = {
     {
       "name": "setDelays",
       "docs": [
-        "Admin can tune the timelocks. Transfers already in flight keep the deadline they started with."
+        "Admin: longer user timelocks apply at once; shorter ones weaken a protection, so they wait ADMIN_DELAY as a",
+        "`propose_change` proposal. Transfers already in flight keep the deadline they started with."
       ],
       "discriminator": [
         18,
@@ -4340,7 +4612,8 @@ export type Solperp = {
     {
       "name": "setKeeper",
       "docs": [
-        "Admin: the keeper is a member of every private account, so it can see and liquidate positions."
+        "Admin: the keeper is a member of every private account, so it can see and liquidate positions. Only the",
+        "first keeper is set here; replacing it (a new wallet that sees new private accounts) waits ADMIN_DELAY."
       ],
       "discriminator": [
         102,
@@ -4505,7 +4778,8 @@ export type Solperp = {
       "name": "setMaxPriceAge",
       "docs": [
         "Admin: this market's Pyth price age limit (MIN_PRICE_AGE..=MAX_PRICE_AGE seconds). Shorter is safer for",
-        "the pool; longer keeps a market tradable when fresh updates are slow to arrive."
+        "the pool, so it applies at once; a longer limit (a wider window to pick prices from) waits ADMIN_DELAY",
+        "as a `propose_change` proposal."
       ],
       "discriminator": [
         10,
@@ -4662,7 +4936,9 @@ export type Solperp = {
       "docs": [
         "Admin: the ER validators accounts may be delegated to (at most MAX_VALIDATORS; replaces the list).",
         "Without it, whoever holds a stolen key could delegate the Trader and Positions to a validator that never",
-        "runs or gives them back, so neither `rescue_to_backup` (Solana) nor `rescue_in_er` could reach them."
+        "runs or gives them back, so neither `rescue_to_backup` (Solana) nor `rescue_in_er` could reach them.",
+        "The first list applies at once, and so does removing validators; adding one waits ADMIN_DELAY as a",
+        "`propose_change` proposal, so users can leave before a validator they do not trust is approved."
       ],
       "discriminator": [
         159,
@@ -5040,6 +5316,19 @@ export type Solperp = {
       ]
     },
     {
+      "name": "proposal",
+      "discriminator": [
+        26,
+        94,
+        189,
+        187,
+        116,
+        136,
+        53,
+        33
+      ]
+    },
+    {
       "name": "protocol",
       "discriminator": [
         45,
@@ -5269,9 +5558,88 @@ export type Solperp = {
       "code": 6037,
       "name": "erPoolShort",
       "msg": "This ER session's pool cannot cover the gain: close the position on Solana instead"
+    },
+    {
+      "code": 6038,
+      "name": "needsTimelock",
+      "msg": "This admin change weakens a protection: propose it with propose_change and apply it after the delay"
+    },
+    {
+      "code": 6039,
+      "name": "missingAccount",
+      "msg": "This admin change needs the account it changes"
     }
   ],
   "types": [
+    {
+      "name": "adminChange",
+      "docs": [
+        "A timelocked admin change (see `propose_change`)."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "delays",
+            "fields": [
+              {
+                "name": "transferDelay",
+                "type": "i64"
+              },
+              {
+                "name": "backupDelay",
+                "type": "i64"
+              }
+            ]
+          },
+          {
+            "name": "validators",
+            "fields": [
+              {
+                "name": "validators",
+                "type": {
+                  "array": [
+                    "pubkey",
+                    8
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "keeper",
+            "fields": [
+              {
+                "name": "keeper",
+                "type": "pubkey"
+              }
+            ]
+          },
+          {
+            "name": "admin",
+            "fields": [
+              {
+                "name": "admin",
+                "type": "pubkey"
+              }
+            ]
+          },
+          {
+            "name": "maxPriceAge",
+            "fields": [
+              {
+                "name": "market",
+                "type": "u16"
+              },
+              {
+                "name": "maxAge",
+                "type": "u16"
+              }
+            ]
+          }
+        ]
+      }
+    },
     {
       "name": "agentSession",
       "type": {
@@ -5645,6 +6013,33 @@ export type Solperp = {
               "Member of every private account; runs liquidations inside the TEE."
             ],
             "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "proposal",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "change",
+            "type": {
+              "defined": {
+                "name": "adminChange"
+              }
+            }
+          },
+          {
+            "name": "readyAt",
+            "docs": [
+              "Unix time from which anyone may apply it."
+            ],
+            "type": "i64"
           },
           {
             "name": "bump",

@@ -509,6 +509,62 @@ describe("rescue", () => {
   });
 });
 
+describe("timelocked admin changes", () => {
+  const shorter = perp.adminChange.delays(30, 30);
+  it("shorter user timelocks wait ADMIN_DELAY in a public proposal; anyone applies it after", async () => {
+    await fails(send([ix.setDelays(admin.publicKey, 30, DELAY)], admin), "NeedsTimelock");
+    await fails(send([ix.proposeChange(alice.publicKey, shorter)], alice), "ConstraintHasOne");
+    await fails(send([ix.proposeChange(admin.publicKey, perp.adminChange.delays(1, 30))], admin), "BadAmount");
+    await send([ix.proposeChange(admin.publicKey, shorter)], admin);
+    const p = program.coder.accounts.decode("proposal", data(perp.proposalPda(shorter))!);
+    expect(p.readyAt.toNumber()).toBe(time() + perp.ADMIN_DELAY);
+    await fails(send([ix.proposeChange(admin.publicKey, shorter)], admin), "already in use"); // one pending per kind
+    await fails(send([ix.applyChange(admin.publicKey, shorter)], alice), "Timelocked");
+    warp(perp.ADMIN_DELAY - 1);
+    await fails(send([ix.applyChange(admin.publicKey, shorter)], alice), "Timelocked");
+    warp(1);
+    await fails(send([ix.applyChange(alice.publicKey, shorter)], alice), "ConstraintAddress"); // rent goes to the admin
+    await send([ix.applyChange(admin.publicKey, shorter)], alice);
+    expect(protocol().transferDelay.toNumber()).toBe(30);
+    expect(data(perp.proposalPda(shorter))).toBeNull();
+  });
+  it("the admin can cancel a pending proposal", async () => {
+    await send([ix.proposeChange(admin.publicKey, shorter)], admin);
+    await fails(send([ix.cancelChange(alice.publicKey, shorter)], alice), "ConstraintHasOne");
+    await send([ix.cancelChange(admin.publicKey, shorter)], admin);
+    warp(perp.ADMIN_DELAY);
+    await fails(send([ix.applyChange(admin.publicKey, shorter)], alice), "AccountNotInitialized");
+    expect(protocol().transferDelay.toNumber()).toBe(DELAY);
+  });
+  it("the admin role moves only to a key that signs the handover", async () => {
+    const handover = perp.adminChange.admin(bob.publicKey);
+    await send([ix.proposeChange(admin.publicKey, handover)], admin);
+    warp(perp.ADMIN_DELAY);
+    // Signed by someone else than the proposed admin
+    const forged = await ix.applyChange(admin.publicKey, handover);
+    forged.keys = forged.keys.map((k) => (k.pubkey.equals(bob.publicKey) ? { ...k, pubkey: alice.publicKey } : k));
+    await fails(send([forged], alice), "BadWallet");
+    await send([ix.applyChange(admin.publicKey, handover)], bob);
+    expect(protocol().admin.equals(bob.publicKey)).toBe(true);
+    await fails(send([ix.setDelays(admin.publicKey, 600, 600)], admin), "ConstraintHasOne");
+    await send([ix.setDelays(bob.publicKey, 600, 600)], bob);
+  });
+  it("a longer price age limit waits; a shorter one applies at once", async () => {
+    await fails(send([ix.setMaxPriceAge(admin.publicKey, SOL, 40)], admin), "NeedsTimelock");
+    const longer = perp.adminChange.maxPriceAge(SOL.index, 40);
+    await send([ix.proposeChange(admin.publicKey, longer)], admin);
+    warp(perp.ADMIN_DELAY);
+    // The proposal names its market; another market's account is refused
+    const wrong = await ix.applyChange(admin.publicKey, longer);
+    wrong.keys = wrong.keys.map((k) => (k.pubkey.equals(new PublicKey(SOL.address)) ? { ...k, pubkey: new PublicKey(BTC.address) } : k));
+    await fails(send([wrong], alice), "BadMarket");
+    await send([ix.applyChange(admin.publicKey, longer)], alice);
+    expect(market(SOL).oracleCfg.maxAge).toBe(40);
+    await send([ix.setMaxPriceAge(admin.publicKey, SOL, 20)], admin);
+    expect(market(SOL).oracleCfg.maxAge).toBe(20);
+  });
+});
+
 describe("agent wallet / session key", () => {
   let agent: Keypair;
   beforeEach(() => {

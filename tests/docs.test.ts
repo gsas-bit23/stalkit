@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { allAnchors, DOC_FACTS, DOCS, GLOSSARY, LIVE_MARKET_COUNT, searchDocs } from "../lib/docs-content";
 import { PROGRAM_ADDRESS, REPO_URL } from "../lib/config";
-import { BORROW_PER_HOUR, BORROW_START } from "../lib/perp";
+import { ADMIN_DELAY as perpAdminDelay, BORROW_PER_HOUR, BORROW_START } from "../lib/perp";
 import markets from "../lib/markets.json";
 import idl from "../lib/idl/solperp.json";
 
@@ -69,6 +69,8 @@ describe("/docs content", () => {
     expect(constOf(lib, "FAUCET_AMOUNT") / 1e6).toBe(DOC_FACTS.faucetAmount);
     expect(constOf(lib, "FAUCET_COOLDOWN") / 60).toBe(DOC_FACTS.faucetCooldownMin);
     expect(constOf(lib, "MIN_DELAY")).toBe(DOC_FACTS.timelockMinSec);
+    expect(constOf(lib, "ADMIN_DELAY") / 3600).toBe(DOC_FACTS.adminDelayHours);
+    expect(perpAdminDelay).toBe(constOf(lib, "ADMIN_DELAY"));
     expect(constOf(lib, "MAX_DELAY") / 86_400).toBe(DOC_FACTS.timelockMaxDays);
     expect(read("lib/price-feeds.ts")).toContain(`PYTH_MAX_AGE = ${DOC_FACTS.pythMaxAge}`);
   });
