@@ -6,7 +6,7 @@ import styles from "./honesty.module.css";
 export function PrivateHero() {
   return (
     <section
-      className={`studio-card relative overflow-hidden bg-gradient-to-br from-panel via-[#FAF8FF] to-raised/90 p-6 sm:p-8 ${styles.sectionFade}`}
+      className={`studio-card relative overflow-hidden bg-gradient-to-br from-panel via-tint to-raised/90 p-6 sm:p-8 ${styles.sectionFade}`}
     >
       <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
         <div className="min-w-0 max-w-2xl">

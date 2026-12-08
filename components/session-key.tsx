@@ -25,8 +25,8 @@ export function SessionKeyCard() {
     <Card
       title="Session key"
       aside={
-        activeHere ? <span className="rounded-full border border-up/25 bg-[#EBFBF4] px-2.5 py-0.5 text-xs font-semibold text-up">1-click active</span>
-          : activeElsewhere ? <span className="rounded-full border border-warn/30 bg-[#FFF4E2] px-2.5 py-0.5 text-xs font-semibold text-[#8F5A0E]">Other browser</span>
+        activeHere ? <span className="rounded-full border border-up/25 bg-up-bg px-2.5 py-0.5 text-xs font-semibold text-up">1-click active</span>
+          : activeElsewhere ? <span className="rounded-full border border-warn/30 bg-warn-bg px-2.5 py-0.5 text-xs font-semibold text-warn-ink">Other browser</span>
           : expired ? <span className="rounded-full bg-raised px-2.5 py-0.5 text-xs font-medium text-dim">Expired</span>
           : <span className="rounded-full bg-raised px-2.5 py-0.5 text-xs font-medium text-dim">Off</span>
       }

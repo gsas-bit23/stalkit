@@ -8,6 +8,7 @@ import { erExplorerTx } from "@/lib/er";
 import { useApp, type Protected } from "./app-state";
 import { Button, ConnectButton, Net, short } from "./ui";
 import { LogoMark } from "@/components/art/LogoMark";
+import { ThemeToggle } from "@/components/theme";
 
 export const underThreat = (t: Protected) => t.positions.some((p) => p.pendingOwner) || t.withdrawReadyAt > 0 || t.backupReadyAt > 0;
 
@@ -126,7 +127,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <Net on="devnet" />
             <Net on="mainnet" />
             {erDelegated && fastMode ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-up/25 bg-[#EBFBF4] px-2.5 py-0.5 text-xs font-semibold text-up">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-up/25 bg-up-bg px-2.5 py-0.5 text-xs font-semibold text-up">
                 <span className="size-1.5 rounded-full bg-up" />
                 {erVenue === "private" ? "MagicBlock · Private" : "MagicBlock · Fast"}{lastLatencyMs !== null ? ` ${lastLatencyMs}ms` : ""}
               </span>
@@ -138,8 +139,9 @@ export function Shell({ children }: { children: ReactNode }) {
           </span>
 
           <div className="order-1 ml-auto flex items-center gap-2 lg:order-last">
+            <ThemeToggle />
             {wallet?.adapter.name.startsWith("Devnet burner") && (
-              <span className="hidden rounded-full bg-[#FFF4E2] px-2.5 py-1 text-xs font-medium text-[#8F5A0E] sm:inline-block">
+              <span className="hidden rounded-full bg-warn-bg px-2.5 py-1 text-xs font-medium text-warn-ink sm:inline-block">
                 {wallet.adapter.name}
               </span>
             )}
@@ -208,7 +210,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {threats.length > 0 && path !== "/security" && (
         <Link
           href="/security"
-          className="flex min-h-[44px] items-center justify-center gap-2 border-b border-warn/40 bg-[#FFF3DF] px-4 py-2.5 text-center text-sm font-semibold text-[#7A4B0A] transition-colors hover:bg-[#FFE9C7]"
+          className="flex min-h-[44px] items-center justify-center gap-2 border-b border-warn/40 bg-warn-bg px-4 py-2.5 text-center text-sm font-semibold text-warn-ink transition-colors hover:brightness-95"
         >
           <span className="size-2 shrink-0 rounded-full bg-warn" />
           <span>Funds are being moved out of {short(threats[0].wallet)}, a wallet you protect. Review now</span>

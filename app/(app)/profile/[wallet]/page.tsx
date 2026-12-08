@@ -76,7 +76,7 @@ export default function ProfilePage() {
 
   return (
     <div className={`${styles.surface} mx-auto max-w-4xl space-y-6`}>
-      <Card className="flex flex-wrap items-start justify-between gap-4 bg-gradient-to-r from-panel via-[#FAF8FF] to-raised/70">
+      <Card className="flex flex-wrap items-start justify-between gap-4 bg-gradient-to-r from-panel via-tint to-raised/70">
         <div className="flex min-w-0 items-start gap-3.5">
           <AvatarMonogram wallet={wallet} name={v.display_name} size="lg" />
           <div className="min-w-0">
@@ -259,7 +259,7 @@ const Feed = ({
         {items.map((a) => (
           <li
             key={a.id}
-            className={`${styles.enterOnce} flex items-start justify-between gap-3 px-3.5 py-3 text-sm transition-colors hover:bg-[#F7F4FF]`}
+            className={`${styles.enterOnce} flex items-start justify-between gap-3 px-3.5 py-3 text-sm transition-colors hover:bg-hover`}
           >
             <div className="min-w-0 flex-1 space-y-1.5">
               <p className="leading-snug text-ink break-words">

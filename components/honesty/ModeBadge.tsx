@@ -6,7 +6,7 @@ const STYLES: Record<ExecutionMode, { pill: string; dot: string }> = {
     dot: "bg-dim/70",
   },
   fast: {
-    pill: "border-up/25 bg-[#EBFBF4] text-up",
+    pill: "border-up/25 bg-up-bg text-up",
     dot: "bg-up",
   },
   private: {

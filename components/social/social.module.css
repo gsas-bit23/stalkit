@@ -13,10 +13,10 @@
   --soc-up-bg: var(--color-up-bg, #EBFBF4);
   --soc-down: var(--color-down, #C42B4F);
   --soc-down-bg: var(--color-down-bg, #FFF0F3);
-  --soc-warn: #8F5A0E;
-  --soc-warn-bg: #FFF5E4;
-  --soc-row-hover: #F7F4FF;
-  --soc-header-bg: rgba(252, 251, 255, 0.96);
+  --soc-warn: var(--color-warn-ink);
+  --soc-warn-bg: var(--color-warn-bg);
+  --soc-row-hover: var(--color-hover);
+  --soc-header-bg: color-mix(in srgb, var(--color-tint) 96%, transparent);
   --soc-sticky-top: var(--app-nav-h, 64px);
 }
 
@@ -38,7 +38,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 20px;
-  background: var(--soc-header-bg, rgba(252, 251, 255, 0.96));
+  background: var(--soc-header-bg, color-mix(in srgb, var(--color-tint) 96%, transparent));
   backdrop-filter: blur(8px);
   border-top: 1px solid var(--soc-line, #E1DAF5);
   border-bottom: 1px solid var(--soc-line, #E1DAF5);
@@ -62,7 +62,7 @@
   align-items: center;
   gap: 12px;
   padding: 14px 20px;
-  border-bottom: 1px solid rgba(225, 218, 245, 0.72);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-line) 72%, transparent);
   background: transparent;
   transition: background-color 160ms ease, border-color 160ms ease;
 }
@@ -94,48 +94,48 @@
 /* Trading alert accent & arrival flash keyframes */
 @keyframes alertFlashUp {
   0% {
-    background-color: var(--flash-up, rgba(10, 117, 87, 0.22));
+    background-color: var(--flash-up, color-mix(in srgb, var(--color-up) 22%, transparent));
   }
   100% {
-    background-color: rgba(235, 251, 244, 0.55);
+    background-color: color-mix(in srgb, var(--color-up-bg) 55%, transparent);
   }
 }
 
 @keyframes alertFlashDown {
   0% {
-    background-color: var(--flash-down, rgba(196, 43, 79, 0.22));
+    background-color: var(--flash-down, color-mix(in srgb, var(--color-down) 22%, transparent));
   }
   100% {
-    background-color: rgba(255, 240, 243, 0.58);
+    background-color: color-mix(in srgb, var(--color-down-bg) 58%, transparent);
   }
 }
 
 @keyframes alertFlashWarn {
   0% {
-    background-color: rgba(183, 121, 31, 0.22);
+    background-color: color-mix(in srgb, var(--color-warn) 22%, transparent);
   }
   100% {
-    background-color: rgba(255, 245, 228, 0.65);
+    background-color: color-mix(in srgb, var(--color-warn-bg) 65%, transparent);
   }
 }
 
 .alertUp {
   border-left: 3px solid var(--soc-up, #0A7557);
-  background-color: rgba(235, 251, 244, 0.55);
+  background-color: color-mix(in srgb, var(--color-up-bg) 55%, transparent);
 }
 
 .alertDown {
   border-left: 3px solid var(--soc-down, #C42B4F);
-  background-color: rgba(255, 240, 243, 0.58);
+  background-color: color-mix(in srgb, var(--color-down-bg) 58%, transparent);
 }
 
 .alertWarn {
   border-left: 3px solid var(--color-warn, #B7791F);
-  background-color: rgba(255, 245, 228, 0.65);
+  background-color: color-mix(in srgb, var(--color-warn-bg) 65%, transparent);
 }
 
 .alertUnread {
-  background-color: rgba(239, 234, 255, 0.62);
+  background-color: color-mix(in srgb, var(--color-raised) 62%, transparent);
 }
 
 .flashUp {
@@ -193,7 +193,7 @@
   margin-top: 12px;
   padding-top: 12px;
   padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #FFFFFF 18%, #FFFFFF 100%);
+  background: linear-gradient(180deg, transparent 0%, var(--color-panel) 18%, var(--color-panel) 100%);
 }
 
 /* Thread scroller — native scroll only (never Lenis) */
@@ -204,8 +204,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: 18px;
-  border: 1px solid rgba(225, 218, 245, 0.8);
-  background: rgba(245, 242, 255, 0.55);
+  border: 1px solid color-mix(in srgb, var(--color-line) 80%, transparent);
+  background: color-mix(in srgb, var(--color-bg) 55%, transparent);
   padding: 14px;
   min-height: 260px;
   max-height: min(56vh, 460px);
@@ -229,7 +229,7 @@
 }
 
 .threadRowActive {
-  border-color: rgba(124, 92, 255, 0.35);
+  border-color: color-mix(in srgb, var(--color-accent) 35%, transparent);
   background: var(--soc-raised, #EFEAFF);
 }
 
@@ -253,7 +253,7 @@
     border-top: 1px solid var(--soc-line, #E1DAF5);
     border-bottom-left-radius: var(--radius-card, 24px);
     border-bottom-right-radius: var(--radius-card, 24px);
-    background: rgba(255, 255, 255, 0.96);
+    background: color-mix(in srgb, var(--color-panel) 96%, transparent);
     backdrop-filter: blur(8px);
   }
 }

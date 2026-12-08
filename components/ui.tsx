@@ -62,7 +62,7 @@ export const PageHeader = ({
   className?: string;
 }) => (
   <header
-    className={`studio-card flex flex-col items-start justify-between gap-4 overflow-hidden bg-gradient-to-r from-panel via-[#FAF8FF] to-raised/90 p-5 sm:flex-row sm:items-center sm:p-6 ${className}`}
+    className={`studio-card flex flex-col items-start justify-between gap-4 overflow-hidden bg-gradient-to-r from-panel via-tint to-raised/90 p-5 sm:flex-row sm:items-center sm:p-6 ${className}`}
   >
     <div className="min-w-0">
       {badge && (
@@ -100,8 +100,8 @@ export const Net = ({ on }: { on: "mainnet" | "devnet" }) => (
   <span
     className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${
       on === "mainnet"
-        ? "border-accent/30 bg-raised text-[#5234D6]"
-        : "border-warn/35 bg-[#FFF4E2] text-[#8F5A0E]"
+        ? "border-accent/30 bg-raised text-accent-ink"
+        : "border-warn/35 bg-warn-bg text-warn-ink"
     }`}
   >
     {on === "mainnet" ? "mainnet data" : "devnet trading"}
@@ -155,7 +155,7 @@ export function Countdown({ until, total, big }: { until: number; total?: number
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => { const f = (e: KeyboardEvent) => e.key === "Escape" && onClose(); addEventListener("keydown", f); return () => removeEventListener("keydown", f); }, [onClose]);
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center bg-[#19143A]/35 p-4 backdrop-blur-sm" onClick={onClose}>
+    <div className="fixed inset-0 z-40 grid place-items-center bg-overlay/45 p-4 backdrop-blur-sm" onClick={onClose}>
       <div role="dialog" aria-label={title} className="studio-card animate-fade-up w-full max-w-md !rounded-[28px] p-6" onClick={(e) => e.stopPropagation()}>
         <h2 className="mb-4 text-xl font-bold text-ink">{title}</h2>
         {children}

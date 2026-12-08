@@ -5,8 +5,12 @@ import type { Market, Position } from "@/lib/perp";
 import { liquidationPrice } from "@/lib/perp";
 import { withProbeSignal } from "@/lib/probe-abort";
 import { price$ } from "./ui";
+import { useTheme } from "./theme";
 
-const UP = "#0A7557", DOWN = "#D13F5E", PANEL = "#FFFFFF", LINE = "#EDE8FA", DIM = "#5E5A7C", ENTRY = "#6240EB", WARN = "#B7791F";
+const COLORS = {
+  light: { UP: "#0A7557", DOWN: "#D13F5E", PANEL: "#FFFFFF", LINE: "#EDE8FA", DIM: "#5E5A7C", ENTRY: "#6240EB", WARN: "#B7791F" },
+  dark: { UP: "#3DD6A3", DOWN: "#FF7593", PANEL: "#17132B", LINE: "#262043", DIM: "#A7A2C8", ENTRY: "#A893FF", WARN: "#F0B04A" },
+} as const;
 const RANGES = { "15m": 900, "1h": 3600, "6h": 21600 } as const;
 
 export function Chart({ market, positions }: { market: Market; positions: Position[] }) {
@@ -15,10 +19,12 @@ export function Chart({ market, positions }: { market: Market; positions: Positi
   const [range, setRange] = useState<keyof typeof RANGES>("15m");
   const [bar, setBar] = useState<CandlestickData | null>(null);
   const [failed, setFailed] = useState(false);
+  const theme = useTheme();
 
   useEffect(() => {
     setBar(null);
     if (!market.chart) return;
+    const { UP, DOWN, PANEL, LINE, DIM } = COLORS[theme];
     const chart = createChart(box.current!, {
       autoSize: true,
       layout: { background: { color: PANEL }, textColor: DIM, fontFamily: "inherit" },
@@ -51,17 +57,18 @@ export function Chart({ market, positions }: { market: Market; positions: Positi
     const t = setInterval(load, 30_000);
     chart.subscribeCrosshairMove((e) => setBar((e.seriesData.get(s) as CandlestickData) ?? last));
     return () => { live = false; ctl.abort(); clearInterval(t); chart.remove(); series.current = null; };
-  }, [range, market]);
+  }, [range, market, theme]);
 
   useEffect(() => {
     const s = series.current;
     if (!s) return;
+    const { ENTRY, WARN } = COLORS[theme];
     const lines = positions.slice(0, 3).flatMap((p) => [
       s.createPriceLine({ price: p.entry, color: ENTRY, lineWidth: 1, lineStyle: LineStyle.Dashed, title: `${p.long ? "Long" : "Short"} entry` }),
       s.createPriceLine({ price: liquidationPrice(p), color: WARN, lineWidth: 1, lineStyle: LineStyle.Dashed, title: "Liquidation" }),
     ]);
     return () => { if (series.current === s) lines.forEach((l) => s.removePriceLine(l)); };
-  }, [positions, range, market]);
+  }, [positions, range, market, theme]);
 
   if (!market.chart) {
     return (

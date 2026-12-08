@@ -2,6 +2,7 @@ import Link from "next/link";
 import { APP_NAME } from "@/lib/config";
 import { Net } from "@/components/ui";
 import { LogoMark } from "@/components/art/LogoMark";
+import { ThemeToggle } from "@/components/theme";
 
 const NAV_LINKS = [
   { href: "#chapters", label: "Features" },
@@ -26,6 +27,7 @@ export function LandingNav() {
         </span>
 
         <div className="ml-auto flex items-center gap-2 lg:order-last">
+          <ThemeToggle />
           <Link
             href="/trade"
             className="studio-btn studio-btn-primary inline-flex min-h-[44px] items-center rounded-full px-5 text-sm font-semibold"
