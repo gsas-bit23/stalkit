@@ -5,11 +5,14 @@
  *    blocked while it is open, close, exit.
  *  STEPS=standard: Standard open/close on a market whose devnet Pyth push account is stale (SYMBOL, default JUP),
  *    expecting the client to post a fresh Wormhole-verified Pyth update ("fresh Pyth price posted").
+ *  STEPS=social: two fresh burners A and B (funded by the deployer, thrown away after). A sends a position to B:
+ *    B sees it locked by the timelock, A cancels (ACCEPT=1: wait out the timelock and B accepts instead). A sets B
+ *    as backup, sends a position (instant), opens another, B rescues everything, B closes all.
  *  APP_URL=http://localhost:3077 STEPS=private,standard SYMBOL=JUP npx tsx scripts/ui-regression.ts
  *  Optional: NOTES (default ../solperp-notes), PLAYWRIGHT_FROM (a node_modules dir with playwright, default this
  *  project's), CHROMIUM (browser executable, when the installed one does not match playwright's revision). */
 import { createRequire } from "node:module";
-import { LAMPORTS_PER_SOL } from "@solana/web3.js";
+import { Keypair, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { connection, deployer, fund, loadKey, send } from "./lib";
 import { PROGRAM_ID, traderPda } from "../lib/perp";
 
@@ -25,9 +28,9 @@ const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: p
 const problems: string[] = [], links: string[] = [];
 type Page = any;
 
-async function context() {
+async function context(k: Keypair = key, name = "v2") {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  await ctx.addInitScript(([k]: [string]) => localStorage.setItem("burner:v2", k), [JSON.stringify([...key.secretKey])]);
+  await ctx.addInitScript(([slot, v]: [string, string]) => localStorage.setItem(slot, v), [`burner:${name}`, JSON.stringify([...k.secretKey])]);
   // CSP violations (report-only or enforced) count as problems, so a regression run also checks the policy.
   await ctx.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) => console.log(`CSP violation: ${e.effectiveDirective} ${e.blockedURI} (${e.disposition})`)));
   // Every toast text, so a failed step shows its error in the log even after the toast is gone.
@@ -219,6 +222,106 @@ if (STEPS.has("rollup")) {
   console.log("✓ exited Fast session to Solana");
   await assertOwner("fast exit");
   await ctx.close();
+}
+
+/** Closes every open position in the table (full close), waiting for each toast. */
+async function closeAll(page: Page, sym: string) {
+  for (let i = 0; i < 4; i++) {
+    const row = page.locator("tr", { hasText: new RegExp(`(Long|Short) .* ${sym}`) }).first();
+    if (!(await row.getByRole("button", { name: "Close" }).isVisible({ timeout: 8000 }).catch(() => false))) return i;
+    await row.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Close position" }).click({ timeout: 15_000 });
+    await toastDone(page, "Close position");
+    await page.waitForTimeout(5000);
+  }
+  return 4;
+}
+async function openStandard(page: Page, sym: string) {
+  await page.getByLabel("Margin", { exact: false }).first().fill("20");
+  await openLong(page);
+  await toastDone(page, "Open long");
+  await page.waitForTimeout(5000);
+  return page.locator("tr", { hasText: new RegExp(`Long .* ${sym}`) }).first();
+}
+
+if (STEPS.has("social")) {
+  // Send, backup and rescue with two throwaway wallets, so the v2 burner's account is never handed away.
+  const A = Keypair.generate(), B = Keypair.generate();
+  await send("fund burners A and B", [fund(A.publicKey, 0.05), fund(B.publicKey, 0.05)], deployer);
+  const sym = SYMBOL;
+  const a = await context(A, "sendA"), b = await context(B, "sendB");
+  await ready(a.page, `/trade?burner=sendA&market=${sym}&mode=standard`);
+
+  // 1. Send to a wallet that is not the backup: timelocked, the receiver must accept.
+  let row = await openStandard(a.page, sym);
+  await row.getByRole("button", { name: "Send" }).click({ timeout: 60_000 });
+  const dlg = a.page.getByRole("dialog");
+  await dlg.getByLabel("Recipient wallet").fill(B.publicKey.toBase58());
+  const note: string = await dlg.innerText();
+  if (!/minute timelock/.test(note)) problems.push(`send to a stranger: no timelock note`);
+  await dlg.getByRole("button", { name: "Send position" }).click();
+  await toastDone(a.page, "Send position");
+  await b.page.goto(`${APP}/trade?burner=sendB&market=${sym}&mode=standard`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  const incoming = b.page.getByText("Positions sent to you");
+  await incoming.waitFor({ timeout: 60_000 });
+  const acceptBtn = b.page.getByRole("button", { name: /^Accept/ }).first();
+  const label0: string = (await acceptBtn.innerText()).trim();
+  if (!(await acceptBtn.isDisabled()) || !/Accept in/.test(label0)) problems.push(`receiver could accept before the timelock ("${label0}")`);
+  console.log(`✓ receiver sees the position, locked: "${label0.replace(/\s+/g, " ")}"`);
+  if (process.env.ACCEPT === "1") {
+    await b.page.getByRole("button", { name: "Accept", exact: true }).waitFor({ timeout: 15 * 60_000 });
+    await b.page.getByRole("button", { name: "Accept", exact: true }).click();
+    await toastDone(b.page, "Accept position");
+    console.log("✓ receiver accepted after the timelock");
+  } else {
+    await a.page.waitForTimeout(3000);
+    await row.getByRole("button", { name: "Cancel" }).click({ timeout: 60_000 });
+    await toastDone(a.page, "Cancel transfer");
+    await b.page.reload({ waitUntil: "domcontentloaded" });
+    await b.page.waitForTimeout(8000);
+    if (await incoming.isVisible().catch(() => false)) problems.push("cancelled send still shows on the receiver");
+    console.log("✓ sender cancelled; the receiver no longer sees it");
+  }
+
+  // 2. A sets B as backup (first backup applies at once).
+  await a.page.goto(`${APP}/security?burner=sendA`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await a.page.getByLabel("Backup wallet address").fill(B.publicKey.toBase58(), { timeout: 45_000 });
+  await a.page.getByRole("button", { name: "Set backup" }).click();
+  await toastDone(a.page, "Set backup wallet");
+  await a.page.getByText(/Protected by/).waitFor({ timeout: 60_000 });
+  console.log("✓ backup set");
+
+  // 3. Sending to the backup is instant.
+  await a.page.goto(`${APP}/trade?burner=sendA&market=${sym}&mode=standard`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await a.page.getByText("Free collateral", { exact: true }).first().waitFor({ timeout: 45_000 });
+  await a.page.waitForTimeout(4000);
+  row = process.env.ACCEPT === "1" ? await openStandard(a.page, sym) : a.page.locator("tr", { hasText: new RegExp(`Long .* ${sym}`) }).first();
+  await row.getByRole("button", { name: "Send" }).click({ timeout: 60_000 });
+  await dlg.getByRole("button", { name: "Use my backup wallet" }).click();
+  if (!/moves instantly/.test(await dlg.innerText())) problems.push("send to backup: not offered as instant");
+  await dlg.getByRole("button", { name: "Send position" }).click();
+  await toastDone(a.page, "Send position");
+  await a.page.screenshot({ path: `${DIR}/regression-social-sent-to-backup-1440.png` });
+
+  // 4. A opens one more; the backup rescues everything (positions and collateral) in one transaction.
+  await openStandard(a.page, sym);
+  await b.page.goto(`${APP}/security?burner=sendB`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await b.page.getByText("You are the backup for this wallet").waitFor({ timeout: 60_000 });
+  await b.page.screenshot({ path: `${DIR}/regression-social-backup-view-1440.png` });
+  await b.page.getByRole("button", { name: "Rescue everything to me" }).click();
+  await toastDone(b.page, "Rescue everything");
+
+  // 5. B now holds both positions: one sent to the backup, one rescued. Close them.
+  await b.page.goto(`${APP}/trade?burner=sendB&market=${sym}&mode=standard`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await b.page.getByText("Free collateral", { exact: true }).first().waitFor({ timeout: 45_000 });
+  await b.page.waitForTimeout(6000);
+  const held = await b.page.locator("tr", { hasText: new RegExp(`Long .* ${sym}`) }).count();
+  console.log(`backup holds ${held} ${sym} position(s)`);
+  if (held < 2) problems.push(`backup holds ${held} positions after send + rescue, expected 2`);
+  await b.page.screenshot({ path: `${DIR}/regression-social-backup-holds-1440.png` });
+  const closed = await closeAll(b.page, sym);
+  console.log(`✓ backup closed ${closed} position(s)`);
+  await a.ctx.close(); await b.ctx.close();
 }
 
 if (STEPS.has("standard")) {
