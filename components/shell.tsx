@@ -7,6 +7,7 @@ import { APP_NAME, REPO_URL, explorerTx } from "@/lib/config";
 import { erExplorerTx } from "@/lib/er";
 import { useApp, type Protected } from "./app-state";
 import { Button, ConnectButton, Net, short } from "./ui";
+import { LogoMark } from "@/components/art/LogoMark";
 
 export const underThreat = (t: Protected) => t.positions.some((p) => p.pendingOwner) || t.withdrawReadyAt > 0 || t.backupReadyAt > 0;
 
@@ -114,14 +115,8 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen flex-col">
       <header ref={headerRef} data-app-nav className="sticky top-0 z-30 border-b border-line/80 bg-panel/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:gap-y-2.5 sm:px-5 sm:py-3 lg:gap-x-3">
-          <Link ref={brandRef} href="/trade" className="group flex min-h-[44px] items-center gap-2.5 pr-1">
-            <img
-              src="/art/studio-logo-192.webp"
-              alt=""
-              width={34}
-              height={34}
-              className="size-8 shrink-0 object-contain drop-shadow-[0_6px_10px_rgba(98,64,235,0.22)] transition-transform duration-200 group-hover:scale-105"
-            />
+          <Link ref={brandRef} href="/" aria-label={`${APP_NAME} home`} className="group flex min-h-[44px] items-center gap-2.5 pr-1">
+            <LogoMark className="size-8 transition-transform duration-200 group-hover:scale-105" />
             <span className="font-[family-name:var(--font-display)] text-lg font-bold tracking-tight text-ink">
               {APP_NAME}
             </span>

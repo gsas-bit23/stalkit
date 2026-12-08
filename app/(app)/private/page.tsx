@@ -8,6 +8,7 @@ import { PrivateHero } from "@/components/honesty/PrivateHero";
 import { DocLink } from "@/components/hint";
 import { openShielded, UNLOCK_MESSAGE, type Shielded } from "@/lib/shielded";
 import { usd } from "@/lib/perp";
+import { Peek } from "@/components/art/Peek";
 
 export default function Private() {
   const { me } = useApp();
@@ -64,7 +65,7 @@ function Content() {
   if (!ring) return (
     <Card className="animate-fade-up text-center">
       <div className="mx-auto mb-4 flex size-24 items-center justify-center rounded-3xl bg-raised/80 p-3">
-        <img src="/art/studio-asset-480.webp" alt="" decoding="async" className="h-full w-auto object-contain drop-shadow-[0_10px_14px_rgba(45,31,112,0.16)]" />
+        <Peek pose="lock" className="h-full w-auto" />
       </div>
       <p className="mx-auto mb-5 max-w-md text-sm leading-relaxed text-dim">
         Sign once to unlock. The key stays in this browser.

@@ -9,6 +9,7 @@ import { DocLink } from "@/components/hint";
 import { SessionKeyCard } from "@/components/session-key";
 import { underThreat } from "@/components/shell";
 import { Button, Card, Countdown, Field, Gate, money, PageHeader, short, useNow, Wallet } from "@/components/ui";
+import { Peek } from "@/components/art/Peek";
 
 export default function Security() {
   return (
@@ -18,12 +19,8 @@ export default function Security() {
         title="Security"
         subtitle="A backup wallet can stop a thief and rescue everything."
         aside={
-          <div className="hidden h-24 w-48 overflow-hidden rounded-2xl bg-raised/50 sm:block">
-            <img
-              src="/art/studio-desk-800.webp"
-              alt=""
-              className="h-full w-full scale-110 object-cover object-right mix-blend-multiply"
-            />
+          <div className="hidden h-24 w-48 items-center justify-center rounded-2xl bg-raised/50 sm:flex">
+            <Peek pose="shield" className="h-20 w-auto" />
           </div>
         }
       />

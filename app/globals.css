@@ -330,3 +330,40 @@ input[type="range"].studio-range::-moz-range-thumb {
     transform: none !important;
   }
 }
+
+/* Peek (components/art): flat SVG mascot, rescue art and logo. Every part's resting state is the pose,
+   so the global reduced-motion rule above leaves a still picture. */
+.peek, .rescue-art { overflow: visible; }
+.peek .peek-eyes { transform-box: fill-box; transform-origin: center; animation: peek-blink 5s infinite; }
+.peek .peek-pupils { animation: peek-look 5s ease-in-out infinite; }
+.peek .peek-bob { animation: peek-bob 3.2s ease-in-out infinite; }
+.peek .peek-antenna { transform-box: fill-box; transform-origin: 100% 100%; animation: peek-wiggle 3.2s ease-in-out infinite; }
+.peek-shh .peek-hand { animation: peek-hand 5s ease-in-out infinite; }
+.peek-shh .peek-shh-text { animation: peek-float 5s ease-in-out infinite; }
+.peek-shield .peek-check { stroke-dasharray: 1; animation: peek-draw 4s ease-out infinite; }
+.peek-lock .peek-padlock { transform-box: fill-box; transform-origin: 50% 0; animation: peek-jiggle 4s ease-in-out infinite; }
+.peek-cover .peek-hand-l { animation: peek-part-l 5s ease-in-out infinite; }
+.peek-cover .peek-hand-r { animation: peek-part-r 5s ease-in-out infinite; }
+.peek-card .peek-rise { animation: peek-rise 5s ease-in-out infinite; }
+.rescue-art .rescue-card { animation: rescue-fly 4.5s ease-in-out infinite; }
+.rescue-art .rescue-alert { transform-box: fill-box; transform-origin: center; animation: rescue-pulse 1.6s ease-in-out infinite; }
+.rescue-art .rescue-shield { transform-box: fill-box; transform-origin: center; animation: rescue-pop 4.5s ease-in-out infinite; }
+.logo-mark .logo-pupil, .logo-mark .logo-lid { transition: transform 0.25s ease; }
+.logo-mark .logo-lid { transform-box: fill-box; transform-origin: 50% 0; }
+.group:hover .logo-mark .logo-pupil { transform: translateX(-14px); }
+.group:hover .logo-mark .logo-lid { transform: scaleY(0.55); }
+
+@keyframes peek-blink { 0%, 44%, 50%, 100% { transform: scaleY(1); } 47% { transform: scaleY(0.1); } }
+@keyframes peek-look { 0%, 25% { transform: translate(0, 0); } 32%, 46% { transform: translate(-5px, 1px); } 54%, 68% { transform: translate(5px, 1px); } 76%, 100% { transform: translate(0, 0); } }
+@keyframes peek-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes peek-wiggle { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-10deg); } }
+@keyframes peek-hand { 0%, 8% { transform: translateY(70px); opacity: 0; } 20%, 80% { transform: translateY(0); opacity: 1; } 92%, 100% { transform: translateY(70px); opacity: 0; } }
+@keyframes peek-float { 0%, 22% { opacity: 0; transform: translateY(6px); } 30%, 74% { opacity: 1; transform: translateY(0); } 84%, 100% { opacity: 0; transform: translateY(-6px); } }
+@keyframes peek-draw { 0%, 15% { stroke-dashoffset: 1; } 40%, 100% { stroke-dashoffset: 0; } }
+@keyframes peek-jiggle { 0%, 70%, 90%, 100% { transform: rotate(0); } 75% { transform: rotate(-7deg); } 80% { transform: rotate(6deg); } 85% { transform: rotate(-4deg); } }
+@keyframes peek-part-l { 0%, 35%, 65%, 100% { transform: translateX(0); } 42%, 58% { transform: translateX(-14px); } }
+@keyframes peek-part-r { 0%, 35%, 65%, 100% { transform: translateX(0); } 42%, 58% { transform: translateX(14px); } }
+@keyframes peek-rise { 0%, 18% { transform: translateY(42px); } 32%, 80% { transform: translateY(6px); } 94%, 100% { transform: translateY(42px); } }
+@keyframes rescue-fly { 0% { transform: translate(-56px, -62px); opacity: 0; } 10% { opacity: 1; } 40% { transform: translate(-36px, 14px); } 70% { transform: translate(46px, 38px); opacity: 1; } 80%, 100% { transform: translate(46px, 38px); opacity: 0; } }
+@keyframes rescue-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+@keyframes rescue-pop { 0%, 68%, 100% { transform: scale(1); } 76% { transform: scale(1.3); } }

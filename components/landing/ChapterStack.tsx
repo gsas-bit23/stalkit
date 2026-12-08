@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { LIVE_MARKET_COUNT } from "@/lib/market-list";
+import { RescueArt } from "@/components/art/RescueArt";
 
 interface Chapter {
   id: string;
@@ -55,19 +56,7 @@ const PrivateVisual = (
   </div>
 );
 
-const RescueVisual = (
-  <img
-    src="/art/studio-asset-960.webp"
-    srcSet="/art/studio-asset-480.webp 480w, /art/studio-asset-960.webp 960w"
-    sizes="(max-width: 1024px) 260px, 320px"
-    alt=""
-    width={960}
-    height={960}
-    loading="lazy"
-    decoding="async"
-    className="mx-auto h-56 w-auto object-contain drop-shadow-[0_14px_20px_rgba(45,31,112,0.16)] sm:h-64"
-  />
-);
+const RescueVisual = <RescueArt className="mx-auto h-56 w-auto sm:h-64" />;
 
 const CHAPTERS: Chapter[] = [
   {

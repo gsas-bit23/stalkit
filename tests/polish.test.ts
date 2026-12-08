@@ -100,4 +100,20 @@ describe("Phase 1.5a polish invariants", () => {
       expect(src, `${page} should use PageHeader`).toContain("<PageHeader");
     }
   });
+
+  it("uses flat Peek art and the side-eye mark instead of the 3D renders", () => {
+    for (const rel of [
+      "components/shell.tsx", "components/ui.tsx", "components/landing/LandingNav.tsx", "components/landing/ChapterStack.tsx",
+      "app/(landing)/page.tsx", "app/(app)/security/page.tsx", "app/(app)/private/page.tsx", "app/(app)/profile/[wallet]/page.tsx",
+    ]) {
+      expect(read(rel), rel).not.toMatch(/studio-(desk|logo|asset)/);
+    }
+    expect(read("components/shell.tsx")).toContain("<LogoMark");
+    expect(read("app/(landing)/page.tsx")).toContain('<Peek pose="shh"');
+    expect(read("app/globals.css")).toContain("@keyframes peek-blink");
+  });
+
+  it("app header logo goes to the home page, not /trade", () => {
+    expect(read("components/shell.tsx")).toMatch(/<Link ref=\{brandRef\} href="\/"/);
+  });
 });

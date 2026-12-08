@@ -9,6 +9,8 @@ import { DecryptText } from "@/components/landing/DecryptText";
 import { MarketsTeaser } from "@/components/landing/MarketsTeaser";
 import { LIVE_MARKET_COUNT, LIVE_MARKET_LIST } from "@/lib/market-list";
 import honesty from "@/components/honesty/honesty.module.css";
+import { Peek } from "@/components/art/Peek";
+import { LogoMark } from "@/components/art/LogoMark";
 
 /** Landing copy is kept to labels and one short line per section. Explanations live in /docs.
  *  Styled with the same Soft Studio tokens, cards and buttons as the app pages. */
@@ -86,17 +88,10 @@ export default function LandingPage() {
               ))}
             </div>
           </div>
-          <div className="studio-card overflow-hidden p-0">
-            <img
-              src="/art/studio-desk-1600.webp"
-              srcSet="/art/studio-desk-800.webp 800w, /art/studio-desk-1600.webp 1600w"
-              sizes="(max-width: 1024px) 100vw, 600px"
-              alt="A trading desk with a price chart, in Stalkit's studio style"
-              width={1600}
-              height={900}
-              fetchPriority="high"
-              className="aspect-[16/10] w-full object-cover object-[70%_50%]"
-            />
+          <div className="studio-card relative flex aspect-[16/10] items-center justify-center overflow-hidden bg-[#F5F2FF] p-6">
+            <Peek pose="shh" label="Peek, Stalkit's mascot, holding a finger to its lips" className="h-[78%] w-auto" />
+            <span className="absolute left-5 top-5 rounded-full border border-line bg-panel px-3 py-1 font-mono text-xs text-dim">Size ••••</span>
+            <span className="absolute bottom-5 right-5 rounded-full border border-line bg-panel px-3 py-1 text-xs font-semibold text-accent-deep">Only you can see it</span>
           </div>
         </section>
 
@@ -194,7 +189,7 @@ export default function LandingPage() {
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 sm:px-5 lg:grid-cols-[1.4fr_1fr_1fr_1.4fr]">
           <div>
             <a href="#top" className="inline-flex items-center gap-2.5">
-              <img src="/art/studio-logo-192.webp" alt="" width={32} height={32} loading="lazy" className="size-8 object-contain" />
+              <LogoMark className="size-8" />
               <span className="text-lg font-bold tracking-tight text-ink">{APP_NAME}</span>
             </a>
             <p className="mt-2 max-w-[34ch] text-sm text-dim">Solana perps with private positions. Devnet only.</p>
