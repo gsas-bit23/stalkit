@@ -1,16 +1,17 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { APP_NAME, REPO_URL } from "@/lib/config";
 import { BurnerRedirect } from "@/components/landing/BurnerRedirect";
 import { LandingNav } from "@/components/landing/LandingNav";
-import { HeroVisual } from "@/components/landing/HeroVisual";
 import { ChapterStack } from "@/components/landing/ChapterStack";
 import { StatsStrip } from "@/components/landing/StatsStrip";
-import { LandingEffects } from "@/components/landing/LandingEffects";
 import { DecryptText } from "@/components/landing/DecryptText";
 import { MarketsTeaser } from "@/components/landing/MarketsTeaser";
 import { LIVE_MARKET_COUNT, LIVE_MARKET_LIST } from "@/lib/market-list";
+import honesty from "@/components/honesty/honesty.module.css";
 
-/** Landing copy is kept to labels and one short line per section. Explanations live in /docs. */
+/** Landing copy is kept to labels and one short line per section. Explanations live in /docs.
+ *  Styled with the same Soft Studio tokens, cards and buttons as the app pages. */
 const MARKETS = LIVE_MARKET_LIST;
 
 const STEPS = [
@@ -26,99 +27,92 @@ const FAQS = [
   { q: "What if my key is stolen?", a: "A backup wallet can cancel the thief and rescue everything." },
 ] as const;
 
+const Arrow = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M7 17L17 7M9 7h8v8" />
+  </svg>
+);
+
+const primary = "studio-btn studio-btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold";
+const plain = "studio-btn studio-btn-plain inline-flex min-h-[44px] items-center justify-center rounded-full px-5 text-sm font-semibold";
+const linkCls = "inline-flex min-h-[44px] items-center text-sm font-semibold text-accent-deep hover:underline";
+
+function SectionHead({ eyebrow, title, aside }: { eyebrow: string; title: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <p className="text-xs font-semibold tracking-wide text-accent-deep uppercase">{eyebrow}</p>
+        <h2 className="mt-1.5 text-2xl font-bold tracking-tight text-ink sm:text-3xl">{title}</h2>
+      </div>
+      {aside}
+    </div>
+  );
+}
+
 export default function LandingPage() {
   return (
     <div id="top">
       <BurnerRedirect />
-      <LandingEffects />
       <LandingNav />
 
-      <main>
-        {/* ================================================================
-            HERO
-            ================================================================ */}
-        <section className="hero" aria-label="Introduction">
-          <HeroVisual />
-
-          <div className="container">
-            <div className="hero-content">
-              <div className="hero-meta">
-                <span className="meta-pill">
-                  <span className="pulse-dot" aria-hidden="true" />
-                  Solana Devnet · Test Money
-                </span>
-              </div>
-
-              <h1 className="hero-headline">
-                <span className="line-mask">TRADE PERPS.</span>
-                <span className="line-mask stroke-text">CHOOSE WHO&apos;S</span>
-                <span className="line-mask holo-text">WATCHING.</span>
-              </h1>
-
-              <p className="hero-subhead">Solana perps. Hide your positions when you want to.</p>
-
-              <div className="hero-ctas">
-                <Link href="/trade" className="btn btn--primary">
-                  Launch app
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M7 17L17 7M9 7h8v8" />
-                  </svg>
-                </Link>
-                <Link href="/docs" className="btn btn--ghost">
-                  Read the docs
-                </Link>
-              </div>
-
-              <div className="hero-badges">
-                <span className="hero-badge">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M9 12l2 2 4-4" />
-                  </svg>
-                  Devnet test money
-                </span>
-                <span className="hero-badge">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" />
-                  </svg>
-                  Mainnet Pyth prices
-                </span>
-                <span className="hero-badge">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <rect x="3" y="11" width="18" height="11" rx="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                  </svg>
-                  One-click trading
-                </span>
-              </div>
+      <main className="space-y-14 pb-6 sm:space-y-20">
+        {/* Hero */}
+        <section aria-label="Introduction" className="mx-auto grid max-w-7xl items-center gap-8 px-4 pt-8 sm:px-5 sm:pt-12 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
+          <div>
+            <span className="inline-flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1 text-xs font-semibold text-accent-deep">
+              <span className="landing-pulse size-2 rounded-full bg-up" aria-hidden="true" />
+              Solana Devnet · Test Money
+            </span>
+            <h1 className="mt-5 text-4xl leading-[1.05] font-extrabold tracking-tight text-ink sm:text-5xl lg:text-6xl">
+              Trade perps.
+              <br />
+              Choose who&apos;s <span className="landing-accent">watching.</span>
+            </h1>
+            <p className="mt-5 max-w-lg text-lg leading-relaxed text-dim">Solana perps. Hide your positions when you want to.</p>
+            <div className="mt-7 flex flex-wrap items-center gap-3">
+              <Link href="/trade" className={primary}>
+                Launch app <Arrow />
+              </Link>
+              <Link href="/docs" className={plain}>
+                Read the docs
+              </Link>
             </div>
+            <div className="mt-6 flex flex-wrap gap-2 text-xs font-medium text-dim">
+              {["Devnet test money", "Mainnet Pyth prices", "One-click trading"].map((b) => (
+                <span key={b} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel/80 px-3 py-1">
+                  <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+                  {b}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="studio-card overflow-hidden p-0">
+            <img
+              src="/art/studio-desk-1600.webp"
+              srcSet="/art/studio-desk-800.webp 800w, /art/studio-desk-1600.webp 1600w"
+              sizes="(max-width: 1024px) 100vw, 600px"
+              alt="A trading desk with a price chart, in Stalkit's studio style"
+              width={1600}
+              height={900}
+              fetchPriority="high"
+              className="aspect-[16/10] w-full object-cover object-[70%_50%]"
+            />
           </div>
         </section>
 
-        <ChapterStack />
-
         <StatsStrip />
 
-        <div className="marquee-band" aria-label={`${LIVE_MARKET_COUNT} live perpetual markets`}>
-          <div className="marquee-track">
+        <ChapterStack />
+
+        {/* Markets ticker */}
+        <div className="landing-marquee-band overflow-hidden border-y border-line/80 bg-panel/70 py-3" aria-label={`${LIVE_MARKET_COUNT} live perpetual markets`}>
+          <div className="landing-marquee">
             {[0, 1].map((dup) => (
-              <div key={dup} className="marquee-group" aria-hidden={dup === 1}>
+              <div key={dup} className="flex shrink-0 items-center gap-6 pr-6" aria-hidden={dup === 1}>
                 {MARKETS.map((m) => (
-                  <span key={`${dup}-${m.sym}`} className="ticker-item">
-                    {m.sym} <span className="ticker-lev">{m.lev}</span>
-                    <span className="ticker-sep" aria-hidden="true">
-                      /
-                    </span>
+                  <span key={`${dup}-${m.sym}`} className="inline-flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap text-ink">
+                    {m.sym}
+                    <span className="rounded-full bg-raised px-2 py-0.5 font-mono text-[11px] font-medium text-accent-deep">{m.lev}</span>
                   </span>
                 ))}
               </div>
@@ -126,213 +120,127 @@ export default function LandingPage() {
           </div>
         </div>
 
-        <section id="how" className="section">
-          <div className="container">
-            <div className="section-head holo-reveal">
-              <div>
-                <span className="eyebrow">How it works</span>
-                <h2 className="section-title">
-                  START IN <span className="holo-text">FOUR STEPS</span>
-                </h2>
-              </div>
-              <Link href="/docs#getting-started" className="btn btn--link">
-                Full guide →
+        <section id="how" className="mx-auto max-w-7xl scroll-mt-24 px-4 sm:px-5">
+          <SectionHead
+            eyebrow="How it works"
+            title={<>Start in <span className="landing-accent">four steps</span></>}
+            aside={<Link href="/docs#getting-started" className={linkCls}>Full guide →</Link>}
+          />
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {STEPS.map((step) => (
+              <Link key={step.num} href={`/docs#${step.doc}`} className="studio-card studio-card-interactive block p-5">
+                <span className="inline-flex size-9 items-center justify-center rounded-full bg-raised font-mono text-sm font-medium text-accent-deep" aria-hidden="true">
+                  {step.num}
+                </span>
+                <h3 className="mt-3 text-base font-bold text-ink">{step.title}</h3>
+                <p className="mt-1 text-sm leading-relaxed text-dim">{step.body}</p>
               </Link>
-            </div>
-
-            <p className="mobile-carousel-hint" aria-hidden="true">
-              Swipe · 4 steps →
-            </p>
-            <div className="steps-grid">
-              {STEPS.map((step) => (
-                <article key={step.num} className="step-card tilt-card holo-reveal">
-                  <span className="step-num" aria-hidden="true">
-                    {step.num}
-                  </span>
-                  <div className="step-body">
-                    <h3>{step.title}</h3>
-                    <p>{step.body}</p>
-                  </div>
-                </article>
-              ))}
-            </div>
+            ))}
           </div>
         </section>
 
-        <section id="markets" className="section section--tight">
-          <div className="container">
-            <div className="section-head holo-reveal">
-              <div>
-                <span className="eyebrow">Live markets</span>
-                <h2 className="section-title">
-                  REAL PRICES, <span className="holo-text">RIGHT NOW</span>
-                </h2>
-              </div>
-              <span className="caption-sample">Mainnet Pyth prices · devnet trading</span>
-            </div>
-            <MarketsTeaser />
+        <section id="markets" className="mx-auto max-w-7xl scroll-mt-24 px-4 sm:px-5">
+          <SectionHead
+            eyebrow="Live markets"
+            title={<>Real prices, <span className="landing-accent">right now</span></>}
+            aside={<span className="text-xs text-dim">Mainnet Pyth prices · devnet trading</span>}
+          />
+          <MarketsTeaser />
+        </section>
+
+        <section id="faq" className="mx-auto max-w-3xl scroll-mt-24 px-4 sm:px-5">
+          <SectionHead
+            eyebrow="Questions"
+            title={<>Straight <span className="landing-accent">answers</span></>}
+            aside={<Link href="/docs#faq" className={linkCls}>More in Docs →</Link>}
+          />
+          <div className="space-y-3">
+            {FAQS.map((item) => (
+              <details key={item.q} className="landing-faq studio-card p-0" open={"defaultOpen" in item ? item.defaultOpen : undefined}>
+                <summary className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 px-5 py-3 text-base font-semibold text-ink">
+                  {item.q}
+                  <span className="landing-faq-plus text-xl leading-none text-accent-deep transition-transform" aria-hidden="true">+</span>
+                </summary>
+                <p className="px-5 pb-4 text-sm leading-relaxed text-dim">{item.a}</p>
+              </details>
+            ))}
           </div>
         </section>
 
-        <section id="faq" className="section">
-          <div className="container">
-            <div className="section-head holo-reveal">
-              <div>
-                <span className="eyebrow">Questions</span>
-                <h2 className="section-title">
-                  STRAIGHT <span className="holo-text">ANSWERS</span>
-                </h2>
-              </div>
-              <Link href="/docs#faq" className="btn btn--link">
-                More in Docs →
+        <section id="privacy-decrypt" className="mx-auto max-w-7xl px-4 sm:px-5">
+          <div className="studio-card flex flex-col gap-6 bg-gradient-to-br from-panel via-[#FAF8FF] to-raised/90 p-6 sm:p-8 md:flex-row md:items-center md:justify-between">
+            <div className="min-w-0">
+              <h2 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+                <DecryptText text="Your position. Your call who sees it." className={honesty.decryptLight} />
+              </h2>
+              <p className="mt-2 text-sm text-dim">
+                Devnet only. Private mode hides positions, not wallets.{" "}
+                <Link href="/docs#security" className="font-semibold text-accent-deep hover:underline">What is private →</Link>
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-3">
+              <Link href="/trade" className={primary}>
+                Launch app <Arrow />
               </Link>
-            </div>
-            <div className="faq-list holo-reveal">
-              {FAQS.map((item) => (
-                <details
-                  key={item.q}
-                  className="faq-item"
-                  open={"defaultOpen" in item ? item.defaultOpen : undefined}
-                >
-                  <summary>
-                    {item.q}
-                    <span className="faq-plus" aria-hidden="true">
-                      +
-                    </span>
-                  </summary>
-                  <div className="faq-answer">{item.a}</div>
-                </details>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section id="privacy-decrypt" className="section section--tight">
-          <div className="container">
-            <div className="privacy-decrypt-band">
-              <div className="privacy-decrypt-copy">
-                <DecryptText
-                  text="Your position. Your call who sees it."
-                  textClassName="privacy-decrypt-headline"
-                />
-                <p className="privacy-decrypt-note">
-                  Devnet only. Private mode hides positions, not wallets.{" "}
-                  <Link href="/docs#security">What is private →</Link>
-                </p>
-              </div>
-              <div className="privacy-decrypt-actions">
-                <Link href="/trade" className="btn btn--primary">
-                  Launch app
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M7 17L17 7M9 7h8v8" />
-                  </svg>
-                </Link>
-                <Link href="/docs" className="btn btn--ghost">
-                  Read the docs
-                </Link>
-              </div>
+              <Link href="/docs" className={plain}>
+                Read the docs
+              </Link>
             </div>
           </div>
         </section>
       </main>
 
-      {/* ================================================================
-          FOOTER
-          ================================================================ */}
-      <footer className="site-footer">
-        <div className="container">
-          <div className="footer-grid">
-            <div>
-              <a href="#top" className="brand" style={{ marginBottom: "8px" }}>
-                <span className="brand-mark">
-                  <img
-                    src="/art/holo-coin-256.webp"
-                    alt={`${APP_NAME} emblem`}
-                    width={34}
-                    height={34}
-                    loading="lazy"
-                  />
-                </span>
-                <span>{APP_NAME.toUpperCase()}</span>
-              </a>
-              <p className="muted" style={{ fontSize: "0.88rem", maxWidth: "34ch", margin: "8px 0 0" }}>
-                Solana perps with private positions. Devnet only.
-              </p>
-            </div>
-
-            <div className="footer-col">
-              <h4>Product</h4>
-              <ul>
-                <li>
-                  <Link href="/trade">Trade</Link>
-                </li>
-                <li>
-                  <Link href="/people">People</Link>
-                </li>
-                <li>
-                  <Link href="/security">Security</Link>
-                </li>
-                <li>
-                  <Link href="/private">Private</Link>
-                </li>
-                <li>
-                  <Link href="/docs">Docs</Link>
-                </li>
-              </ul>
-            </div>
-
-            <div className="footer-col">
-              <h4>Resources</h4>
-              <ul>
-                <li>
-                  <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
-                    GitHub
-                  </a>
-                </li>
-                <li>
-                  <Link href="/docs">Docs</Link>
-                </li>
-                <li>
-                  <Link href="/docs#privacy">How privacy works</Link>
-                </li>
-                <li>
-                  <a href="https://pyth.network" target="_blank" rel="noopener noreferrer">
-                    Pyth Network
-                  </a>
-                </li>
-                <li>
-                  <a href="https://www.helius.dev" target="_blank" rel="noopener noreferrer">
-                    Helius
-                  </a>
-                </li>
-              </ul>
-            </div>
-
-            <div className="footer-col">
-              <h4>Hackathon</h4>
-              <p className="muted" style={{ fontSize: "0.88rem", margin: 0 }}>
-                Built by <strong>Mateen Abbas</strong> for the Solana Foundation Perps &amp;
-                Prediction Markets hackathon.
-              </p>
-            </div>
+      <footer className="mt-8 border-t border-line/80 bg-panel/65">
+        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 sm:px-5 lg:grid-cols-[1.4fr_1fr_1fr_1.4fr]">
+          <div>
+            <a href="#top" className="inline-flex items-center gap-2.5">
+              <img src="/art/studio-logo-192.webp" alt="" width={32} height={32} loading="lazy" className="size-8 object-contain" />
+              <span className="text-lg font-bold tracking-tight text-ink">{APP_NAME}</span>
+            </a>
+            <p className="mt-2 max-w-[34ch] text-sm text-dim">Solana perps with private positions. Devnet only.</p>
           </div>
-
-          <div className="footer-bottom">
+          <FooterCol title="Product" links={[["/trade", "Trade"], ["/people", "People"], ["/security", "Security"], ["/private", "Private"], ["/docs", "Docs"]]} />
+          <FooterCol
+            title="Resources"
+            links={[[REPO_URL, "GitHub"], ["/docs", "Docs"], ["/docs#privacy", "How privacy works"], ["https://pyth.network", "Pyth Network"], ["https://www.helius.dev", "Helius"]]}
+          />
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Hackathon</h4>
+            <p className="mt-2 text-sm text-dim">
+              Built by <strong className="text-ink">Mateen Abbas</strong> for the Solana Foundation Perps &amp; Prediction Markets hackathon.
+            </p>
+          </div>
+        </div>
+        <div className="border-t border-line/70">
+          <div className="mx-auto flex max-w-7xl flex-wrap justify-between gap-2 px-4 py-4 text-xs text-dim sm:px-5">
             <span>Devnet test money only. Not financial advice.</span>
             <span>{APP_NAME} · Solana Devnet</span>
           </div>
         </div>
       </footer>
+    </div>
+  );
+}
+
+function FooterCol({ title, links }: { title: string; links: [string, string][] }) {
+  return (
+    <div>
+      <h4 className="text-sm font-semibold text-ink">{title}</h4>
+      <ul className="mt-2 space-y-0.5">
+        {links.map(([href, label]) => (
+          <li key={label}>
+            {href.startsWith("http") ? (
+              <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[36px] items-center text-sm text-dim hover:text-accent-deep">
+                {label}
+              </a>
+            ) : (
+              <Link href={href} className="inline-flex min-h-[36px] items-center text-sm text-dim hover:text-accent-deep">
+                {label}
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

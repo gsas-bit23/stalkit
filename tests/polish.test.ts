@@ -72,9 +72,11 @@ describe("Phase 1.5a polish invariants", () => {
     expect(stats).toContain("~10 ms");
     expect(stats).toContain("~1.3s");
 
+    // The landing uses the app's Soft Studio theme (no separate dark theme) and respects reduced motion.
+    expect(read("app/(landing)/layout.tsx")).toContain("studio-app");
     const landingCss = read("app/(landing)/landing.css");
-    expect(landingCss).not.toMatch(/\.holo \.stroke-text\s*\{\s*color:\s*transparent/);
-    expect(landingCss).toMatch(/\.holo \.holo-reveal\s*\{\s*opacity:\s*1/);
+    expect(landingCss).not.toMatch(/\.holo/);
+    expect(landingCss).toContain("prefers-reduced-motion");
   });
 
   it("keeps the AA green token in honesty CSS", () => {

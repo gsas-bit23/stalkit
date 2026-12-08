@@ -1,8 +1,6 @@
-"use client";
-
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { APP_NAME } from "@/lib/config";
+import { Net } from "@/components/ui";
 
 const NAV_LINKS = [
   { href: "#chapters", label: "Features" },
@@ -12,129 +10,50 @@ const NAV_LINKS = [
   { href: "/docs", label: "Docs" },
 ];
 
+/** The app header's look (logo, pill nav, purple button), with page anchors instead of app routes. */
 export function LandingNav() {
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
-
   return (
-    <>
-      <header className="site-nav">
-        <div className="container nav-inner">
-          <a href="#top" className="brand" aria-label={`${APP_NAME} home`}>
-            <span className="brand-mark">
-              <img
-                src="/art/holo-coin-256.webp"
-                alt={`${APP_NAME} emblem`}
-                width={34}
-                height={34}
-              />
-            </span>
-            <span>{APP_NAME.toUpperCase()}</span>
-            <span className="brand-tag">Devnet</span>
-          </a>
+    <header className="sticky top-0 z-30 border-b border-line/80 bg-panel/85 backdrop-blur-md">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-5 sm:py-3">
+        <a href="#top" className="group flex min-h-[44px] items-center gap-2.5 pr-1" aria-label={`${APP_NAME} home`}>
+          <img
+            src="/art/studio-logo-192.webp"
+            alt=""
+            width={34}
+            height={34}
+            className="size-8 shrink-0 object-contain drop-shadow-[0_6px_10px_rgba(98,64,235,0.22)] transition-transform duration-200 group-hover:scale-105"
+          />
+          <span className="text-lg font-bold tracking-tight text-ink">{APP_NAME}</span>
+        </a>
+        <span className="hidden items-center gap-1.5 sm:inline-flex">
+          <Net on="devnet" />
+          <Net on="mainnet" />
+        </span>
 
-          <nav aria-label="Primary">
-            <ul className="nav-links">
-              {NAV_LINKS.map((item) => (
-                <li key={item.href}>
-                  <a href={item.href}>{item.label}</a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-
-          <div className="nav-actions">
-            <Link href="/trade" className="btn btn--ghost btn--sm">
-              Connect wallet
-            </Link>
-            <Link href="/trade" className="btn btn--primary btn--sm">
-              Launch app
-            </Link>
-            <button
-              type="button"
-              className="nav-toggle"
-              aria-label={open ? "Close navigation menu" : "Open navigation menu"}
-              aria-expanded={open}
-              aria-controls="holo-mobile-drawer"
-              onClick={() => setOpen((prev) => !prev)}
-            >
-              {open ? (
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  aria-hidden="true"
-                >
-                  <line x1="5" y1="5" x2="19" y2="19" />
-                  <line x1="19" y1="5" x2="5" y2="19" />
-                </svg>
-              ) : (
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  aria-hidden="true"
-                >
-                  <line x1="3" y1="7" x2="21" y2="7" />
-                  <line x1="3" y1="12" x2="21" y2="12" />
-                  <line x1="3" y1="17" x2="21" y2="17" />
-                </svg>
-              )}
-            </button>
-          </div>
+        <div className="ml-auto flex items-center gap-2 lg:order-last">
+          <Link
+            href="/trade"
+            className="studio-btn studio-btn-primary inline-flex min-h-[44px] items-center rounded-full px-5 text-sm font-semibold"
+          >
+            Launch app
+          </Link>
         </div>
-      </header>
 
-      {open && (
-        <div
-          id="holo-mobile-drawer"
-          className="mobile-drawer"
-          role="navigation"
-          aria-label="Mobile navigation"
+        <nav
+          aria-label="Primary"
+          className="no-scrollbar order-last flex w-full items-center gap-1 overflow-x-auto rounded-full border border-line/80 bg-bg/90 p-1 lg:order-none lg:mx-auto lg:w-auto"
         >
-          <ul>
-            {NAV_LINKS.map((item) => (
-              <li key={item.href}>
-                <a href={item.href} onClick={() => setOpen(false)}>
-                  {item.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-          <div className="drawer-actions">
-            <Link
-              href="/trade"
-              className="btn btn--ghost btn--sm"
-              onClick={() => setOpen(false)}
+          {NAV_LINKS.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap text-dim transition-all hover:bg-panel hover:text-ink lg:min-h-[40px]"
             >
-              Connect wallet
-            </Link>
-            <Link
-              href="/trade"
-              className="btn btn--primary btn--sm"
-              onClick={() => setOpen(false)}
-            >
-              Launch app
-            </Link>
-          </div>
-        </div>
-      )}
-    </>
+              {item.label}
+            </a>
+          ))}
+        </nav>
+      </div>
+    </header>
   );
 }

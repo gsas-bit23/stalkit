@@ -60,7 +60,7 @@ describe("shell + trade mobile polish", () => {
     expect(mtCss).toContain("@media (min-width: 1024px)");
     expect(mtCss).toContain('.root[data-surface="dark"]');
     expect(mtCss).toMatch(/\.seeAllLink\s*\{[\s\S]*white-space:\s*nowrap/);
-    expect(src("components/landing/MarketsTeaser.tsx")).toContain('surface="dark"');
+    expect(src("components/landing/MarketsTeaser.tsx")).not.toContain('surface="dark"'); // light, like the app
     expect(src("lib/markets-stats.ts")).toContain("withProbeSignal");
   });
 });
