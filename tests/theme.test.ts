@@ -70,4 +70,12 @@ describe("dark mode", () => {
       expect(readFileSync(f, "utf8"), f).not.toMatch(/(?:bg|text|border|via|from|to)-\[#[0-9A-Fa-f]{6}/);
     }
   });
+
+  it("has a link preview card with alt text and an absolute base URL", () => {
+    for (const f of ["app/opengraph-image.png", "app/twitter-image.png", "app/opengraph-image.alt.txt", "app/twitter-image.alt.txt", "docs/home-light-dark.png"]) {
+      expect(statSync(resolve(ROOT, f)).size, f).toBeGreaterThan(50);
+    }
+    expect(read("app/layout.tsx")).toContain("metadataBase");
+    expect(read("README.md")).toContain("docs/home-light-dark.png");
+  });
 });

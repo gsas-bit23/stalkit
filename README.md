@@ -2,6 +2,8 @@
 
 [![Tests](https://github.com/gsas-bit23/stalkit/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/gsas-bit23/stalkit/actions/workflows/tests.yml)
 
+[![Stalkit home page in light and dark mode](docs/home-light-dark.png)](https://stalkit.vercel.app)
+
 Crypto perpetuals on Solana **devnet** (SOL, JUP, JTO, PYTH and more), with two things other perp exchanges don't have:
 
 1. **You can send an open position to another wallet** without closing it.
