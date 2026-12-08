@@ -59,6 +59,7 @@ describe("dark mode", () => {
     expect(read("app/layout.tsx")).toMatch(/data-theme=\{theme\}/);
     expect(read("components/shell.tsx")).toContain("<ThemeToggle");
     expect(read("components/landing/LandingNav.tsx")).toContain("<ThemeToggle");
+    expect(read("components/shell.tsx")).toMatch(/bg-accent-deep[^"]*text-white dark:text-bg/);
   });
 
   it("every color token has a dark value", () => {
@@ -72,6 +73,7 @@ describe("dark mode", () => {
       ["--color-dim", "--color-panel", 4.5], ["--color-accent-deep", "--color-panel", 4.5],
       ["--color-up", "--color-up-bg", 4.5], ["--color-down", "--color-down-bg", 4.5],
       ["--color-warn-ink", "--color-warn-bg", 4.5], ["--color-accent-ink", "--color-raised", 4.5],
+      ["--color-bg", "--color-accent-deep", 4.5], // count badges: dark text on the light dark-mode accent
     ];
     for (const [fg, bg, min] of pairs) {
       expect(contrast(dark[fg], dark[bg]), `${fg} on ${bg}`).toBeGreaterThanOrEqual(min);

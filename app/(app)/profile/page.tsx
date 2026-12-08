@@ -65,7 +65,7 @@ export default function Me() {
                   </Link>
                 }
               >
-                <p className="rounded-2xl border border-line/70 bg-bg/70 px-4 py-3 font-mono text-sm break-all text-dim">
+                <p className={`rounded-2xl border border-line/70 bg-bg/70 px-4 py-3 font-mono text-sm text-dim ${trader?.backup ? "break-all" : ""}`}>
                   {trader?.backup ?? "None yet. Without one, a stolen key cannot be stopped."}
                 </p>
               </Card>
