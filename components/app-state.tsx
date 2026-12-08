@@ -15,7 +15,7 @@ import { feedStatus, maxAgeOf, waitFreshFeed } from "@/lib/price-feeds";
 import { buildPostedPriceTxs, consumerTxIndex, fetchPythUpdates } from "@/lib/pyth-post";
 import type { AgentSession, ErLedger, Market, Position, Prices, Trader } from "@/lib/perp";
 import { teeConnection } from "@/lib/private-er";
-import { erOpenPrivate, privacyInstructions, privateSlots } from "@/lib/privacy/program";
+import { erOpenPrivate, PRIVATE_SLOT_COUNT, privacyInstructions, privateSlots } from "@/lib/privacy/program";
 import { getSlotSecret } from "@/lib/privacy/secret";
 import { delegationVenue, type Venue } from "@/lib/privacy/venue";
 import { loadManualViewers, viewersFor, type Visibility } from "@/lib/privacy/viewers";
@@ -29,6 +29,9 @@ type Chain = {
   erDelegated: boolean; erLedger: ErLedger | null; erFreeSlots: number[]; erSlotAddresses: string[];
   /** Which rollup the session runs on (private = MagicBlock TEE). `erFreeAddresses` = empty slots to open into. */
   erVenue: Venue | null; erFreeAddresses: string[];
+  /** A private session whose setup stopped halfway (a step failed or was rejected): fewer claimed slots than it
+   *  should have. The ticket offers to finish it; every setup step skips what is already done. */
+  privateSetupIncomplete: boolean;
   balance: number; positions: Position[]; incoming: Position[]; guarded: Protected[];
   transferDelay: number; backupDelay: number; maxPriceAge: number; deployed: boolean;
 };
@@ -40,7 +43,7 @@ type Toast = { text: string; kind: "ok" | "error" | "busy"; sig?: string; er?: b
 
 const empty: Chain = {
   trader: null, agentSession: null, agentSol: 0,
-  erDelegated: false, erLedger: null, erFreeSlots: [], erSlotAddresses: [], erVenue: null, erFreeAddresses: [],
+  erDelegated: false, erLedger: null, erFreeSlots: [], erSlotAddresses: [], erVenue: null, erFreeAddresses: [], privateSetupIncomplete: false,
   balance: 0, positions: [], incoming: [], guarded: [],
   transferDelay: 600, backupDelay: 600, maxPriceAge: DEFAULT_MAX_AGE, deployed: true,
 };
@@ -216,10 +219,12 @@ function useAppState() {
         }
       }
       let erFreeAddresses = erFreeSlots.map((id) => perp.positionPda(key, new BN(id)).toBase58());
+      let privateSetupIncomplete = false;
       if (erVenue === "private") {
-        const mine = tee ? await privateSlotsOf(tee, key) : [];
-        erSlotAddresses = mine.map((s) => s.address);
-        erFreeAddresses = mine.filter((s) => s.free).map((s) => s.address);
+        const mine = tee ? await privateSlotsOf(tee, key) : null;
+        erSlotAddresses = (mine ?? []).map((s) => s.address);
+        erFreeAddresses = (mine ?? []).filter((s) => s.free).map((s) => s.address);
+        privateSetupIncomplete = !!mine && mine.length < PRIVATE_SLOT_COUNT;
       }
       // Merge L1 + ER positions (ER overrides L1 for delegated addresses)
       const posMap = new Map<string, Position>();
@@ -271,7 +276,7 @@ function useAppState() {
         agentSession ? connection.getBalance(new PublicKey(agentSession.delegate)).then((l) => l / LAMPORTS_PER_SOL, () => 0) : Promise.resolve(0),
       ]);
       if (current.current === me) {
-        setChain({ trader, agentSession, agentSol, erDelegated, erLedger, erFreeSlots, erSlotAddresses, erVenue, erFreeAddresses, balance, positions, incoming, guarded, ...delays });
+        setChain({ trader, agentSession, agentSol, erDelegated, erLedger, erFreeSlots, erSlotAddresses, erVenue, erFreeAddresses, privateSetupIncomplete, balance, positions, incoming, guarded, ...delays });
         const onChain = new Set(positions.map((p) => p.address));
         setPendingPositions((prev) => prev.filter((p) => !(p.status === "confirmed" && onChain.has(p.address))));
       }
@@ -518,8 +523,10 @@ function useAppState() {
 
   /** Private session on the MagicBlock TEE. Slots are unlinkable (seeded from a wallet-signature secret) and,
    *  when a session key is approved, created/delegated/claimed by it so the main wallet never touches them. */
+  const [privateSetupBusy, setPrivateSetupBusy] = useState(false);
   const startPrivateSession = useCallback(async () => {
     if (!publicKey || !me || !signMessage) return false;
+    setPrivateSetupBusy(true);
     try {
       const slots = privateSlots(publicKey, await getSlotSecret(me, signMessage));
       const tPda = perp.traderPda(publicKey), lPda = perp.erLedgerPda(publicKey);
@@ -561,6 +568,9 @@ function useAppState() {
     } catch (e) {
       setToast({ text: explain(e), kind: "error" });
       return false;
+    } finally {
+      setPrivateSetupBusy(false);
+      void refresh();
     }
   }, [publicKey, me, signMessage, connection, agentReady, agentKey, ix, px, send, sendAsAgent, sendErWith, signTransaction, priv, refresh, reserveErCapacity]);
 
@@ -802,7 +812,7 @@ function useAppState() {
 
   return {
     me, publicKey, market, setMarket, prices, pendingPositions, closingIds, ...chain,
-    fastMode, setFastMode, lastLatencyMs, startErSession, commitErSession, rescueInErFlow, sendEr, sendErAsAgent,
+    fastMode, setFastMode, lastLatencyMs, startErSession, startPrivateSession, privateSetupBusy, commitErSession, rescueInErFlow, sendEr, sendErAsAgent,
     priv, erOpenIx, viewers, syncViewers,
     agentKey, agentReady, approveSession, revokeSession, sendAsAgent,
     ix, send, refresh, act, get, session, signIn, inbox, refreshInbox, toast, setToast,
@@ -811,8 +821,9 @@ function useAppState() {
 
 /** The owner's private slots as the TEE shows them to the owner (claimed slots carry the owner inside). */
 async function privateSlotsOf(p: perp.PerpProgram, owner: PublicKey) {
-  const all = await p.account.position.all([{ dataSize: 8 + 145 + 33 }, { memcmp: { offset: 8, bytes: owner.toBase58() } }]).catch(() => []);
-  return all.map((a) => ({ address: a.publicKey.toBase58(), free: a.account.size.isZero() }));
+  // null = could not read (unknown), so a failed read is never mistaken for "no slots".
+  const all = await p.account.position.all([{ dataSize: 8 + 145 + 33 }, { memcmp: { offset: 8, bytes: owner.toBase58() } }]).catch(() => null);
+  return all?.map((a) => ({ address: a.publicKey.toBase58(), free: a.account.size.isZero() }));
 }
 
 export type ErTiming = { label: string; venue: "fast" | "private"; total: number; ready: number; sign: number; send: number; confirm: number; retried?: boolean };

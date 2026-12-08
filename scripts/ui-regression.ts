@@ -30,11 +30,17 @@ async function context() {
   await ctx.addInitScript(([k]: [string]) => localStorage.setItem("burner:v2", k), [JSON.stringify([...key.secretKey])]);
   // CSP violations (report-only or enforced) count as problems, so a regression run also checks the policy.
   await ctx.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) => console.log(`CSP violation: ${e.effectiveDirective} ${e.blockedURI} (${e.disposition})`)));
+  // Every toast text, so a failed step shows its error in the log even after the toast is gone.
+  await ctx.addInitScript(() => {
+    let last = "";
+    setInterval(() => { const t = (document.querySelector("[role=status]") as HTMLElement | null)?.innerText.split("\n")[0] ?? ""; if (t && t !== last) console.log(`toast ${t}`); last = t; }, 100);
+  });
   const page: Page = await ctx.newPage();
   page.on("pageerror", (e: Error) => problems.push(e.message));
   page.on("console", (m: { text(): string }) => {
     const t = m.text();
     if (t.startsWith("CSP violation") && !problems.includes(t)) problems.push(t);
+    if (t.startsWith("toast ")) console.log(`  · ${t.slice(6)}`);
     if (t.startsWith("er-ghost ")) console.log(`ghost row dropped (stale rollup list): ${t.slice(9)}`);
     if (t.startsWith("er-timing ")) { const x = JSON.parse(t.slice(10)); console.log(`timing ${x.venue} ${x.label}: total ${x.total} ms = ready ${x.ready} + sign ${x.sign} + send ${x.send} + confirm ${x.confirm}${x.retried ? " (retried)" : ""}`); }
   });
@@ -64,6 +70,17 @@ async function toastDone(page: Page, label: string, timeout = 240_000) {
   console.log(`✓ ${t.split("\n")[0]}${href ? ` ${href}` : ""}`);
   await page.getByRole("button", { name: "Dismiss" }).click({ timeout: 3000 }).catch(() => {});
   return t;
+}
+/** If the ticket offers "Finish private setup" within `wait` ms, clicks it (up to 3 times) until it offers to open. */
+async function finishSetup(page: Page, wait: number) {
+  const finish = page.getByRole("button", { name: "Finish private setup" });
+  let n = 0;
+  for (; n < 3 && (await finish.waitFor({ timeout: n ? 8_000 : wait }).then(() => true, () => false)); n++) {
+    await finish.click();
+    await page.getByRole("button", { name: /^(Open long|Finish private setup)/ }).waitFor({ timeout: 240_000 });
+  }
+  if (n) console.log(`✓ finished a half-done private setup (${n} click${n > 1 ? "s" : ""})`);
+  return n > 0;
 }
 /** Clicks the ticket's submit button once it reads "Open long"; otherwise fails with what it says instead. */
 async function openLong(page: Page) {
@@ -111,6 +128,8 @@ if (STEPS.has("private")) {
   await mode(page, "private").click();
   await page.waitForTimeout(800);
   if ((await mode(page, "private").getAttribute("aria-checked")) !== "true") problems.push("Private not selected");
+  // A setup that stopped halfway shows "Finish private setup" on the ticket: finish it, then exit as below.
+  if (await finishSetup(page, 15_000)) await shots(page, "0-finished");
   // If a previous interrupted run left the burner in a private session, exit cleanly first
   const exitFirst = page.getByRole("button", { name: "Exit & settle to Solana" });
   if (await exitFirst.isVisible().catch(() => false)) {
@@ -122,6 +141,8 @@ if (STEPS.has("private")) {
   await page.getByRole("button", { name: "Start private session" }).click({ timeout: 30_000 });
   await page.getByText(/Free slots/).waitFor({ timeout: 240_000 });
   await page.getByText("MagicBlock · Private").first().waitFor({ timeout: 60_000 });
+  // A step can fail on a busy RPC (429); the ticket then offers to finish, which is what a user would do.
+  await finishSetup(page, 8_000);
   console.log("✓ private session started");
   await page.waitForTimeout(4000);
   await shots(page, "2-session");
