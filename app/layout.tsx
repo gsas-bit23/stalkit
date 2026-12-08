@@ -22,7 +22,13 @@ const dmMono = DM_Mono({
   display: "swap",
 });
 
+const SITE = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "https://stalkit.vercel.app";
+
 export const metadata: Metadata = {
+  // Absolute base for the link-preview image (app/opengraph-image.png, app/twitter-image.png).
+  metadataBase: new URL(SITE),
+  openGraph: { siteName: APP_NAME, type: "website" },
+  twitter: { card: "summary_large_image" },
   title: APP_NAME,
   description: "Stalkit is a SOL perpetuals exchange on Solana devnet. You choose who sees your profile, and a backup wallet can rescue your positions.",
 };
