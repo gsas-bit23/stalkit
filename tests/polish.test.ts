@@ -84,10 +84,10 @@ describe("Phase 1.5a polish invariants", () => {
     expect(honestyCss).not.toContain("#0E8F6B");
   });
 
-  it("uses shared PageHeader on secondary pages and eager-loads tiny studio asset in Gate", () => {
+  it("uses shared PageHeader on secondary pages and ships no 3D renders", () => {
     const ui = read("components/ui.tsx");
     expect(ui).toContain("export const PageHeader");
-    expect(ui).not.toMatch(/studio-asset-480\.webp[^>]*loading="lazy"/);
+    expect(existsSync(resolve(ROOT, "public/art")), "3D renders were replaced by components/art").toBe(false);
 
     for (const page of [
       "app/(app)/people/page.tsx",
