@@ -12,9 +12,10 @@ import { Card, Gate, PageHeader, short } from "@/components/ui";
 import type { ExecutionMode } from "@/lib/private-er";
 
 export default function Me() {
-  const { inbox, trader, me, positions, prices, balance, erVenue, fastMode } = useApp();
+  const { inbox, trader, me, positions, prices, balance, erDelegated, erVenue, fastMode } = useApp();
+  // The live session, as in the header: Fast Mode on with no rollup session still trades on Solana.
   const activeMode: ExecutionMode =
-    erVenue === "private" ? "private" : erVenue === "fast" || fastMode ? "fast" : "standard";
+    !(erDelegated && fastMode) ? "standard" : erVenue === "private" ? "private" : "fast";
 
   return (
     <div className={`${styles.surface} mx-auto max-w-4xl space-y-6`}>

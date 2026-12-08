@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { LIVE_MARKET_COUNT } from "@/lib/market-list";
 
 interface Chapter {
   id: string;
@@ -42,7 +43,7 @@ const CHAPTERS: Chapter[] = [
     eyebrow: "01 / Social Perps",
     title: "FOLLOW TRADERS. KNOW WHO LOOKED.",
     body: "Profiles, follows and messages. Get told when someone views you.",
-    badges: ["Solana · Standard", "11 markets"],
+    badges: ["Solana · Standard", `${LIVE_MARKET_COUNT} markets`],
     ctaLabel: "Explore traders",
     ctaHref: "/people",
     secondaryLabel: "Learn more",

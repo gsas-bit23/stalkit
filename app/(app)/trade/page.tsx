@@ -2,6 +2,8 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import BN from "bn.js";
+import { LAMPORTS_PER_SOL, type PublicKey } from "@solana/web3.js";
+import { useConnection } from "@solana/wallet-adapter-react";
 import { useApp } from "@/components/app-state";
 import { Positions, Incoming } from "@/components/positions";
 import { SessionKeyCard } from "@/components/session-key";
@@ -78,8 +80,11 @@ function Trade() {
   return (
     <div className="space-y-5">
       <MarketsPicker />
-      <div className="grid items-start gap-5 lg:grid-cols-[1fr_356px]">
-        <div className="min-w-0 space-y-5">
+      {/* Phones: price and chart, the ticket, positions, then the session and account cards. Wide screens: two
+          columns. The column wrappers are display:contents on phones so their cards can be ordered as one list. */}
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[1fr_356px] lg:items-start">
+        <div className="contents lg:block lg:min-w-0 lg:space-y-5">
+          <div className="order-1 min-w-0">
           <div id="market-price" style={{ scrollMarginTop: "calc(var(--app-nav-h, 64px) + 12px)" }}>
           <Card>
             <div className="mb-5 flex flex-wrap items-baseline gap-x-5 gap-y-2">
@@ -109,14 +114,23 @@ function Trade() {
             <Chart market={market} positions={mine} />
           </Card>
           </div>
-          {incoming.length > 0 && <Incoming />}
-          <Positions />
+          </div>
+          <div className="order-3 min-w-0 space-y-5">
+            {incoming.length > 0 && <Incoming />}
+            <Positions />
+          </div>
         </div>
-        <div id="ticket" className="space-y-5" style={{ scrollMarginTop: "calc(var(--app-nav-h, 64px) + 12px)" }}>
-          <Ticket key={market.address} />
-          {me && <ExecutionCard />}
-          {me && <SessionKeyCard />}
-          {me && <Account />}
+        <div className="contents lg:block lg:space-y-5">
+          <div id="ticket" className="order-2" style={{ scrollMarginTop: "calc(var(--app-nav-h, 64px) + 12px)" }}>
+            <Ticket key={market.address} />
+          </div>
+          {me && (
+            <div className="order-4 space-y-5">
+              <ExecutionCard />
+              <SessionKeyCard />
+              <Account />
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -317,11 +331,17 @@ function Ticket() {
           </p>
         )}
         <Row k={rollupOnly ? "Lazer price" : "Pyth price"}><span suppressHydrationWarning>{price ? price$(p) : "—"}</span></Row>
-        <Row k={<>Price age<Hint label="Price age" doc="freshness">{rollupOnly ? "MagicBlock's Lazer price" : "Pyth prices"} must be under {maxPriceAge} seconds old to trade.</Hint></>}>
-          <span suppressHydrationWarning className={price ? (old <= 15 ? "text-up" : old <= maxPriceAge - 10 ? "text-ink" : "text-down") : "text-dim"}>
-            {price ? `${old}s` : "—"}
-          </span>
-        </Row>
+        {useEr ? (
+          <Row k={<>Price age<Hint label="Price age" doc="freshness">In a rollup, trades fill at MagicBlock&apos;s Lazer price, which must be under {LAZER_MAX_AGE} seconds old.</Hint></>}>
+            <span className="font-sans text-xs font-semibold text-up">Live in rollup</span>
+          </Row>
+        ) : (
+          <Row k={<>Price age<Hint label="Price age" doc="freshness">{rollupOnly ? "MagicBlock's Lazer price" : "Pyth prices"} must be under {maxPriceAge} seconds old to trade.</Hint></>}>
+            <span suppressHydrationWarning className={price ? (old <= 15 ? "text-up" : old <= maxPriceAge - 10 ? "text-ink" : "text-down") : "text-dim"}>
+              {price ? `${old}s` : "—"}
+            </span>
+          </Row>
+        )}
         <Row k="Position size">{amount(size)} {market.symbol}</Row>
         <Row k={<>Liquidation price<Hint label="Liquidation price" doc="g-liquidation">If the price reaches this, anyone may close your position.</Hint></>}>{size ? price$(liquidationPrice({ market: market.address, long, entry: p, size, margin: m })) : "—"}</Row>
         <Row k={<>Fee<Hint label="Fee" doc="fees">0.1% of position size, on open and on close.</Hint></>}>{money(fee)} mUSDC</Row>
@@ -345,15 +365,34 @@ function Ticket() {
         ? <p className="mt-2.5 text-xs text-dim">No rollup price for {market.symbol} right now. It trades in Fast and Private only, so wait for MagicBlock&apos;s feed. <DocLink to="rollup-only" /></p>
         : <p className="mt-2.5 text-xs text-dim">No rollup price for {market.symbol} now. Exit your session to trade it. <DocLink to="standard-only" /></p>)}
       {overSessionCap && <p className="mt-2.5 text-xs text-dim">Over session limit ({money(agentSession!.maxMargin)} mUSDC): your wallet will sign.</p>}
-      {!rollupOnly && price && old > maxPriceAge - 10 && <p className="mt-3 text-xs text-dim">Waiting for the next Pyth price (about once a minute).</p>}
+      {!rollupOnly && !useEr && price && old > maxPriceAge - 10 && <p className="mt-3 text-xs text-dim">Waiting for the next Pyth price (about once a minute).</p>}
     </Card>
   );
+}
+
+/** Below this a wallet can't pay Solana fees (the faucet itself needs ~0.002 SOL for new accounts). */
+const MIN_FEE_SOL = 0.003;
+
+/** The wallet's devnet SOL, re-read every 30 s and after each collateral change; null until the first read. */
+function useWalletSol(owner: PublicKey | null, bump: unknown) {
+  const { connection } = useConnection();
+  const [sol, setSol] = useState<number | null>(null);
+  useEffect(() => {
+    if (!owner) return;
+    let live = true;
+    const read = () => connection.getBalance(owner).then((l) => { if (live) setSol(l / LAMPORTS_PER_SOL); }, () => {});
+    void read();
+    const t = setInterval(read, 30_000);
+    return () => { live = false; clearInterval(t); };
+  }, [connection, owner, bump]);
+  return sol;
 }
 
 function Account() {
   const { publicKey, trader, balance, erDelegated, commitErSession, ix, send } = useApp();
   const [value, setValue] = useState("");
   const now = useNow(), me = publicKey!, n = Number(value) || 0;
+  const sol = useWalletSol(publicKey, trader?.collateral), noSol = sol !== null && sol < MIN_FEE_SOL;
   const wait = trader ? trader.lastFaucet + 600 : 0, pending = trader?.withdrawReadyAt ?? 0;
   const setup = trader ? [] : [ix.initTrader(me, me)];
   const onL1 = async (label: string, ixs: Parameters<typeof send>[1]) => {
@@ -370,6 +409,12 @@ function Account() {
       <Button tone="primary" className="mt-3 w-full" disabled={wait > now} onClick={() => onL1("Get test money", [...setup, ix.createTokenAccount(me), ix.faucet(me), ix.deposit(me, usd(1000))])}>
         {wait > now ? <>More test money in <Countdown until={wait} /></> : "Get 1,000 test mUSDC"}
       </Button>
+      {noSol && (
+        <p className="mt-2.5 text-xs text-dim" data-testid="no-sol-hint">
+          Your wallet has {sol === 0 ? "no" : "almost no"} devnet SOL for fees. Get some free at{" "}
+          <a className="font-semibold text-accent-deep hover:underline" href="https://faucet.solana.com" target="_blank" rel="noreferrer">faucet.solana.com</a>, then claim test money.
+        </p>
+      )}
       <details className="mt-4 text-sm">
         <summary className="min-h-[44px] flex items-center font-medium text-dim hover:text-ink">Deposit or withdraw</summary>
         <div className="mt-2 space-y-3">

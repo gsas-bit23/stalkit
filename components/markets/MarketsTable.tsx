@@ -6,7 +6,6 @@ import {
   collapseRows,
   formatChange,
   formatCompactUsd,
-  formatFunding,
   formatPrice,
   sortMarketRows,
 } from "./format";
@@ -158,7 +157,6 @@ const SORTABLE_COLUMNS: { key: SortKey; label: string; shortLabel: string }[] = 
   { key: "change24h", label: "24h change", shortLabel: "24h" },
   { key: "volume24h", label: "24h volume", shortLabel: "Volume" },
   { key: "openInterest", label: "Open interest", shortLabel: "OI" },
-  { key: "funding", label: "Funding", shortLabel: "Funding" },
 ];
 
 export function MarketsTable({
@@ -345,9 +343,6 @@ export function MarketsTable({
                     <td className={`${styles.td} ${styles.tdNum}`}>
                       <span className={styles.skel} style={{ width: 58, height: 16 }} />
                     </td>
-                    <td className={`${styles.td} ${styles.tdNum}`}>
-                      <span className={styles.skel} style={{ width: 40, height: 16 }} />
-                    </td>
                     <td className={styles.td}>
                       <span className={styles.skel} style={{ width: 70, height: 34, borderRadius: 9999 }} />
                     </td>
@@ -355,7 +350,7 @@ export function MarketsTable({
                 ))
               ) : displayRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className={styles.emptyState}>
+                  <td colSpan={6} className={styles.emptyState}>
                     No markets match the current filter.
                   </td>
                 </tr>
@@ -364,7 +359,6 @@ export function MarketsTable({
                   const isSelected = activeSelected === row.symbol;
                   const isPaused = row.status === "paused";
                   const change = formatChange(row.change24h);
-                  const funding = formatFunding(row.funding);
                   const rowFlash = flashes[row.symbol];
 
                   return (
@@ -441,32 +435,6 @@ export function MarketsTable({
                         {formatCompactUsd(row.openInterest)}
                       </td>
 
-                      <td className={`${styles.td} ${styles.tdNum}`}>
-                        {funding.available ? (
-                          <span className={styles.fundingCell}>
-                            <span
-                              className={`${styles.fundingRate} ${
-                                funding.direction === "up"
-                                  ? styles.fundingUp
-                                  : funding.direction === "down"
-                                    ? styles.fundingDown
-                                    : styles.tdMuted
-                              }`}
-                            >
-                              {funding.text}
-                            </span>
-                            <span className={styles.fundingSub}>{funding.note}</span>
-                          </span>
-                        ) : (
-                          <span
-                            className={styles.fundingDash}
-                            title={funding.note}
-                            aria-label={funding.note}
-                          >
-                            {funding.text}
-                          </span>
-                        )}
-                      </td>
 
                       <td className={styles.td}>
                         <button
@@ -546,7 +514,6 @@ export function MarketsTable({
                 const isSelected = activeSelected === row.symbol;
                 const isPaused = row.status === "paused";
                 const change = formatChange(row.change24h);
-                const funding = formatFunding(row.funding);
                 const rowFlash = flashes[row.symbol];
 
                 return (
@@ -616,16 +583,6 @@ export function MarketsTable({
                           <span className={styles.mobileStatLabel}>OI</span>
                           <span className={styles.mobileStatVal}>
                             {formatCompactUsd(row.openInterest)}
-                          </span>
-                        </div>
-                        <div className={styles.mobileStat}>
-                          <span className={styles.mobileStatLabel}>Funding</span>
-                          <span
-                            className={styles.mobileStatVal}
-                            title={funding.note}
-                            aria-label={funding.note}
-                          >
-                            {funding.text}
                           </span>
                         </div>
                       </div>

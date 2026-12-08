@@ -89,8 +89,8 @@ Honest security boundaries:
 
 ## Trading
 
-- Isolated margin, up to 10x on SOL and 3x to 5x elsewhere, 5% maintenance margin, 0.1% fee on open and close.
-- **Markets:** SOL, JITOSOL, JUP, PYTH, JTO, MSOL, INF, JLP, ORE. Each has its own Pyth feed, leverage limit, open interest cap and pool, so a loss in one cannot drain another. The list is [`lib/markets.json`](lib/markets.json).
+- Isolated margin, up to 10x on SOL, BTC and ETH and 3x to 5x elsewhere, 5% maintenance margin, 0.1% fee on open and close.
+- **Markets (13):** SOL, BTC, ETH, HYPE, JITOSOL, JUP, PYTH, RAY, JTO, MSOL, INF, JLP, ORE. HYPE and RAY trade in Fast and Private only (MagicBlock's Lazer feed). Each has its own Pyth feed, leverage limit, open interest cap and pool, so a loss in one cannot drain another. The list is [`lib/markets.json`](lib/markets.json).
 - **Counterparty:** each market has its own mock USDC pool. Open interest per side is capped by that pool and by the market's limit.
 - **Partial close** (`reduce_position`, `agent_reduce_position`, `er_reduce_position`): closes part of a position at the current price, exactly like a full close of that part with the same share of margin and borrow fee; the rest keeps its entry. At least 1 mUSDC of margin must stay, and a position waiting to be sent cannot shrink.
 - **Sending a position** moves its margin, entry price and profit with it. It must be healthy when sent and when accepted.

@@ -8,21 +8,10 @@ import { StatsStrip } from "@/components/landing/StatsStrip";
 import { LandingEffects } from "@/components/landing/LandingEffects";
 import { DecryptText } from "@/components/landing/DecryptText";
 import { MarketsTeaser } from "@/components/landing/MarketsTeaser";
+import { LIVE_MARKET_COUNT, LIVE_MARKET_LIST } from "@/lib/market-list";
 
 /** Landing copy is kept to labels and one short line per section. Explanations live in /docs. */
-const MARKETS = [
-  { sym: "SOL", lev: "10x" },
-  { sym: "BTC", lev: "10x" },
-  { sym: "ETH", lev: "10x" },
-  { sym: "JitoSOL", lev: "5x" },
-  { sym: "JUP", lev: "5x" },
-  { sym: "PYTH", lev: "5x" },
-  { sym: "JTO", lev: "5x" },
-  { sym: "mSOL", lev: "5x" },
-  { sym: "INF", lev: "3x" },
-  { sym: "JLP", lev: "3x" },
-  { sym: "ORE", lev: "3x" },
-] as const;
+const MARKETS = LIVE_MARKET_LIST;
 
 const STEPS = [
   { num: "01", title: "Connect a wallet", body: "Any Solana wallet, set to devnet.", doc: "getting-started" },
@@ -120,7 +109,7 @@ export default function LandingPage() {
 
         <StatsStrip />
 
-        <div className="marquee-band" aria-label="11 live perpetual markets">
+        <div className="marquee-band" aria-label={`${LIVE_MARKET_COUNT} live perpetual markets`}>
           <div className="marquee-track">
             {[0, 1].map((dup) => (
               <div key={dup} className="marquee-group" aria-hidden={dup === 1}>

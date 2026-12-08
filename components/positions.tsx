@@ -71,7 +71,7 @@ export function PositionTable({ positions, actions }: { positions: DisplayPositi
 }
 
 export function Positions() {
-  const { me, publicKey, market, positions, pendingPositions, closingIds, erSlotAddresses, agentSession, agentKey, agentReady, ix, send, sendAsAgent, sendEr, sendErAsAgent } = useApp();
+  const { me, publicKey, market, positions, pendingPositions, closingIds, erSlotAddresses, erVenue, agentSession, agentKey, agentReady, ix, send, sendAsAgent, sendEr, sendErAsAgent } = useApp();
   const now = useNow();
   const [all, setAll] = useState(false);
   const erSet = new Set(erSlotAddresses);
@@ -131,7 +131,9 @@ export function Positions() {
                 <div className="flex items-center justify-end gap-2">
                   {p.pendingOwner
                     ? <><span className="text-xs text-dim">To {short(p.pendingOwner)}: <Countdown until={p.transferReadyAt} /></span><Button onClick={() => cancelXfer(p)}>Cancel</Button></>
-                    : <Button onClick={() => setSending(p)}>Send</Button>}
+                    : erVenue === "private" && erSlotAddresses.includes(p.address)
+                      ? null // a private slot can't be sent: exit the private session first
+                      : <Button onClick={() => setSending(p)}>Send</Button>}
                   <Button onClick={() => setEditing(p)}>Margin</Button>
                   <Button onClick={() => setClosing(p)}>Close</Button>
                 </div>

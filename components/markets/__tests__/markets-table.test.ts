@@ -39,6 +39,7 @@ describe("markets table formatters", () => {
   it("formats compact USD notional and volume", () => {
     expect(formatCompactUsd(null)).toBe(DASH);
     expect(formatCompactUsd(0)).toBe("$0");
+    expect(formatCompactUsd(0.001)).toBe("$0");
     expect(formatCompactUsd(42.5)).toBe("$42.50");
     expect(formatCompactUsd(464_730)).toBe("$464.73K");
     expect(formatCompactUsd(1_204_000)).toBe("$1.20M");

@@ -57,7 +57,7 @@ export function formatChange(value: number | null | undefined): FormattedChange 
 /** Format large USD notional/volume values compactly (e.g. $1.20M, $464.73K). */
 export function formatCompactUsd(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
-  if (value === 0) return "$0";
+  if (Math.abs(value) < 0.005) return "$0"; // dust rounds to "$0", not "$0.00"
   const sign = value < 0 ? "−" : "";
   const abs = Math.abs(value);
   if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
