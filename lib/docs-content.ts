@@ -169,12 +169,12 @@ export const DOCS: DocSection[] = [
       { kind: "p", text: "Your account moves into a private [[ephemeral-rollup|ephemeral rollup]] that runs inside a [[tee|TEE]] (Intel TDX). While your session runs, size, side, entry, margin, liquidation price and PnL are hidden from everyone except you and the wallets on your list." },
       { kind: "list", items: [
         `**Use it when:** you do not want others to see or copy your positions.`,
-        `**Speed:** about 600 ms per trade, end to end.`,
+        `**Speed:** about 250 ms per trade, end to end: one network round trip to the rollup.`,
         `**Trade-off:** you trust MagicBlock's chip and operator. Before you can leave, you must close every position. When you leave, your net result becomes public.`,
         `**Slots:** up to ${DOC_FACTS.privateSlots} open positions per session.`,
       ] },
       { kind: "sub", id: "mode-fast", title: "MagicBlock · Fast" },
-      { kind: "p", text: "Your account moves into MagicBlock's public ephemeral rollup. Trades confirm in about 600 ms end to end (one rollup block is about 10 ms). Positions are public." },
+      { kind: "p", text: "Your account moves into MagicBlock's public ephemeral rollup. Trades confirm in about 250 ms end to end, one network round trip (one rollup block is about 10 ms). Positions are public." },
       { kind: "list", items: [
         "**Use it when:** you want speed and do not need privacy.",
         "**Trade-off:** you trust MagicBlock's operator. Press **Commit to Solana** to save progress, or **Exit & settle** to go back.",
@@ -188,7 +188,7 @@ export const DOCS: DocSection[] = [
       ] },
       { kind: "table", caption: "The three modes side by side", head: ["", "MagicBlock · Private", "MagicBlock · Fast", "Solana · Standard"], rows: [
         ["Where it runs", "Private rollup in a TEE", "Public rollup", "Solana devnet"],
-        ["Speed", "~600 ms", "~600 ms", "~1.3 s"],
+        ["Speed", "~250 ms", "~250 ms", "~1.3 s"],
         ["Who sees positions", `You, your backup, the liquidation keeper, your session key, up to ${DOC_FACTS.maxViewers} viewers`, "Everyone", "Everyone"],
         ["Your wallet address", "Public", "Public", "Public"],
         ["Price source", "MagicBlock real-time oracle", "MagicBlock real-time oracle", "Pyth on Solana"],

@@ -68,7 +68,7 @@ describe("Phase 1.5a polish invariants", () => {
     expect(landing).toContain("MagicBlock · Private");
 
     const stats = read("components/landing/StatsStrip.tsx");
-    expect(stats).toContain("~600ms");
+    expect(stats).toContain("~250ms");
     expect(stats).toContain("~10 ms");
     expect(stats).toContain("~1.3s");
 
