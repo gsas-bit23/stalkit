@@ -1,4 +1,5 @@
-import { Connection, PublicKey } from "@solana/web3.js";
+import { Connection, PublicKey, type Transaction } from "@solana/web3.js";
+import bs58 from "bs58";
 import { probeFetch } from "./probe-abort";
 
 /** MagicBlock Devnet Asia Ephemeral Rollup (verified in magicblock-spike.md). No API key required. */
@@ -174,4 +175,55 @@ export function hideRecentlyClosed<P extends { openedAt: number }>(positions: Ma
 export function rememberSig(sent: Set<string>, sig: string, max = 200) {
   sent.add(sig);
   if (sent.size > max) sent.delete(sent.values().next().value!);
+}
+
+export type ErBlockhash = { blockhash: string; lastValidBlockHeight: number };
+export type ErSendResult = { sig: string; retried: boolean; tReady: number; tSigned: number; tSent: number };
+
+/** Sends one rollup transaction and waits for it, with the two recoveries the app relies on:
+ *  - a signature never repeats: if `sign` produces one already in `sent` (same instructions inside one blockhash),
+ *    a new blockhash is fetched and it is signed again, since the rollup would drop the copy and the old
+ *    confirmation would be read as this one;
+ *  - one resend: after a stale price (wait with `waitFresh` first) or an expired blockhash; never after a timeout.
+ *  Confirmation is subscribed before the send (`confirmErFast`), polling every `pollMs`. */
+export async function sendErTransaction(o: {
+  conn: Connection;
+  sign: (bh: ErBlockhash) => Promise<Transaction>;
+  blockhash: (force: boolean) => Promise<ErBlockhash>;
+  sent: Set<string>;
+  priced: boolean;
+  waitFresh: () => Promise<unknown>;
+  pollMs?: number;
+  timeoutMs?: number;
+}): Promise<ErSendResult> {
+  let latest = await o.blockhash(false), retried = false;
+  let tReady = performance.now(), tSigned = tReady, tSent = tReady;
+  for (;;) {
+    try {
+      let signed = await o.sign(latest);
+      for (let n = 0; o.sent.has(bs58.encode(signed.signature!)); n++) {
+        if (n >= 3) throw new Error("Could not get a new rollup blockhash. Please try again.");
+        if (n) await new Promise((r) => setTimeout(r, 100));
+        latest = await o.blockhash(true);
+        signed = await o.sign(latest);
+      }
+      tSigned = performance.now();
+      const sig = bs58.encode(signed.signature!);
+      rememberSig(o.sent, sig);
+      // Listen before sending: the rollup confirms in ~10 ms, so the answer can arrive with the send reply.
+      const confirmed = confirmErFast(o.conn, sig, o.timeoutMs ?? 20_000, o.pollMs ?? 100);
+      confirmed.catch(() => {});
+      await o.conn.sendRawTransaction(signed.serialize(), { skipPreflight: true, maxRetries: 2 });
+      tSent = performance.now();
+      await confirmed;
+      return { sig, retried, tReady, tSigned, tSent };
+    } catch (e) {
+      const why = erRetryReason(e, o.priced);
+      if (retried || !why) throw e;
+      retried = true;
+      if (why === "price") await o.waitFresh();
+      latest = await o.blockhash(true);
+      tReady = performance.now();
+    }
+  }
 }
