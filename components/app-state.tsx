@@ -6,7 +6,7 @@ import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, type 
 import bs58 from "bs58";
 import { clearAgentKey, createAgentKey, loadAgentKey } from "@/lib/agent";
 import { buildMessage, type Action } from "@/lib/auth-message";
-import { batchErCommitSlots, confirmErFast, DELEGATION_PROGRAM_ID, dropClosedSlots, hideRecentlyClosed, isAlreadyClosed, rememberSig, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS, ER_VALIDATOR, erRetryReason, getErConnection, keepErSocketWarm, waitForOwner } from "@/lib/er";
+import { batchErCommitSlots, DELEGATION_PROGRAM_ID, dropClosedSlots, hideRecentlyClosed, isAlreadyClosed, sendErTransaction, ER_COMMIT_MAX_REMAINING, ER_SLOT_IDS, ER_VALIDATOR, getErConnection, keepErSocketWarm, waitForOwner } from "@/lib/er";
 import * as perp from "@/lib/perp";
 import { getCachedPriorityFee, prefetchPriorityFee, priorityFee } from "@/lib/fees";
 import { abortProbes, probeSignal } from "@/lib/probe-abort";
@@ -445,36 +445,16 @@ function useAppState() {
       // The feed updates every few hundred ms, so the trade is sent at once; the program refuses a stale price
       // (StalePrice), and only then do we wait for a fresh one and send again. That saves a round trip per trade.
       const onWait = () => setToast({ text: `${label}: waiting for a fresh price in the ER…`, kind: "busy" });
-      const [all, first] = await Promise.all([Promise.all(ixs), fetchErBlockhash(conn)]);
-      let latest = first, retried = false, tReady = performance.now(), tSigned = tReady, tSent = tReady, sig = "";
-      for (;;) {
-        try {
-          let signed = await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...all));
-          for (let n = 0; sentErSigs.current.has(bs58.encode(signed.signature!)); n++) {
-            if (n >= 3) throw new Error("Could not get a new rollup blockhash. Please try again.");
-            if (n) await new Promise((r) => setTimeout(r, 100));
-            latest = await fetchErBlockhash(conn, true);
-            signed = await signTx(new Transaction({ feePayer, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...all));
-          }
-          tSigned = performance.now();
-          sig = bs58.encode(signed.signature!);
-          rememberSig(sentErSigs.current, sig);
-          // Listen before sending: the rollup confirms in ~10 ms, so the answer can arrive with the send reply.
-          const confirmed = confirmErFast(conn, sig, 20_000, isPrivate ? 20 : 100);
-          confirmed.catch(() => {});
-          await conn.sendRawTransaction(signed.serialize(), { skipPreflight: true, maxRetries: 2 });
-          tSent = performance.now();
-          await confirmed;
-          break;
-        } catch (e) {
-          const why = erRetryReason(e, priced.length > 0);
-          if (retried || !why) throw e;
-          retried = true;
-          if (why === "price") await Promise.all(priced.map((a) => waitFreshFeed(conn, perp.marketOf({ market: a }), "er", { onWait, headroom: 5 })));
-          latest = await fetchErBlockhash(conn, true);
-          tReady = performance.now();
-        }
-      }
+      const all = await Promise.all(ixs);
+      const { sig, retried, tReady, tSigned, tSent } = await sendErTransaction({
+        conn,
+        sign: (bh) => signTx(new Transaction({ feePayer, blockhash: bh.blockhash, lastValidBlockHeight: bh.lastValidBlockHeight }).add(...all)),
+        blockhash: (force) => fetchErBlockhash(conn, force),
+        sent: sentErSigs.current,
+        priced: priced.length > 0,
+        waitFresh: () => Promise.all(priced.map((a) => waitFreshFeed(conn, perp.marketOf({ market: a }), "er", { onWait, headroom: 5 }))),
+        pollMs: isPrivate ? 20 : 100,
+      });
       const ms = Math.round(performance.now() - t0);
       recordErTiming({ label, venue: isPrivate ? "private" : "fast", total: ms, ready: Math.round(tReady - t0), sign: Math.round(tSigned - tReady), send: Math.round(tSent - tSigned), confirm: Math.round(performance.now() - tSent), ...(retried && { retried }) });
       setLastLatencyMs(ms);
