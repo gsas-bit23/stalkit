@@ -142,3 +142,35 @@ export function keepErSocketWarm(conn: Connection): () => void {
     warmSockets.delete(conn);
   };
 }
+
+/** Removes positions whose slot a later, direct read found empty (the rollup's position list can lag a close).
+ *  Returns the addresses it removed. */
+export function dropClosedSlots<P>(positions: Map<string, P>, emptySlots: readonly string[]): string[] {
+  const gone = emptySlots.filter((a) => positions.has(a));
+  for (const a of gone) positions.delete(a);
+  return gone;
+}
+
+/** A rollup close that failed because the position is no longer there: an emptied slot has no market, so the
+ *  program's `has_one = market` check fails (Anchor ConstraintHasOne, 2001). */
+export function isAlreadyClosed(e: unknown): boolean {
+  const text = e instanceof Error ? e.message : String(e);
+  return /"Custom":2001\b/.test(text) || /ConstraintHasOne/.test(text);
+}
+
+/** Removes positions closed in this tab (same address and open time) until their entry expires; a slot reopened
+ *  later has a new open time and stays. Expired entries are dropped. Returns the addresses it removed. */
+export function hideRecentlyClosed<P extends { openedAt: number }>(positions: Map<string, P>, closed: Map<string, { openedAt: number; until: number }>, now = Date.now()): string[] {
+  const gone: string[] = [];
+  for (const [a, c] of closed) {
+    if (c.until < now) { closed.delete(a); continue; }
+    if (positions.get(a)?.openedAt === c.openedAt) { positions.delete(a); gone.push(a); }
+  }
+  return gone;
+}
+
+/** Adds a sent signature, keeping the newest `max`. */
+export function rememberSig(sent: Set<string>, sig: string, max = 200) {
+  sent.add(sig);
+  if (sent.size > max) sent.delete(sent.values().next().value!);
+}
