@@ -64,8 +64,9 @@ export async function waitForOwner(
   return false;
 }
 
-/** Fast ER confirmation: races persistent WS `onSignature` against 100 ms status polling. */
-export async function confirmErFast(erConn: Connection, sig: string, timeoutMs = 20_000): Promise<void> {
+/** Fast ER confirmation: races persistent WS `onSignature` against status polling every `pollMs`.
+ *  The private TEE never sends signature notifications (only slots), so there polling is all there is: poll fast. */
+export async function confirmErFast(erConn: Connection, sig: string, timeoutMs = 20_000, pollMs = 100): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     let done = false;
     let subId: number | null = null;
@@ -102,7 +103,7 @@ export async function confirmErFast(erConn: Connection, sig: string, timeoutMs =
         if (s?.confirmationStatus === "confirmed" || s?.confirmationStatus === "finalized") return finish();
       } catch { /* ignore transient poll hiccup */ }
     };
-    pollTimer = setInterval(() => { void poll(); }, 100);
+    pollTimer = setInterval(() => { void poll(); }, pollMs);
     void poll();
   });
 }

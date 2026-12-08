@@ -150,16 +150,25 @@ function useAppState() {
     fetchBlockhash(true).catch(() => {});
     fetchErBlockhash(erConn, true).catch(() => {});
     const t = setInterval(() => {
+      if (!document.hidden) fetchBlockhash(true).catch(() => {});
+    }, 12_000);
+    // Rollups close an idle HTTP connection after ~5 s, and reopening it adds ~2 round trips to the next trade
+    // (TEE: ~315 ms instead of ~107 ms). A blockhash every 4 s keeps the connection open and the blockhash fresh.
+    const er = setInterval(() => {
       if (document.hidden) return;
-      fetchBlockhash(true).catch(() => {});
       // A copy: fetchErBlockhash re-adds each connection to the set, which would keep a live iteration going forever.
       for (const c of [...warmErConns.current]) fetchErBlockhash(c, true).catch(() => {});
-    }, 12_000);
-    return () => clearInterval(t);
+    }, 4_000);
+    return () => { clearInterval(t); clearInterval(er); };
   }, [fetchBlockhash, fetchErBlockhash, erConn]);
 
   // Keep the rollup websockets open, so the confirmation subscription made before each send is ready at once.
   useEffect(() => keepErSocketWarm(erConn), [erConn]);
+  // In Private mode the session key trades through its own TEE connection (its own token): keep that one open too.
+  const agentTee = useMemo(() => (chain.erVenue === "private" && agentKey ? priv.teeConnFor(agentKey.publicKey) : null), [chain.erVenue, agentKey, priv.teeConnFor]);
+  useEffect(() => {
+    if (agentTee && agentTee !== erConn) fetchErBlockhash(agentTee, true).catch(() => {});
+  }, [agentTee, erConn, fetchErBlockhash]);
 
   const refresh = useCallback(async () => {
     try {
@@ -451,7 +460,7 @@ function useAppState() {
           sig = bs58.encode(signed.signature!);
           rememberSig(sentErSigs.current, sig);
           // Listen before sending: the rollup confirms in ~10 ms, so the answer can arrive with the send reply.
-          const confirmed = confirmErFast(conn, sig);
+          const confirmed = confirmErFast(conn, sig, 20_000, isPrivate ? 20 : 100);
           confirmed.catch(() => {});
           await conn.sendRawTransaction(signed.serialize(), { skipPreflight: true, maxRetries: 2 });
           tSent = performance.now();
