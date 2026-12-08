@@ -5568,6 +5568,11 @@ export type Solperp = {
       "code": 6039,
       "name": "missingAccount",
       "msg": "This admin change needs the account it changes"
+    },
+    {
+      "code": 6040,
+      "name": "privateNoTransfer",
+      "msg": "A private position cannot be sent: close it, or exit the private session first"
     }
   ],
   "types": [

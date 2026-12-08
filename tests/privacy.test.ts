@@ -170,6 +170,34 @@ describe("private mode", () => {
     expect(err).not.toMatch(/PrivatePositionOpen|PrivateSession|Unauthorized/);
   });
 
+  it("a private position can't be sent, not even to the backup", async () => {
+    await send([px.claimSlot(alice.publicKey, alice.publicKey, slots[0])], alice);
+    await send([erOpenPrivate(program, alice.publicKey, alice.publicKey, SOL, slots[0].address, { long: true, size: qty(5), margin: usd(100) })], alice);
+    await fails(send([ix.proposeTransfer(alice.publicKey, ref(slots[0]), bob.publicKey, "er")], alice), "PrivateNoTransfer");
+    await send([ix.setBackup(alice.publicKey, bob.publicKey)], alice);
+    await fails(send([ix.proposeTransfer(alice.publicKey, ref(slots[0]), bob.publicKey, "er")], alice), "PrivateNoTransfer");
+    expect(slotOf(slots[0]).owner.equals(alice.publicKey)).toBe(true);
+  });
+
+  it("commit_er only carries the caller's own positions", async () => {
+    const id = new BN(2_000_000);
+    await send([ix.initPositionSlot(bob.publicKey, id)], bob);
+    await send([ix.initPositionSlot(alice.publicKey, id)], alice);
+    const bobSlot = { address: perp.positionPda(bob.publicKey, id).toBase58(), market: SOL.address };
+    const aliceSlot = { address: perp.positionPda(alice.publicKey, id).toBase58(), market: SOL.address };
+    // Someone else's position, or someone else's trader account, cannot be committed or pulled out of the rollup.
+    for (const undelegate of [false, true]) {
+      await fails(send([ix.commitEr(alice.publicKey, alice.publicKey, [bobSlot], undelegate)], alice), "Unauthorized");
+      await fails(send([ix.commitEr(alice.publicKey, alice.publicKey, [aliceSlot, bobSlot], undelegate)], alice), "Unauthorized");
+      await fails(send([ix.commitEr(alice.publicKey, alice.publicKey, [{ address: perp.traderPda(bob.publicKey).toBase58(), market: SOL.address }], undelegate)], alice), "AccountDiscriminatorMismatch");
+    }
+    // An unclaimed private slot is nobody's yet.
+    await fails(send([ix.commitEr(alice.publicKey, alice.publicKey, [ref(slots[1])], true)], alice), "Unauthorized");
+    // Her own slot passes the guards (MagicBlock's commit itself cannot run in LiteSVM).
+    const err = await send([ix.commitEr(alice.publicKey, alice.publicKey, [aliceSlot], true)], alice).then(() => "", (e: Error) => e.message);
+    expect(err).not.toMatch(/Unauthorized|AccountDiscriminatorMismatch|PrivatePositionOpen|PrivateSession/);
+  });
+
   it("er_set_privacy checks the signer and the viewer cap before touching permissions", async () => {
     const viewers = Array.from({ length: MAX_VIEWERS + 1 }, () => Keypair.generate().publicKey);
     await fails(send([px.setPrivacy(bob.publicKey, alice.publicKey, [perp.traderPda(alice.publicKey)], [])], bob), "Unauthorized");
