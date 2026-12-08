@@ -54,8 +54,8 @@ describe("shell + trade mobile polish", () => {
   it("QA2 polish invariants: mode copy, 1024px markets card layout, dark landing teaser, nowrap CTA, abort wiring", () => {
     const modes = src("lib/trade-modes.ts");
     expect(modes).toContain("Positions hidden in a TEE rollup");
-    expect(modes).toContain("~250 ms end-to-end (~10 ms rollup block)");
-    expect(src("components/privacy/execution-card.tsx")).toContain("~250 ms end-to-end (~10 ms rollup block)");
+    expect(modes).toContain("~200 ms end-to-end (~10 ms rollup block)");
+    expect(src("components/privacy/execution-card.tsx")).toContain("~200 ms end-to-end (~10 ms rollup block)");
     const mtCss = src("components/markets/markets-table.module.css");
     expect(mtCss).toContain("@media (min-width: 1024px)");
     expect(mtCss).toContain('.root[data-surface="dark"]');

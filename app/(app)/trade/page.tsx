@@ -222,6 +222,7 @@ function Ticket() {
     me, publicKey, market, prices, trader,
     agentSession, agentKey, agentReady,
     fastMode, erDelegated, erFreeAddresses, erVenue, erOpenIx,
+    privateSetupIncomplete, privateSetupBusy, startPrivateSession,
     ix, send, sendAsAgent, sendEr, sendErAsAgent,
   } = useApp();
   const [long, setLong] = useState(true);
@@ -242,6 +243,9 @@ function Ticket() {
   const erBlockedForL1 = !fastMode && erDelegated;
   /** Rollup-only markets never trade on Solana: without a rollup route the ticket waits for a session. */
   const needsSession = rollupOnly && !useEr && !erNoPrice && !(fastMode && erDelegated && erFreeAddresses.length === 0);
+  /** A private session whose setup stopped halfway has fewer slots than it should: offer to finish it. */
+  const finishSetup = fastMode && erDelegated && erVenue === "private" && privateSetupIncomplete && !privateSetupBusy;
+  const allSlotsOpen = fastMode && erDelegated && erFreeAddresses.length === 0 && !finishSetup;
   // Entry pays the confidence spread, so size a hair under the cap instead of failing at full leverage.
   const submit = () => {
     const id = new BN(Date.now());
@@ -324,16 +328,19 @@ function Ticket() {
         <Row k={<>Borrow fee<Hint label="Borrow fee" doc="fees">{+(BORROW_PER_HOUR * 100).toFixed(4)}% of position size per hour while open, paid to the pool.</Hint></>}>{money(notional * BORROW_PER_HOUR)} mUSDC / hour</Row>
       </div>
       {!me ? <ConnectButton className="w-full" /> : (
-        <Button tone={long ? "up" : "down"} className="w-full py-3" disabled={m < 1 || cost > free || !p || stale || erBlockedForL1 || erNoPrice || needsSession || (fastMode && erDelegated && erFreeAddresses.length === 0)} onClick={submit}>
-          {stale ? `Waiting for a ${rollupOnly ? "rollup" : "Pyth"} price`
+        <Button tone={long ? "up" : "down"} className="w-full py-3" disabled={privateSetupBusy || (!finishSetup && (m < 1 || cost > free || !p || stale || erBlockedForL1 || erNoPrice || needsSession || allSlotsOpen))} onClick={finishSetup ? () => void startPrivateSession() : submit}>
+          {privateSetupBusy ? "Setting up your private session…"
+            : finishSetup ? "Finish private setup"
+            : stale ? `Waiting for a ${rollupOnly ? "rollup" : "Pyth"} price`
             : erNoPrice ? (rollupOnly ? "Waiting for a rollup price" : "Solana · Standard only for this market")
             : needsSession ? (erDelegated ? `Switch to ${erName} to trade ${market.symbol}` : `Start a ${pendingMode === "private" ? "private" : "Fast"} session to trade`)
             : erBlockedForL1 ? "Settle Fast Mode to trade on Solana"
-            : (fastMode && erDelegated && erFreeAddresses.length === 0) ? "All slots open (close one)"
+            : allSlotsOpen ? "All slots open (close one)"
             : cost > free ? "Not enough collateral"
             : `Open ${long ? "long" : "short"}${useEr ? (erVenue === "private" ? " (private)" : " (ER)") : ""}${useSession ? " · 1-click" : ""}`}
         </Button>
       )}
+      {finishSetup && <p className="mt-2.5 text-xs text-dim">Your private session setup stopped partway. Finish it to get your position slots; finished steps are skipped.</p>}
       {erNoPrice && (rollupOnly
         ? <p className="mt-2.5 text-xs text-dim">No rollup price for {market.symbol} right now. It trades in Fast and Private only, so wait for MagicBlock&apos;s feed. <DocLink to="rollup-only" /></p>
         : <p className="mt-2.5 text-xs text-dim">No rollup price for {market.symbol} now. Exit your session to trade it. <DocLink to="standard-only" /></p>)}
