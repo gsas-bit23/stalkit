@@ -1,0 +1,72 @@
+# Builds the Anchor program and runs every test (LiteSVM program tests, API, UI helpers) on each PR and on main.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  AGAVE_VERSION: v4.4.2
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install packages
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache the Solana toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+          key: agave-${{ env.AGAVE_VERSION }}-${{ runner.os }}
+
+      - name: Install the Solana toolchain
+        run: |
+          if [ ! -x "$HOME/.local/share/solana/install/active_release/bin/cargo-build-sbf" ]; then
+            sh -c "$(curl -sSfL https://release.anza.xyz/${AGAVE_VERSION}/install)"
+          fi
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
+      - name: Cache the program build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: sbf-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('programs/**/*.rs', 'programs/**/Cargo.toml') }}
+          restore-keys: |
+            sbf-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-
+            sbf-${{ runner.os }}-
+
+      - name: Build the program
+        run: cd programs/solperp && cargo build-sbf --sbf-out-dir ../../target/deploy
+
+      - name: Type-check
+        run: pnpm typecheck
+
+      - name: Run the tests
+        run: pnpm test
